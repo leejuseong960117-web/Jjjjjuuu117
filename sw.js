@@ -1,11 +1,11 @@
 const CACHE_PREFIX = 'fixai-';
-const CACHE_NAME = 'fixai-v2.1.0-cache';
+const CACHE_NAME = 'fixai-v2.1.2-cache';
 const ASSETS = [
   './',
   './index.html',
-  './manifest.webmanifest',
-  './icon.svg',
-  './icon-192.png',
+  './manifest.webmanifest?v=omax1',
+  './icon-192.png?v=omax1',
+  './icon-512.png?v=omax1',
   './icon-512.png'
 ];
 
