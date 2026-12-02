@@ -628,7 +628,7 @@ let adminLockTimer = null;
 // Supabase Public Server Config (Public Anon Key only - RLS enforced)
 const DEFAULT_SERVER_CFG = {
   url: 'https://hqxnuwauihabvswgiaxc.supabase.co',
-  key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhxeG51d2F1aWhhYnZzd2dpYXhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ3MzI2ODUsImV4cCI6MjA4MDMwODY4NX0.0zN_5Z2I1W1V8vB_x77N4iP9302Z2B-x_1B9i6E4pZ0'
+  key: 'sb_publishable_VTTLWwlINNo9GRBL04EjCA_Kci4GCjx'
 };
 let serverCfg = null;
 let sbSession = null;
@@ -884,7 +884,9 @@ async function sbFetch(path, opts = {}) {
   if (!isServerMode()) throw new Error('공용 서버 설정이 없습니다');
   const headers = {
     apikey: serverCfg.key,
-    ...(sbSession?.access_token ? { Authorization: `Bearer ${sbSession.access_token}` } : { Authorization: `Bearer ${serverCfg.key}` }),
+    ...(sbSession?.access_token
+      ? { Authorization: `Bearer ${sbSession.access_token}` }
+      : (serverCfg.key.startsWith('eyJ') ? { Authorization: `Bearer ${serverCfg.key}` } : {})),
     ...(opts.headers || {})
   };
   const res = await fetch(serverCfg.url.replace(/\/$/, '') + path, { ...opts, headers });
@@ -1090,6 +1092,10 @@ async function loadDB() {
   try {
     const rawCfg = localStorage.getItem(SERVER_CFG_KEY);
     serverCfg = rawCfg === 'LOCAL_ONLY' ? null : (rawCfg ? JSON.parse(rawCfg) : { ...DEFAULT_SERVER_CFG });
+    if (serverCfg && serverCfg.url === DEFAULT_SERVER_CFG.url && serverCfg.key && serverCfg.key.startsWith('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhxeG51d2F1')) {
+      serverCfg.key = DEFAULT_SERVER_CFG.key;
+      localStorage.setItem(SERVER_CFG_KEY, JSON.stringify(serverCfg));
+    }
   } catch { serverCfg = { ...DEFAULT_SERVER_CFG }; }
   try { sbSession = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
   await loadEgressEst();
