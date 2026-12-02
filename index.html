@@ -382,6 +382,11 @@
       <label for="regPart">부품명 <span class="req">*</span></label>
       <input id="regPart" required placeholder="예: AD 보드, 파워 보드, 메인보드">
 
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn btn-ghost" id="btnRoiMark" style="min-height:38px;font-size:13px">🎯 핵심 구분 영역 지정 (선택)</button>
+        <span class="muted" id="roiSummary" style="margin:0;font-size:12px">미지정 (단자·커넥터·피스 구멍 등 지정 가능)</span>
+      </div>
+
       <details>
         <summary>상세 정보 입력 (선택 사항)</summary>
         <div class="details-content">
@@ -487,10 +492,11 @@
 
         <div id="staffAdminWrap" hidden>
           <h3 style="margin-top:20px">직원 승인 및 감사 로그</h3>
-          <div class="grid-2">
+          <div class="grid-2" style="margin-top:8px">
             <button type="button" class="btn btn-secondary" id="btnOpenStaffMgmt">👥 직원 관리</button>
             <button type="button" class="btn btn-secondary" id="btnOpenAuditLogs">📜 작업 이력</button>
           </div>
+          <button type="button" class="btn btn-secondary" id="btnOpenMisidReports" style="width:100%;margin-top:8px">⚠️ 오인식 신고 확인</button>
         </div>
 
         <h3 style="margin-top:20px">저장소 최적화 및 정리 (관리자 전용)</h3>
@@ -1231,7 +1237,8 @@ function restoreDraft() {
 }
 function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
 function resetAddForm() {
-  editId = null; addPhotos = [];
+  editId = null; addPhotos = []; addRois = []; addPhotoHashes.clear();
+  if ($('roiSummary')) $('roiSummary').textContent = '미지정 (단자·커넥터·피스 구멍 등 지정 가능)';
   $('addFormTitle').textContent = '신규 부품 등록';
   $('regModel').value = '7PAN-8G';
   ['regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).value = '');
@@ -1280,7 +1287,7 @@ function readFileAsDataUrl(file) {
     r.readAsDataURL(file);
   });
 }
-function scaleImage(dataUrl, maxDim = 880, quality = 0.76) {
+function scaleImage(dataUrl, maxDim = 1280, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -1305,7 +1312,11 @@ function scaleImage(dataUrl, maxDim = 880, quality = 0.76) {
   });
 }
 async function processImageFile(file) {
-  return await scaleImage(await readFileAsDataUrl(file), 880, 0.76);
+  return await scaleImage(await readFileAsDataUrl(file), 1280, 0.85);
+}
+async function hashStringSha256(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 // --- Visual Feature Extraction & Similarity (v2: Rotation/Scale/Brightness Invariant + 2D Similarity RANSAC) ---
@@ -1600,6 +1611,30 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const topRefImg = top.part.thumbs?.[top.bestImgIdx] || await resolveImageSrc(top.part.images?.[top.bestImgIdx]);
     const topFullImg = await resolveImageSrc(top.part.images?.[top.bestImgIdx]) || topRefImg;
 
+    // Optional ROI check when candidates are close or ambiguous
+    let roiNoteHtml = '';
+    const rois = top.part.features?.[0]?.rois;
+    if (!isAutoFrame && (candidateMatch || closeSecond) && Array.isArray(rois) && rois.length) {
+      try {
+        const roiHits = [];
+        for (const r of rois) {
+          const cropped = await cropNormalizedRegion(photoDataUrl, r);
+          const cFeat = await extractFeatures(cropped, 200);
+          const sc = compareFeats(cFeat, r.feat);
+          roiHits.push(`${r.label}(${sc.matches}점)`);
+        }
+        if (roiHits.length) roiNoteHtml = `<div class="result-meta" style="color:var(--primary)">🎯 핵심 영역 집중 비교: ${esc(roiHits.join(', '))}</div>`;
+      } catch {}
+    }
+
+    // Quality & re-shoot guidance
+    const qHints = [];
+    if (targetFeat260.meanLuma < 26) qHints.push('조명이 어둡습니다. 조명을 비추어 촬영해 주세요.');
+    else if (targetFeat260.meanLuma > 235) qHints.push('빛 반사가 강합니다. 각도를 살짝 기울여 반사를 피해 주세요.');
+    if (targetFeat260.lapVar < 42) qHints.push('초점이 다소 흐립니다. 1~2초 고정 후 촬영해 주세요.');
+    if (targetFeat260.points.length < 18) qHints.push('보드 영역이 작거나 멉니다. 보드가 사각형의 70% 이상 차도록 가까이 찍어 주세요.');
+    const qHtml = qHints.length ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:10px">📷 촬영 안내: ${esc(qHints.join(' '))}</div>` : '';
+
     if (!isAutoFrame) {
       let thumbUrl = photoDataUrl;
       try { thumbUrl = await scaleImage(photoDataUrl, 140, 0.65); } catch {}
@@ -1632,7 +1667,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
         <div class="result-meta" style="color:var(--ok)">판정 근거: 회전·크기 보정 특징점 ${top.matches}개 기하학 일치</div>
-        ${cmpHtml('등록 사진 (클릭 시 확대)')}`;
+        ${qHtml}${cmpHtml('등록 사진 (클릭 시 확대)')}`;
     } else if (candidateMatch) {
       rHeader.className = 'result-header warn';
       rHeader.textContent = '2. 유사 부품 발견 — 추가 확인 필요';
@@ -1640,12 +1675,27 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         <div class="result-part-title">1순위: ${esc(top.part.model)} · ${esc(top.part.part)}</div>
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
-        <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 (정면/근접 촬영 권장)</div>
+        <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 (단자·커넥터 부위 근접 촬영 권장)</div>
+        ${roiNoteHtml}
         ${closeSecond ? `<div class="result-meta" style="margin-top:8px;padding:10px;background:var(--warn-soft);border-radius:10px"><b>2순위 유사 후보:</b> ${esc(second.part.model)} · ${esc(second.part.part)} (특징점 ${second.matches}개)${featSummary(second.part) ? `<br>특징: ${esc(featSummary(second.part))}` : ''}<br>두 기판이 유사하므로 단자·인쇄번호를 실물과 대조해 주세요.</div>` : ''}
-        ${cmpHtml('1순위 후보 사진')}`;
+        <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
+        ${qHtml}${cmpHtml('1순위 후보 사진')}`;
     } else {
       rHeader.className = 'result-header err'; rHeader.textContent = '3. 식별 불가 또는 미등록 부품';
-      rBody.innerHTML = `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>미등록 부품이거나 각도·조명·초점 차이일 수 있으니, 보드가 사각형 안에 가득 차도록 정면에서 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>`;
+      rBody.innerHTML = `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>미등록 부품이거나 각도·조명·초점 차이일 수 있으니, 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}`;
+    }
+
+    if (!isAutoFrame) {
+      const repBtn = document.createElement('button');
+      repBtn.type = 'button'; repBtn.className = 'btn btn-ghost';
+      repBtn.style.cssText = 'width:100%;margin-top:8px;min-height:38px;font-size:13px';
+      repBtn.textContent = '⚠️ 잘못된 식별 신고 (관리자 확인용)';
+      repBtn.onclick = () => submitMisidReport(photoDataUrl, (strongMatch || candidateMatch) ? top.part : null);
+      rBody.append(repBtn);
+
+      if (!strongMatch && navigator.onLine) {
+        autoCrossCheckOcr(photoDataUrl, [top.part, second?.part].filter(Boolean));
+      }
     }
 
     const sEl = rBody.querySelector('.cmp-scan-img'), rEl = rBody.querySelector('.cmp-ref-img');
@@ -1730,6 +1780,118 @@ function captureLiveFrame() {
   const out = c.toDataURL('image/jpeg', 0.8); c.width = 1; c.height = 1; return out;
 }
 
+let addRois = [];
+const addPhotoHashes = new Set();
+
+function cropNormalizedRegion(dataUrl, r) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
+      const sx = Math.max(0, Math.round(r.x * w0)), sy = Math.max(0, Math.round(r.y * h0));
+      const sw = Math.max(24, Math.round(r.w * w0)), sh = Math.max(24, Math.round(r.h * h0));
+      const c = document.createElement('canvas'); c.width = 220; c.height = 220;
+      c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, 220, 220);
+      const out = c.toDataURL('image/jpeg', 0.85); c.width = 1; c.height = 1; resolve(out);
+    };
+    img.onerror = () => reject(new Error('영역 추출 실패'));
+    img.src = dataUrl;
+  });
+}
+
+async function autoCrossCheckOcr(photoDataUrl, candidates) {
+  const box = $('autoOcrBox');
+  if (!box) return;
+  box.textContent = '🔍 유사/미식별 보조 확인: PCB 인쇄번호 OCR 검사 중...';
+  try {
+    const raw = await runOcrOnPhoto(photoDataUrl);
+    const cleaned = (raw || '').toUpperCase().replace(/[^A-Z0-9.-]/g, ' ');
+    const matched = candidates.find(p => p.number && p.number.length >= 4 && cleaned.includes(p.number.toUpperCase()));
+    if (matched) {
+      box.innerHTML = `<span style="color:var(--ok);font-weight:700">✓ OCR 교차 검증 일치: 인쇄번호 "${esc(matched.number)}" (${esc(matched.model)} · ${esc(matched.part)})</span>`;
+    } else {
+      const tokens = cleaned.split(/\s+/).filter(t => t.length >= 5 && /[A-Z]/.test(t) && /\d/.test(t)).slice(0, 3);
+      box.textContent = tokens.length ? `OCR 판독 문자: ${tokens.join(', ')} (일치 인쇄번호 없음)` : 'OCR에서 뚜렷한 인쇄번호를 찾지 못했습니다 (이미지 스캔 결과 유지)';
+    }
+  } catch {
+    if (box) box.textContent = 'OCR 자동 확인을 건너뛰었습니다 (이미지 스캔 결과 유지)';
+  }
+}
+
+async function submitMisidReport(photoDataUrl, matchedPart) {
+  const actualName = prompt('실제 부품명이나 특이사항을 간단히 입력해 주세요 (선택)');
+  if (actualName === null) return;
+  const note = actualName.trim() || '오인식 또는 미식별 신고';
+  try {
+    const compact = await scaleImage(photoDataUrl, 880, 0.78);
+    if (isServerMode() && isApprovedStaff() && navigator.onLine) {
+      const path = `${sbSession.user.id}/report-${Date.now()}.jpg`;
+      const blob = dataUrlToBlob(compact);
+      await sbFetch(`/storage/v1/object/part-images/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob
+      });
+      await logAudit(matchedPart?.id || 'unknown', 'MISID_REPORT', JSON.stringify({
+        note, wrong: matchedPart ? `${matchedPart.model} · ${matchedPart.part}` : '미식별', path
+      }));
+      toast('오인식 신고가 관리자 검토 대기열에 접수되었습니다');
+    } else {
+      const reps = JSON.parse(localStorage.getItem('fixai_misid_reports') || '[]');
+      reps.unshift({ id: Date.now(), note, wrong: matchedPart ? `${matchedPart.model} · ${matchedPart.part}` : '미식별', photo: compact, at: new Date().toISOString() });
+      localStorage.setItem('fixai_misid_reports', JSON.stringify(reps.slice(0, 15)));
+      toast('로컬 오인식 신고가 저장되었습니다');
+    }
+  } catch (err) { toast('신고 전송 실패: ' + err.message); }
+}
+
+$('btnRoiMark').onclick = async () => {
+  if (!addPhotos.length) return toast('먼저 부품을 촬영하거나 사진을 추가해 주세요');
+  const firstSrc = addPhotos[0].startsWith('data:') ? addPhotos[0] : await resolveImageSrc(addPhotos[0]);
+  if (!firstSrc) return toast('첫 번째 사진을 불러올 수 없습니다');
+  openListModal('🎯 핵심 구분 영역 지정 (선택)', body => {
+    body.innerHTML = `<p class="muted" style="margin-top:0">사진에서 구분 포인트(단자·커넥터·피스 구멍) 중심을 터치하세요. 최대 3개까지 지정할 수 있습니다.</p>
+      <div style="position:relative;display:inline-block;width:100%;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
+        <img id="roiCanvasImg" src="${firstSrc}" style="width:100%;display:block;cursor:crosshair" alt="구분 영역 지정">
+        <div id="roiMarkersLayer" style="position:absolute;inset:0;pointer-events:none"></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <input id="roiLabelInput" placeholder="영역 이름 (예: HDMI 단자, FFC 커넥터)" style="flex:1">
+        <button type="button" class="btn btn-secondary" id="btnClearRois" style="min-height:40px">초기화</button>
+      </div>`;
+    const renderMarkers = () => {
+      const layer = body.querySelector('#roiMarkersLayer'); layer.replaceChildren();
+      addRois.forEach(r => {
+        const box = document.createElement('div');
+        box.style.cssText = `position:absolute;left:${r.x*100}%;top:${r.y*100}%;width:${r.w*100}%;height:${r.h*100}%;border:2px solid #2563eb;background:rgba(37,99,235,0.18);border-radius:6px;box-sizing:border-box`;
+        box.innerHTML = `<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">${esc(r.label)}</span>`;
+        layer.append(box);
+      });
+      $('roiSummary').textContent = addRois.length ? `${addRois.length}개 영역 지정됨 (${addRois.map(r => r.label).join(', ')})` : '미지정';
+    };
+    renderMarkers();
+    body.querySelector('#roiCanvasImg').onclick = async e => {
+      if (addRois.length >= 3) return toast('핵심 영역은 최대 3개까지 지정할 수 있습니다');
+      const rect = e.target.getBoundingClientRect();
+      const cx = (e.clientX - rect.left) / rect.width;
+      const cy = (e.clientY - rect.top) / rect.height;
+      const rw = 0.24, rh = 0.24;
+      const r = {
+        label: body.querySelector('#roiLabelInput').value.trim() || `구분영역 ${addRois.length + 1}`,
+        x: Number(Math.max(0, Math.min(1 - rw, cx - rw / 2)).toFixed(3)),
+        y: Number(Math.max(0, Math.min(1 - rh, cy - rh / 2)).toFixed(3)),
+        w: rw, h: rh
+      };
+      try {
+        const cropped = await cropNormalizedRegion(firstSrc, r);
+        r.feat = await extractFeatures(cropped, 200);
+        addRois.push(r);
+        renderMarkers();
+        toast(`"${r.label}" 지정됨`);
+      } catch {}
+    };
+    body.querySelector('#btnClearRois').onclick = () => { addRois = []; renderMarkers(); toast('구분 영역 초기화됨'); };
+  });
+};
+
 // --- Registration Photos (Sequential Processing) ---
 function renderRegThumbs() {
   const grid = $('regThumbs'); grid.replaceChildren();
@@ -1749,22 +1911,26 @@ async function handleAddPhotoFiles(files) {
   saveDraft();
   let added = 0;
   for (const f of files) {
-    if (addPhotos.length >= 8) { toast('사진은 최대 8장까지 등록할 수 있습니다'); break; }
+    if (addPhotos.length >= 15) { toast('사진은 보드당 최대 15장까지 등록할 수 있습니다'); break; }
     try {
-      const dataUrl = await processImageFile(f);
+      const rawUrl = await readFileAsDataUrl(f);
+      const fileHash = await hashStringSha256(rawUrl);
+      if (addPhotoHashes.has(fileHash)) { toast('동일한 이미지 파일이라 건너뛰었습니다'); continue; }
+      const dataUrl = await scaleImage(rawUrl, 1280, 0.85);
       const feat = await extractFeatures(dataUrl, 260);
       if (feat.meanLuma < 26) toast('사진이 너무 어둡습니다. 조명을 확인해 주세요.');
       else if (feat.meanLuma > 235) toast('사진이 너무 밝습니다(빛 반사 주의).');
       else if (feat.lapVar < 35) toast('사진이 다소 흐릿합니다. 정면 선명한 사진을 권장합니다.');
-      let isDup = false;
+      let isVerySimilar = false;
       for (const ex of addPhotos) {
         const exSrc = ex.startsWith('data:') ? ex : await resolveImageSrc(ex);
         if (!exSrc) continue;
         const exFeat = await extractFeatures(exSrc, 260);
         const cmp = compareFeats(feat, exFeat);
-        if (cmp.matches >= 28 && cmp.pointScore >= 0.45) { isDup = true; break; }
+        if (cmp.matches >= 35 && cmp.pointScore >= 0.60) { isVerySimilar = true; break; }
       }
-      if (isDup) { toast('이미 등록된 사진과 거의 동일하여 건너뛰었습니다'); continue; }
+      if (isVerySimilar) toast('안내: 기존 사진과 유사한 구도입니다 (유사 보드라면 정상 등록됩니다)');
+      addPhotoHashes.add(fileHash);
       addPhotos.push(dataUrl);
       added++;
     } catch (err) { toast('사진 처리 실패: ' + err.message); }
@@ -2240,7 +2406,11 @@ async function buildPartMediaPayload(itemId, photoList) {
     }
     if (resolvedDataUrl && resolvedDataUrl.startsWith('data:')) {
       try { finalThumbs.push(await scaleImage(resolvedDataUrl, 220, 0.58)); } catch {}
-      try { finalFeatures.push(await extractFeatures(resolvedDataUrl)); } catch {}
+      try {
+        const ft = await extractFeatures(resolvedDataUrl);
+        if (i === 0 && addRois.length) ft.rois = addRois;
+        finalFeatures.push(ft);
+      } catch {}
     }
   }
   return { finalImages, finalThumbs, finalFeatures, totalBytes };
@@ -2596,6 +2766,58 @@ $('btnOpenStaffMgmt').onclick = async () => {
       });
     });
   } catch (err) { toast('직원 목록 실패: ' + err.message); }
+};
+
+$('btnOpenMisidReports').onclick = async () => {
+  if (!isAdmin) return;
+  if (!isServerMode()) {
+    const reps = JSON.parse(localStorage.getItem('fixai_misid_reports') || '[]');
+    return openListModal('⚠️ 오인식 신고 목록 (로컬)', body => {
+      if (!reps.length) { body.innerHTML = '<p class="muted">접수된 신고가 없습니다.</p>'; return; }
+      reps.forEach(r => {
+        const d = document.createElement('div'); d.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border);font-size:13px';
+        d.innerHTML = `<b>${esc(r.wrong)}</b> · ${esc(r.note)}<br><img src="${r.photo}" style="width:90px;border-radius:8px;margin-top:6px">`;
+        body.append(d);
+      });
+    });
+  }
+  try {
+    const logs = await sbFetch('/rest/v1/audit_logs?action=eq.MISID_REPORT&order=created_at.desc&limit=20');
+    openListModal('⚠️ 오인식 신고 검토 (승인 후 참조 추가)', body => {
+      if (!logs.length) { body.innerHTML = '<p class="muted">접수된 오인식 신고가 없습니다.</p>'; return; }
+      logs.forEach(l => {
+        let info = {}; try { info = JSON.parse(l.detail || '{}'); } catch {}
+        const d = document.createElement('div'); d.style.cssText = 'padding:10px 0;border-bottom:1px solid var(--border);font-size:13px';
+        d.innerHTML = `<div><b>오인식 대상:</b> ${esc(info.wrong || l.part_id)}</div><div><b>신고 메모:</b> ${esc(info.note || '')}</div><div style="font-size:11.5px;color:var(--muted)">${esc(l.actor_email)} · ${esc(new Date(l.created_at).toLocaleString('ko-KR'))}</div>`;
+        if (info.path && partsDB.length) {
+          const sel = document.createElement('select'); sel.style.cssText = 'margin-top:6px;width:100%';
+          partsDB.forEach(p => { const o = document.createElement('option'); o.value = p.id; o.textContent = `${p.model} · ${p.part}`; sel.append(o); });
+          const addBtn = document.createElement('button'); addBtn.type = 'button'; addBtn.className = 'btn btn-primary';
+          addBtn.style.cssText = 'margin-top:6px;min-height:36px;font-size:12px'; addBtn.textContent = '✓ 선택 부품 참조 사진으로 승인 추가';
+          addBtn.onclick = async () => {
+            const targetPart = partsDB.find(p => p.id === sel.value);
+            if (!targetPart) return;
+            try {
+              const src = await resolveImageSrc(info.path);
+              if (!src) return toast('신고 사진을 불러올 수 없습니다');
+              const ft = await extractFeatures(src);
+              const th = await scaleImage(src, 220, 0.58);
+              targetPart.images = [...(targetPart.images || []), info.path];
+              targetPart.thumbs = [...(targetPart.thumbs || []), th];
+              targetPart.features = [...(targetPart.features || []), ft];
+              await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(targetPart.id)}`, {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ images: targetPart.images, thumbs: targetPart.thumbs, features: targetPart.features, updated_at: new Date().toISOString(), updated_by: sbSession.user.id })
+              });
+              await saveDB(); renderPartList(); toast('승인 완료: 참조 사진이 반영되었습니다');
+            } catch (err) { toast('추가 실패: ' + err.message); }
+          };
+          d.append(sel, addBtn);
+        }
+        body.append(d);
+      });
+    });
+  } catch (err) { toast('신고 조회 실패: ' + err.message); }
 };
 
 $('btnOpenAuditLogs').onclick = async () => {
