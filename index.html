@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="FIX AI">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="./icon.svg">
+<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
 <title>FIX AI</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -243,7 +243,6 @@
   </div>
   <div class="header-actions">
     <button type="button" class="auth-badge" id="authBadge" title="권한 관리">일반</button>
-    <button type="button" class="btn-icon" id="headerSettingsBtn" aria-label="설정">⚙️</button>
   </div>
 </header>
 
@@ -336,9 +335,6 @@
       </div>
       <div id="regThumbs" class="thumbs-grid"></div>
 
-      <!-- OCR Auto-Extract Button -->
-      <button type="button" class="btn btn-ghost" id="btnAutoExtract" style="width:100%;margin-bottom:12px;font-size:14px">🔍 사진에서 인쇄번호·특징 자동 추출 (선택)</button>
-
       <!-- 2. Model Name (Essential) -->
       <label for="regModel">제품 모델 <span class="req">*</span></label>
       <div id="quickModelChips" class="chips">
@@ -400,7 +396,11 @@
       <h3>저장소 상태</h3>
       <p class="muted" id="storageSummary">기기 로컬 저장소: 정상</p>
 
-      <div id="adminDataSection" style="opacity:.5;pointer-events:none">
+      <div id="adminLockedNotice" class="muted" style="padding:12px;background:#f1f5f9;border-radius:10px">
+        🔒 백업·복원·CSV 일괄 등록·휴지통·전체 초기화는 관리자 인증 후 표시됩니다.
+      </div>
+
+      <div id="adminDataSection" hidden>
         <div class="grid-2">
           <button type="button" class="btn btn-secondary" id="btnExportJson">📤 백업 파일 저장 (JSON)</button>
           <button type="button" class="btn btn-secondary" id="btnImportJsonTrigger">📥 백업 파일 복원</button>
@@ -500,6 +500,7 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // --- Storage Keys ---
 const DB_KEY = 'fixai_parts_db_v10';
@@ -559,7 +560,20 @@ let selectedModelFilter = 'ALL';
 // --- Admin Auth State ---
 let isAdmin = false;
 let adminLockTimer = null;
-const ADMIN_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes auto-lock
+const ADMIN_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes idle auto-lock
+
+function resetAdminIdleTimer() {
+  if (!isAdmin) return;
+  clearTimeout(adminLockTimer);
+  adminLockTimer = setTimeout(() => {
+    setAdminSession(false);
+    toast('장시간 활동이 없어 관리자 모드가 자동 잠금되었습니다');
+  }, ADMIN_TIMEOUT_MS);
+}
+
+['pointerdown', 'keydown'].forEach(ev => {
+  window.addEventListener(ev, resetAdminIdleTimer, { passive: true });
+});
 
 // --- Crypto Helpers (SHA-256 with Salt) ---
 async function hashPassword(pwd, salt) {
@@ -574,17 +588,16 @@ function genSalt() {
   return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 function hasAdminPassword() {
-  return Boolean(localStorage.getItem(PWD_HASH_KEY));
+  return Boolean(localStorage.getItem(PWD_HASH_KEY) && localStorage.getItem(PWD_SALT_KEY));
 }
 
 function setAdminSession(active) {
   isAdmin = active;
   clearTimeout(adminLockTimer);
   if (active) {
-    adminLockTimer = setTimeout(() => {
-      setAdminSession(false);
-      toast('관리자 인증이 만료되어 자동 잠금되었습니다');
-    }, ADMIN_TIMEOUT_MS);
+    resetAdminIdleTimer();
+  } else {
+    if (selectedFilter === 'PENDING') selectedFilter = 'ALL';
   }
   updateAuthUI();
 }
@@ -593,6 +606,7 @@ function updateAuthUI() {
   const badge = $('authBadge');
   const desc = $('authDesc');
   const section = $('adminDataSection');
+  const lockedNotice = $('adminLockedNotice');
   const btnLogin = $('btnAdminLogin');
   const btnChange = $('btnChangePassword');
   const pendingChip = $('pendingFilterChip');
@@ -600,9 +614,9 @@ function updateAuthUI() {
   if (isAdmin) {
     badge.textContent = '관리자';
     badge.className = 'auth-badge admin';
-    desc.textContent = '관리자 인증 완료 (10분 후 자동 잠금)';
-    section.style.opacity = '1';
-    section.style.pointerEvents = 'auto';
+    desc.textContent = '관리자 인증 완료 (10분 미활동 시 자동 잠금)';
+    section.hidden = false;
+    lockedNotice.hidden = true;
     btnLogin.textContent = '🔓 로그아웃';
     btnChange.hidden = false;
     pendingChip.hidden = false;
@@ -611,8 +625,8 @@ function updateAuthUI() {
     badge.textContent = '일반';
     badge.className = 'auth-badge';
     desc.textContent = '현재 일반 사용자 모드입니다. 부품 승인/수정/삭제 및 백업/초기화는 관리자 인증이 필요합니다.';
-    section.style.opacity = '.5';
-    section.style.pointerEvents = 'none';
+    section.hidden = true;
+    lockedNotice.hidden = false;
     btnLogin.textContent = '🔒 관리자 인증';
     btnChange.hidden = true;
     pendingChip.hidden = true;
@@ -654,10 +668,12 @@ function promptPassword(mode = 'login') {
       modal.style.display = 'none';
       okBtn.onclick = null;
       cancelBtn.onclick = null;
+      input.onkeydown = null;
+      confirmInput.onkeydown = null;
       resolve(res);
     };
 
-    okBtn.onclick = () => {
+    const submit = () => {
       const p1 = input.value;
       const p2 = confirmInput.value;
       if (mode === 'setup' || mode === 'change') {
@@ -668,7 +684,11 @@ function promptPassword(mode = 'login') {
       }
       cleanup(p1);
     };
+
+    okBtn.onclick = submit;
     cancelBtn.onclick = () => cleanup(null);
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (confirmRow.hidden) submit(); else confirmInput.focus(); } };
+    confirmInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
     modal.style.display = 'grid';
     input.focus();
   });
@@ -748,10 +768,12 @@ function saveDB() {
     localStorage.setItem(TRASH_KEY, JSON.stringify(trashDB));
     localStorage.setItem(FAV_KEY, JSON.stringify([...favorites]));
     localStorage.setItem(RECENT_VIEW_KEY, JSON.stringify(recentViews.slice(0, 30)));
-    localStorage.setItem(RECENT_SCAN_KEY, JSON.stringify(recentScans.slice(0, 20)));
+    localStorage.setItem(RECENT_SCAN_KEY, JSON.stringify(recentScans.slice(0, 8)));
     updateStorageSummary();
+    return true;
   } catch {
     toast('저장 공간 한도 초과: 불필요한 사진을 정리하거나 백업하세요');
+    return false;
   }
 }
 
@@ -792,7 +814,22 @@ function restoreDraft() {
       renderRegThumbs();
     }
     editId = d.editId || null;
+    if (editId) $('addFormTitle').textContent = '부품 수정';
   } catch {}
+}
+function resetAddForm() {
+  editId = null;
+  addPhotos = [];
+  $('addFormTitle').textContent = '신규 부품 등록';
+  $('regModel').value = '7PAN-8G';
+  $('regPart').value = '';
+  $('regNumber').value = '';
+  $('regShape').value = '';
+  $('regConnectors').value = '';
+  $('regHoles').value = '';
+  $('regCompat').value = '';
+  $('regNotes').value = '';
+  renderRegThumbs();
 }
 function clearDraft() {
   try { localStorage.removeItem(DRAFT_KEY); } catch {}
@@ -1002,56 +1039,52 @@ async function runAutoIdentification(photoDataUrl) {
     const top = scores[0];
     const second = scores[1];
     const gap = top.pointScore - (second?.pointScore || 0);
-    const strongMatch = top.matches >= 9 && top.pointScore >= 0.14 && (scores.length === 1 || gap >= 0.04);
+    const strongMatch = top.matches >= 10 && top.pointScore >= 0.15 && (scores.length === 1 ? top.matches >= 12 : gap >= 0.04);
     const candidateMatch = !strongMatch && (top.matches >= 5 && top.pointScore >= 0.08);
 
-    // Save to Recent Scans
+    // Save compact thumbnail to Recent Scans
+    let thumbUrl = photoDataUrl;
+    try { thumbUrl = await scaleImage(photoDataUrl, 140, 0.65); } catch {}
     recentScans.unshift({
       date: new Date().toLocaleTimeString(),
       matched: strongMatch || candidateMatch,
       title: (strongMatch || candidateMatch) ? `${top.part.model} · ${top.part.part}` : '미식별 부품',
-      photo: photoDataUrl
+      photo: thumbUrl
     });
-    recentScans = recentScans.slice(0, 15);
+    recentScans = recentScans.slice(0, 8);
     saveDB();
     renderRecentScans();
+
+    const makeCompare = (scanSrc, refSrc, refLabel) => `
+      <div class="compare-row">
+        <div class="compare-box">
+          <img class="cmp-scan-img" alt="촬영 사진">
+          <span>[스캔 사진]</span>
+        </div>
+        <div class="compare-box">
+          <img class="cmp-ref-img" alt="${esc(refLabel)}">
+          <span>[${esc(refLabel)}]</span>
+        </div>
+      </div>`;
 
     if (strongMatch) {
       rHeader.className = 'result-header ok';
       rHeader.textContent = '✓ 유력 후보 부품을 찾았습니다';
       rBody.innerHTML = `
-        <div class="result-part-title">${top.part.model} · ${top.part.part}</div>
-        ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${top.part.number}</b></div>` : ''}
-        ${top.part.boardShape ? `<div class="result-meta">외형: ${top.part.boardShape}</div>` : ''}
-        ${top.part.connectors ? `<div class="result-meta">단자: ${top.part.connectors}</div>` : ''}
-        <div class="compare-row">
-          <div class="compare-box">
-            <img src="${photoDataUrl}" alt="촬영 사진" onclick="openLightbox('${photoDataUrl}')">
-            <span>[스캔 사진]</span>
-          </div>
-          <div class="compare-box">
-            <img src="${top.bestImg}" alt="등록 사진" onclick="openLightbox('${top.bestImg}')">
-            <span>[등록 사진]</span>
-          </div>
-        </div>
+        <div class="result-part-title">${esc(top.part.model)} · ${esc(top.part.part)}</div>
+        ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
+        ${top.part.boardShape ? `<div class="result-meta">외형: ${esc(top.part.boardShape)}</div>` : ''}
+        ${top.part.connectors ? `<div class="result-meta">단자: ${esc(top.part.connectors)}</div>` : ''}
+        ${makeCompare(photoDataUrl, top.bestImg, '등록 사진')}
       `;
     } else if (candidateMatch) {
       rHeader.className = 'result-header warn';
       rHeader.textContent = '유사 부품 후보';
       rBody.innerHTML = `
-        <div class="result-part-title">${top.part.model} · ${top.part.part}</div>
-        ${top.part.number ? `<div class="result-meta">인쇄번호: ${top.part.number}</div>` : ''}
+        <div class="result-part-title">${esc(top.part.model)} · ${esc(top.part.part)}</div>
+        ${top.part.number ? `<div class="result-meta">인쇄번호: ${esc(top.part.number)}</div>` : ''}
         <div class="result-meta" style="color:var(--warn);margin:4px 0">특징점 ${top.matches}개 일치 (실제 보드와 대조 확인 필요)</div>
-        <div class="compare-row">
-          <div class="compare-box">
-            <img src="${photoDataUrl}" alt="촬영 사진" onclick="openLightbox('${photoDataUrl}')">
-            <span>[스캔 사진]</span>
-          </div>
-          <div class="compare-box">
-            <img src="${top.bestImg}" alt="후보 사진" onclick="openLightbox('${top.bestImg}')">
-            <span>[후보 사진]</span>
-          </div>
-        </div>
+        ${makeCompare(photoDataUrl, top.bestImg, '후보 사진')}
       `;
     } else {
       rHeader.className = 'result-header err';
@@ -1063,10 +1096,14 @@ async function runAutoIdentification(photoDataUrl) {
         </div>
       `;
     }
+    const scanImgEl = rBody.querySelector('.cmp-scan-img');
+    const refImgEl = rBody.querySelector('.cmp-ref-img');
+    if (scanImgEl) { scanImgEl.src = photoDataUrl; scanImgEl.onclick = () => openLightbox(photoDataUrl); }
+    if (refImgEl) { refImgEl.src = top.bestImg; refImgEl.onclick = () => openLightbox(top.bestImg); }
   } catch (err) {
     rHeader.className = 'result-header err';
     rHeader.textContent = '분석 실패';
-    rBody.innerHTML = `<p class="muted">${err.message}</p>`;
+    rBody.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
   }
 }
 
@@ -1086,13 +1123,14 @@ function renderRecentScans() {
     item.style.borderBottom = '1px solid var(--border)';
     item.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px">
-        <img src="${s.photo}" style="width:40px;height:40px;object-fit:cover;border-radius:6px" alt="스캔 썸네일">
+        <img class="recent-thumb" style="width:40px;height:40px;object-fit:cover;border-radius:6px" alt="스캔 썸네일">
         <div>
-          <div style="font-weight:700;font-size:14px">${s.title}</div>
-          <div style="font-size:12px;color:var(--muted)">${s.date} · ${s.matched ? '식별 성공' : '미식별'}</div>
+          <div style="font-weight:700;font-size:14px">${esc(s.title)}</div>
+          <div style="font-size:12px;color:var(--muted)">${esc(s.date)} · ${s.matched ? '식별 성공' : '미식별'}</div>
         </div>
       </div>
     `;
+    item.querySelector('.recent-thumb').src = s.photo;
     list.append(item);
   });
 }
@@ -1190,25 +1228,6 @@ async function handleAddPhotoFiles(files) {
   }
 }
 
-// --- Photo Info Auto-Extract Helper ---
-$('btnAutoExtract').onclick = () => {
-  if (!addPhotos.length) return toast('먼저 부품 사진을 등록해 주세요');
-  // Local pattern extraction without paid external APIs
-  toast('사진 로컬 텍스트/패턴 분석 중...');
-  setTimeout(() => {
-    // If PCB number is empty, suggest candidate format from model
-    const m = $('regModel').value.trim();
-    if (!$('regNumber').value) {
-      $('regNumber').value = (m === '7PAN-8G' ? 'XF.A311D2.' : (m + '.PCB.'));
-    }
-    if (!$('regShape').value) {
-      $('regShape').value = '직사각 녹색 메인 기판';
-    }
-    saveDraft();
-    toast('추천 정보가 입력란에 반영되었습니다 (확인 후 수정 가능)');
-  }, 400);
-};
-
 // --- Part List Rendering & Filtering ---
 function renderPartList() {
   // Update quick filter buttons
@@ -1277,12 +1296,12 @@ function renderPartList() {
     info.style.flex = '1';
     info.innerHTML = `
       <div style="display:flex;align-items:center;gap:6px">
-        <span style="font-weight:800;font-size:16px;color:var(--dark)">${p.model} · ${p.part}</span>
+        <span style="font-weight:800;font-size:16px;color:var(--dark)">${esc(p.model)} · ${esc(p.part)}</span>
         ${p.status === 'pending' ? '<span class="badge badge-pending">승인 대기</span>' : ''}
       </div>
-      ${p.number ? `<div class="muted" style="margin:2px 0">인쇄번호: <b>${p.number}</b></div>` : ''}
-      ${p.boardShape ? `<div class="muted" style="margin:2px 0">외형: ${p.boardShape}</div>` : ''}
-      ${p.compatible ? `<div class="muted" style="margin:2px 0">호환: ${p.compatible}</div>` : ''}
+      ${p.number ? `<div class="muted" style="margin:2px 0">인쇄번호: <b>${esc(p.number)}</b></div>` : ''}
+      ${p.boardShape ? `<div class="muted" style="margin:2px 0">외형: ${esc(p.boardShape)}</div>` : ''}
+      ${p.compatible ? `<div class="muted" style="margin:2px 0">호환: ${esc(p.compatible)}</div>` : ''}
     `;
 
     // Click card to add to recent views
@@ -1478,7 +1497,6 @@ function parseCSV(text) {
 document.querySelectorAll('.tab-bar .tab-btn').forEach(btn => {
   btn.onclick = () => switchTab(btn.dataset.tab);
 });
-$('headerSettingsBtn').onclick = () => switchTab('settings');
 
 // Auth Badge & Login Buttons
 $('authBadge').onclick = $('btnAdminLogin').onclick = async () => {
@@ -1516,6 +1534,14 @@ $('authBadge').onclick = $('btnAdminLogin').onclick = async () => {
 
 $('btnChangePassword').onclick = async () => {
   if (!isAdmin) return;
+  const curPwd = await promptPassword('login');
+  if (!curPwd) return;
+  const curSalt = localStorage.getItem(PWD_SALT_KEY);
+  const curHash = localStorage.getItem(PWD_HASH_KEY);
+  if ((await hashPassword(curPwd, curSalt)) !== curHash) {
+    toast('현재 비밀번호가 일치하지 않습니다');
+    return;
+  }
   const newPwd = await promptPassword('change');
   if (!newPwd) return;
   const salt = genSalt();
@@ -1567,14 +1593,19 @@ $('btnTransferToAdd').onclick = () => {
 $('btnManualCode').onclick = () => {
   const q = ($('manualCode').value || '').trim().toUpperCase();
   if (!q) return toast('인쇄번호를 입력하세요');
-  const match = partsDB.find(p => (p.number || '').toUpperCase() === q);
+  const match = partsDB.find(p => p.status !== 'pending' && (p.number || '').toUpperCase() === q);
   if (match) {
     $('scanResult').style.display = 'block';
     $('resultHeader').className = 'result-header ok';
     $('resultHeader').textContent = '인쇄번호 일치 부품';
-    $('resultBody').innerHTML = `<div class="result-part-title">${match.model} · ${match.part}</div>`;
+    $('resultBody').innerHTML = `
+      <div class="result-part-title">${esc(match.model)} · ${esc(match.part)}</div>
+      ${match.number ? `<div class="result-meta">인쇄번호: <b>${esc(match.number)}</b></div>` : ''}
+      ${match.boardShape ? `<div class="result-meta">외형: ${esc(match.boardShape)}</div>` : ''}
+      ${match.connectors ? `<div class="result-meta">단자: ${esc(match.connectors)}</div>` : ''}
+    `;
   } else {
-    toast('일치하는 번호가 없습니다');
+    toast('일치하는 승인 부품이 없습니다');
   }
 };
 
@@ -1601,8 +1632,12 @@ document.querySelectorAll('#quickModelChips .chip').forEach(c => {
   $(id).addEventListener('input', saveDraft);
 });
 
-// Save Part (Duplicate check + Role status)
+// Save Part (Duplicate check + Role status + Rollback on quota error)
 $('btnSavePart').onclick = () => {
+  if (editId && !isAdmin) {
+    toast('부품 수정은 관리자 인증 후 가능합니다');
+    return;
+  }
   const model = $('regModel').value.trim();
   const part = $('regPart').value.trim();
   const number = $('regNumber').value.trim();
@@ -1616,6 +1651,7 @@ $('btnSavePart').onclick = () => {
     return;
   }
 
+  const prevDB = [...partsDB];
   const item = {
     id: editId || ('part-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)),
     model,
@@ -1636,21 +1672,19 @@ $('btnSavePart').onclick = () => {
   } else {
     partsDB.unshift(item);
   }
-  saveDB();
+  if (!saveDB()) {
+    partsDB = prevDB;
+    return;
+  }
   clearDraft();
-  editId = null;
-  addPhotos = [];
-  $('regPart').value = '';
-  renderRegThumbs();
+  resetAddForm();
   toast(isAdmin ? '부품 저장 완료 (스캔 대상 반영)' : '부품 등록 요청 완료 (관리자 승인 대기)');
   switchTab('list');
 };
 
 $('btnCancelAdd').onclick = () => {
   clearDraft();
-  editId = null;
-  addPhotos = [];
-  renderRegThumbs();
+  resetAddForm();
   switchTab('list');
 };
 
@@ -1749,8 +1783,11 @@ $('btnResetData').onclick = async () => {
   trashDB = [];
   favorites.clear();
   recentViews = [];
+  recentScans = [];
   saveDB();
   clearDraft();
+  resetAddForm();
+  renderRecentScans();
   toast('기본 데이터로 초기화 완료');
   updateStorageSummary();
   renderPartList();
@@ -1760,9 +1797,17 @@ $('btnResetData').onclick = async () => {
 window.addEventListener('online', () => setBanner('인터넷 연결 복구됨 (정상)', 'ok'));
 window.addEventListener('offline', () => setBanner('오프라인 모드 (기기 로컬 저장으로 정상 작동)', 'warn'));
 
-// PWA Service Worker Registration
+// PWA Service Worker Registration & Update Handling
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  let swRefreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swRefreshing) return;
+    swRefreshing = true;
+    toast('새 버전이 적용되었습니다');
+  });
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    reg.update().catch(() => {});
+  }).catch(() => {});
 }
 
 // --- Initialization ---
