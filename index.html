@@ -889,7 +889,17 @@ async function sbFetch(path, opts = {}) {
       : (serverCfg.key.startsWith('eyJ') ? { Authorization: `Bearer ${serverCfg.key}` } : {})),
     ...(opts.headers || {})
   };
-  const res = await fetch(serverCfg.url.replace(/\/$/, '') + path, { ...opts, headers });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 12000);
+  let res;
+  try {
+    res = await fetch(serverCfg.url.replace(/\/$/, '') + path, { ...opts, headers, signal: ctrl.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    if (e.name === 'AbortError') throw new Error('서버 응답 시간 초과 (오프라인 캐시 사용)');
+    throw e;
+  }
+  clearTimeout(timer);
   if (res.status === 401 && sbSession?.refresh_token && !opts._retried) {
     const refreshed = await sbRefreshSession();
     if (refreshed) return sbFetch(path, { ...opts, _retried: true });
@@ -2341,12 +2351,26 @@ $('btnResetData').onclick = async () => {
   toast('로컬 데이터 초기화 완료');
 };
 
-window.addEventListener('online', () => { if (isServerMode() && isApprovedStaff()) syncWithServer(false); else setBanner('온라인 (로컬 저장소 정상 작동)', 'ok'); });
+window.addEventListener('online', () => {
+  if (isServerMode() && isApprovedStaff()) syncWithServer(false);
+  else if (isServerMode()) setBanner('공용 서버 연결됨 (직원 로그인 필요)', 'normal');
+  else setBanner('온라인 (로컬 저장소 정상 작동)', 'ok');
+});
 window.addEventListener('offline', () => setBanner('오프라인 모드 (로컬 캐시로 작동)', 'warn'));
 
 if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
   let swRef = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!swRef) { swRef = true; toast('새 버전이 적용되었습니다'); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swRef) return;
+    swRef = true;
+    if (!editId && !pendingPhotos.length) {
+      toast('새 버전이 적용되어 새로고침합니다');
+      setTimeout(() => location.reload(), 600);
+    } else {
+      toast('새 버전이 준비되었습니다 (작업 완료 후 새로고침 권장)');
+    }
+  });
   navigator.serviceWorker.register('./sw.js').then(r => r.update().catch(() => {})).catch(() => {});
 }
 
