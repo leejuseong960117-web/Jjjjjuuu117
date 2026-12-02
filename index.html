@@ -43,13 +43,11 @@
   .brand-text p{margin:0;font-size:12px;color:var(--muted);font-weight:600}
   .header-actions{display:flex;align-items:center;gap:6px}
   .auth-badge{
-    font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;
-    background:#e2e8f0;color:#475569;cursor:pointer;border:0;
+    font-size:12px;font-weight:700;padding:5px 11px;border-radius:999px;
+    background:#e2e8f0;color:#475569;cursor:pointer;border:0;min-height:32px;
   }
   .auth-badge.admin{background:var(--ok-soft);color:var(--ok);border:1px solid #bbf7d0}
-  .btn-icon{
-    background:none;border:0;padding:8px;font-size:20px;cursor:pointer;color:var(--muted);
-  }
+  .auth-badge.staff{background:var(--primary-soft);color:var(--primary);border:1px solid #bfdbfe}
 
   /* Main Body */
   .app-body{
@@ -60,13 +58,15 @@
 
   /* Status Banner */
   #statusBanner{
-    display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:var(--radius-md);
-    font-size:13.5px;font-weight:600;margin-bottom:14px;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:10px 14px;border-radius:var(--radius-md);
+    font-size:13px;font-weight:600;margin-bottom:14px;
     background:var(--primary-soft);color:var(--primary);
   }
   #statusBanner.ok{background:var(--ok-soft);color:var(--ok)}
   #statusBanner.warn{background:var(--warn-soft);color:var(--warn)}
   #statusBanner.err{background:var(--err-soft);color:var(--err)}
+  .status-sync-time{font-size:11.5px;opacity:.85;white-space:nowrap}
 
   /* Bottom Navigation */
   .tab-bar{
@@ -91,7 +91,7 @@
     box-shadow:0 1px 3px rgba(15,23,42,.06);margin-bottom:16px;border:1px solid rgba(226,232,240,.7);
   }
   h2{margin:0 0 12px;font-size:20px;font-weight:800;letter-spacing:-.02em}
-  h3{margin:14px 0 8px;font-size:15px;font-weight:700}
+  h3{margin:16px 0 8px;font-size:15px;font-weight:700}
   .muted{color:var(--muted);font-size:13.5px;line-height:1.45;margin:0 0 12px}
 
   /* Buttons */
@@ -167,7 +167,7 @@
   /* Compare Card */
   .compare-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
   .compare-box{background:#f8fafc;padding:8px;border-radius:8px;border:1px solid var(--border);text-align:center}
-  .compare-box img{width:100%;height:110px;object-fit:cover;border-radius:6px;display:block}
+  .compare-box img{width:100%;height:110px;object-fit:cover;border-radius:6px;display:block;cursor:pointer}
   .compare-box span{display:block;margin-top:4px;font-size:12px;font-weight:700;color:var(--muted)}
 
   /* Photos Thumbnails */
@@ -179,7 +179,7 @@
   .thumb-card img{width:100%;height:90px;object-fit:cover;border-radius:8px;display:block;cursor:pointer}
   .thumb-del{
     margin-top:4px;width:100%;padding:6px;font-size:12px;background:#fee2e2;
-    color:var(--err);border:0;border-radius:6px;font-weight:700;cursor:pointer;
+    color:var(--err);border:0;border-radius:6px;font-weight:700;cursor:pointer;min-height:30px;
   }
 
   /* Details Accordion */
@@ -195,6 +195,13 @@
   details summary::after{content:"▼";font-size:11px;color:var(--muted)}
   details[open] summary::after{content:"▲"}
   .details-content{padding:0 14px 14px;border-top:1px solid var(--border);background:#fff}
+
+  /* Quota Bar */
+  .quota-box{background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0}
+  .quota-bar-bg{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:6px 0}
+  .quota-bar-fill{height:100%;background:var(--primary);width:0%;transition:width .3s}
+  .quota-bar-fill.warn{background:var(--warn)}
+  .quota-bar-fill.err{background:var(--err)}
 
   /* Lightbox */
   .lightbox-backdrop{
@@ -215,7 +222,7 @@
     display:none;place-items:center;padding:20px;
   }
   .modal-card{
-    background:#fff;border-radius:var(--radius-lg);padding:22px;max-width:400px;width:100%;
+    background:#fff;border-radius:var(--radius-lg);padding:22px;max-width:420px;width:100%;
     box-shadow:0 16px 36px rgba(0,0,0,.2);
   }
   .modal-card h3{margin:0 0 10px;font-size:18px}
@@ -225,7 +232,7 @@
   .badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700}
   .badge-pending{background:var(--warn-soft);color:var(--warn)}
   .badge-approved{background:var(--ok-soft);color:var(--ok)}
-  .fav-btn{background:none;border:0;font-size:20px;cursor:pointer;padding:4px}
+  .fav-btn{background:none;border:0;font-size:20px;cursor:pointer;padding:4px;min-height:36px}
 
   [hidden]{display:none!important}
 </style>
@@ -238,31 +245,39 @@
     <div class="brand-logo">F</div>
     <div class="brand-text">
       <h1>FIX AI</h1>
-      <p>오맥스 AS 현장지원 v1.0</p>
+      <p id="appSubtitle">오맥스 AS 현장지원 v2.0</p>
     </div>
   </div>
   <div class="header-actions">
-    <button type="button" class="auth-badge" id="authBadge" title="권한 관리">일반</button>
+    <button type="button" class="auth-badge" id="authBadge" title="권한 및 로그인">로컬 모드</button>
   </div>
 </header>
 
 <div class="app-body">
   <div id="statusBanner" role="status">
-    <span>●</span> <span id="statusText">정상 작동 중</span>
+    <span>● <span id="statusText">초기화 중...</span></span>
+    <span class="status-sync-time" id="syncTimeText"></span>
   </div>
+
+  <!-- Server Auth Guard (Shown only when Public Server Mode is active & user not logged in) -->
+  <section id="authGatePanel" class="panel" hidden>
+    <h2>직원 로그인</h2>
+    <p class="muted" id="authGateMsg">공용 부품 데이터에 접근하려면 승인된 직원 계정으로 로그인하세요.</p>
+    <button type="button" class="btn btn-primary btn-lg" id="btnOpenStaffAuth">🔐 직원 로그인 / 가입</button>
+    <p class="muted" style="margin-top:12px;font-size:12.5px">승인 대기 중인 계정은 관리자 승인 후 데이터를 조회할 수 있습니다.</p>
+  </section>
 
   <!-- TAB 1: 부품 스캔 -->
   <section id="tab-scan">
     <div class="panel">
       <h2>부품 스캔</h2>
-      <p class="muted">카메라로 부품을 촬영하거나 갤러리 사진을 선택하면 모델과 부품을 즉시 자동 식별합니다.</p>
+      <p class="muted">카메라로 부품을 촬영하거나 사진을 선택하면 모델과 부품을 즉시 자동 식별합니다.</p>
 
       <div class="grid-2">
         <button type="button" class="btn btn-primary btn-lg" id="btnLiveCam">📷 실시간 카메라</button>
         <button type="button" class="btn btn-secondary btn-lg" id="btnPickPhoto">🖼️ 사진 선택</button>
       </div>
 
-      <!-- Live Video View -->
       <div id="cameraWrap">
         <video id="video" autoplay muted playsinline></video>
         <div class="scanner-guide"></div>
@@ -273,10 +288,8 @@
         </div>
       </div>
 
-      <!-- Scanned Preview -->
       <img id="scanPreview" class="scan-preview-img" alt="스캔 부품 사진">
 
-      <!-- Identification Result -->
       <div id="scanResult" class="result-box">
         <div id="resultHeader" class="result-header"></div>
         <div id="resultBody" class="result-body"></div>
@@ -286,13 +299,11 @@
         </div>
       </div>
 
-      <!-- Recent Scan History -->
       <div id="recentScanBox" style="margin-top:20px;display:none">
         <h3>최근 스캔 기록</h3>
         <div id="recentScanList"></div>
       </div>
 
-      <!-- Optional Manual PCB Code -->
       <details style="margin-top:16px">
         <summary>PCB 인쇄번호로 수동 검색하기</summary>
         <div class="details-content">
@@ -316,7 +327,7 @@
       </div>
 
       <div id="modelChips" class="chips" aria-label="제품 모델 필터"></div>
-      <input id="searchKeyword" placeholder="모델명, 부품명, 인쇄번호, 특징 검색...">
+      <input id="searchKeyword" placeholder="모델, 부품명, 인쇄번호, 제조사, 특징 검색...">
       <div id="partList"></div>
     </div>
   </section>
@@ -327,7 +338,6 @@
       <h2 id="addFormTitle">신규 부품 등록</h2>
       <p class="muted" id="addRoleNotice">사진, 모델명, 부품명 3가지만 입력하면 등록됩니다.</p>
 
-      <!-- 1. Photos (Essential) -->
       <label>부품 사진 <span class="req">*</span></label>
       <div class="grid-2">
         <button type="button" class="btn btn-primary" id="btnAddPhotoCam">📸 사진 촬영</button>
@@ -335,7 +345,6 @@
       </div>
       <div id="regThumbs" class="thumbs-grid"></div>
 
-      <!-- 2. Model Name (Essential) -->
       <label for="regModel">제품 모델 <span class="req">*</span></label>
       <div id="quickModelChips" class="chips">
         <button type="button" class="chip" data-model="7PAN-8G">7PAN-8G</button>
@@ -344,16 +353,17 @@
       </div>
       <input id="regModel" required value="7PAN-8G" placeholder="직접 모델명을 입력할 수도 있습니다">
 
-      <!-- 3. Part Name (Essential) -->
       <label for="regPart">부품명 <span class="req">*</span></label>
       <input id="regPart" required placeholder="예: AD 보드, 파워 보드, 메인보드">
 
-      <!-- 4. Optional Details (Collapsed) -->
       <details>
         <summary>상세 정보 입력 (선택 사항)</summary>
         <div class="details-content">
           <label for="regNumber">PCB 인쇄번호</label>
           <input id="regNumber" placeholder="예: XF.A311D2.A">
+
+          <label for="regManufacturer">제조사</label>
+          <input id="regManufacturer" placeholder="예: 오맥스, OEM 제조사">
 
           <label for="regShape">기판 외형 및 색상</label>
           <input id="regShape" placeholder="예: 초록색 직사각 기판, 좌측 방열판">
@@ -367,8 +377,8 @@
           <label for="regCompat">호환 제품 모델</label>
           <input id="regCompat" placeholder="예: 7PAN-8G, RK13">
 
-          <label for="regNotes">기타 참고사항 및 증상</label>
-          <textarea id="regNotes" placeholder="부품 교체 시 주의사항이나 고장 증상 메모"></textarea>
+          <label for="regNotes">특이사항 및 AS 진단 메모</label>
+          <textarea id="regNotes" placeholder="고장 증상, 점검 포인트, 교체 시 주의사항"></textarea>
         </div>
       </details>
 
@@ -380,43 +390,82 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 데이터 관리</h2>
+      <h2>설정 및 관리</h2>
 
-      <h3>관리자 권한</h3>
-      <p class="muted" id="authDesc">현재 일반 사용자 모드입니다. 부품 승인/수정/삭제 및 백업/초기화는 관리자 인증이 필요합니다.</p>
+      <h3>계정 및 권한</h3>
+      <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
       <div class="grid-2">
         <button type="button" class="btn btn-primary" id="btnAdminLogin">🔒 관리자 인증</button>
         <button type="button" class="btn btn-secondary" id="btnChangePassword" hidden>비밀번호 변경</button>
       </div>
 
-      <div style="background:#fef2f2;border:1px solid #fee2e2;padding:10px 12px;border-radius:8px;font-size:12.5px;color:#991b1b;margin:12px 0">
-        ⚠️ <b>보안 안내</b>: 현재 버전의 관리자 인증은 브라우저 클라이언트 기반 해시 검증입니다. 로컬 기기 보호용이며, 완전한 중앙 접근 통제는 향후 전용 백엔드 서버 연동 시 적용됩니다.
+      <h3>저장소 및 동기화</h3>
+      <p class="muted" id="storageSummary">기기 저장소 확인 중...</p>
+      <div id="quotaBox" class="quota-box" hidden>
+        <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700">
+          <span>공용 무료 저장소 사용량</span>
+          <span id="quotaText">0%</span>
+        </div>
+        <div class="quota-bar-bg"><div id="quotaFill" class="quota-bar-fill"></div></div>
+        <div id="quotaDetail" class="muted" style="margin:0;font-size:12px"></div>
       </div>
 
-      <h3>저장소 상태</h3>
-      <p class="muted" id="storageSummary">기기 로컬 저장소: 정상</p>
+      <div class="grid-2" id="syncButtonsRow" hidden>
+        <button type="button" class="btn btn-ghost" id="btnSyncNow">🔄 지금 동기화</button>
+        <button type="button" class="btn btn-secondary" id="btnStaffLogout">🚪 로그아웃</button>
+      </div>
 
-      <div id="adminLockedNotice" class="muted" style="padding:12px;background:#f1f5f9;border-radius:10px">
-        🔒 백업·복원·CSV 일괄 등록·휴지통·전체 초기화는 관리자 인증 후 표시됩니다.
+      <details>
+        <summary>공용 서버 연결 설정 (Supabase)</summary>
+        <div class="details-content">
+          <p class="muted" style="margin-top:10px">Supabase 프로젝트 URL과 Anon Key를 연결하면 모든 직원이 공용 DB와 비공개 사진 저장소를 공유합니다. (비밀키/Service Role Key 입력 금지)</p>
+          <label for="cfgSbUrl">Supabase Project URL</label>
+          <input id="cfgSbUrl" placeholder="https://xxxx.supabase.co">
+          <label for="cfgSbKey">Supabase Anon Key</label>
+          <input id="cfgSbKey" placeholder="eyJhbGciOi...">
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary" id="btnSaveServerCfg">연결 저장</button>
+            <button type="button" class="btn btn-secondary" id="btnClearServerCfg">로컬 모드 전환</button>
+          </div>
+        </div>
+      </details>
+
+      <div id="adminLockedNotice" class="muted" style="padding:12px;background:#f1f5f9;border-radius:10px;margin-top:12px">
+        🔒 백업·복원·일괄 등록·휴지통·직원 승인·초기화는 관리자 인증 후 표시됩니다.
       </div>
 
       <div id="adminDataSection" hidden>
+        <h3 style="margin-top:20px">백업 및 로컬 데이터 이전</h3>
         <div class="grid-2">
-          <button type="button" class="btn btn-secondary" id="btnExportJson">📤 백업 파일 저장 (JSON)</button>
-          <button type="button" class="btn btn-secondary" id="btnImportJsonTrigger">📥 백업 파일 복원</button>
+          <button type="button" class="btn btn-secondary" id="btnExportJson">📤 백업 저장 (JSON)</button>
+          <button type="button" class="btn btn-secondary" id="btnImportJsonTrigger">📥 백업 복원</button>
         </div>
+        <button type="button" class="btn btn-ghost" id="btnMigrateToServer" style="width:100%;margin-top:6px" hidden>☁️ 로컬 부품을 공용 서버로 이전</button>
 
-        <h3 style="margin-top:20px">목록 일괄 등록</h3>
-        <p class="muted">CSV 파일로 작성된 부품 목록을 한 번에 등록합니다.</p>
-        <button type="button" class="btn btn-ghost" id="btnImportCsvTrigger" style="width:100%">📁 CSV 부품 목록 가져오기</button>
+        <h3 style="margin-top:20px">목록 및 사진 일괄 등록</h3>
+        <p class="muted">CSV(오프라인 지원) 또는 Excel(.xlsx, 온라인 지원), 여러 장의 사진을 한 번에 등록합니다.</p>
+        <div class="grid-2">
+          <button type="button" class="btn btn-ghost" id="btnImportCsvTrigger">📁 CSV 가져오기</button>
+          <button type="button" class="btn btn-ghost" id="btnImportXlsxTrigger">📊 Excel(.xlsx)</button>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btnBulkPhotosTrigger" style="width:100%">🖼️ 다중 이미지 일괄 등록</button>
+        <p class="muted" style="font-size:12px;margin-top:6px">※ 무료 브라우저 환경에서는 PDF 텍스트 추출 및 고성능 기판 OCR이 제한되어 CSV·Excel·다중 이미지 등록을 지원합니다.</p>
+
+        <div id="staffAdminWrap" hidden>
+          <h3 style="margin-top:20px">직원 승인 및 감사 로그</h3>
+          <div class="grid-2">
+            <button type="button" class="btn btn-secondary" id="btnOpenStaffMgmt">👥 직원 승인 관리</button>
+            <button type="button" class="btn btn-secondary" id="btnOpenAuditLogs">📜 작업 이력</button>
+          </div>
+        </div>
 
         <h3 style="margin-top:20px">삭제 부품 복구 (휴지통)</h3>
         <div id="trashSummary" class="muted">삭제된 부품 0개</div>
         <button type="button" class="btn btn-secondary" id="btnOpenTrash" style="width:100%">🗑️ 휴지통 열기</button>
 
         <h3 style="margin-top:20px">전체 초기화</h3>
-        <p class="muted">모든 부품 데이터를 지우고 기본 상태로 초기화합니다. (비밀번호 확인 필요)</p>
-        <button type="button" class="btn btn-danger" id="btnResetData" style="width:100%">⚠️ 데이터 초기화</button>
+        <p class="muted">로컬 데이터를 지우고 기본 상태로 초기화합니다. (이중 확인 필요)</p>
+        <button type="button" class="btn btn-danger" id="btnResetData" style="width:100%">⚠️ 로컬 데이터 초기화</button>
       </div>
     </div>
   </section>
@@ -442,13 +491,15 @@
   </button>
 </nav>
 
-<!-- Hidden File Inputs (Placed OUTSIDE form) -->
+<!-- Hidden File Inputs -->
 <input type="file" id="fileScanCamera" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanLib" accept="image/*" hidden>
 <input type="file" id="fileAddCamera" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileAddLib" accept="image/*" multiple hidden>
+<input type="file" id="fileBulkPhotos" accept="image/*" multiple hidden>
 <input type="file" id="fileImportJson" accept=".json,application/json" hidden>
 <input type="file" id="fileImportCsv" accept=".csv,text/csv" hidden>
+<input type="file" id="fileImportXlsx" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 
 <!-- Toast -->
 <div id="toast" role="status"></div>
@@ -470,7 +521,7 @@
   </div>
 </div>
 
-<!-- Password Modal -->
+<!-- Local Admin Password Modal -->
 <div id="pwdModal" class="modal-backdrop">
   <div class="modal-card">
     <h3 id="pwdTitle">관리자 비밀번호</h3>
@@ -486,14 +537,30 @@
   </div>
 </div>
 
-<!-- Trash Modal -->
-<div id="trashModal" class="modal-backdrop">
-  <div class="modal-card" style="max-width:480px;max-height:80vh;display:flex;flex-direction:column">
-    <h3>🗑️ 삭제 부품 복구 (휴지통)</h3>
-    <div id="trashList" style="flex:1;overflow-y:auto;margin:10px 0"></div>
-    <div style="display:flex;justify-content:flex-end;margin-top:10px">
-      <button type="button" class="btn btn-secondary" id="trashBtnClose">닫기</button>
+<!-- Staff Login / Signup Modal (Supabase Auth) -->
+<div id="staffAuthModal" class="modal-backdrop">
+  <div class="modal-card">
+    <h3 id="staffAuthTitle">직원 로그인</h3>
+    <p class="muted" id="staffAuthSub">오맥스 공용 FIX AI 계정을 입력하세요.</p>
+    <input type="email" id="staffEmail" placeholder="이메일 (예: user@omax.co.kr)" autocomplete="email">
+    <input type="password" id="staffPwd" placeholder="비밀번호 (6자 이상)" autocomplete="current-password">
+    <div id="staffNameRow" hidden>
+      <input type="text" id="staffName" placeholder="이름 / 직급 (예: 홍길동 대리)">
     </div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-secondary" id="staffAuthToggle">회원가입 전환</button>
+      <button type="button" class="btn btn-primary" id="staffAuthSubmit">로그인</button>
+    </div>
+    <button type="button" class="btn btn-secondary" id="staffAuthCancel" style="width:100%;margin-top:8px">닫기</button>
+  </div>
+</div>
+
+<!-- List Modal (Trash / Staff / Audit) -->
+<div id="listModal" class="modal-backdrop">
+  <div class="modal-card" style="max-width:500px;max-height:82vh;display:flex;flex-direction:column">
+    <h3 id="listModalTitle">목록</h3>
+    <div id="listModalBody" style="flex:1;overflow-y:auto;margin:8px 0"></div>
+    <button type="button" class="btn btn-secondary" id="listModalClose" style="margin-top:8px">닫기</button>
   </div>
 </div>
 
@@ -502,214 +569,107 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// --- Storage Keys ---
-const DB_KEY = 'fixai_parts_db_v10';
-const TRASH_KEY = 'fixai_trash_db_v10';
-const ACTIVE_TAB_KEY = 'fixai_active_tab_v10';
-const DRAFT_KEY = 'fixai_draft_form_v10';
+// --- Keys ---
+const IDB_NAME = 'fixai_idb_v2';
+const IDB_VER = 1;
+const LS_PARTS_OLD = 'fixai_parts_db_v10';
+const LS_TRASH_OLD = 'fixai_trash_db_v10';
+const ACTIVE_TAB_KEY = 'fixai_active_tab_v20';
+const DRAFT_KEY = 'fixai_draft_form_v20';
 const PWD_SALT_KEY = 'fixai_admin_salt_v10';
 const PWD_HASH_KEY = 'fixai_admin_hash_v10';
-const FAV_KEY = 'fixai_fav_parts_v10';
-const RECENT_VIEW_KEY = 'fixai_recent_views_v10';
-const RECENT_SCAN_KEY = 'fixai_recent_scans_v10';
+const SERVER_CFG_KEY = 'fixai_server_cfg_v20';
+const SESSION_KEY = 'fixai_sb_session_v20';
 
-// --- Seed Data (7PAN-8G AD Boards) ---
 const seedData = [
   {
-    id: 'seed-7pan8g-a',
-    model: '7PAN-8G',
-    part: 'AD 보드 A',
-    number: 'XF.A311D2.A',
-    boardShape: '초록색 직사각 기판, 좌측 방열판',
-    connectors: '하단 HDMI 3개, USB 2개',
-    mountingHoles: '모서리 4곳',
-    compatible: '7PAN-8G',
-    notes: '기준 식별 데이터',
-    images: [],
-    status: 'approved',
-    updated_at: '2026-12-02T00:00:00.000Z'
+    id: 'seed-7pan8g-a', model: '7PAN-8G', part: 'AD 보드 A', number: 'XF.A311D2.A',
+    manufacturer: '오맥스', boardShape: '초록색 직사각 기판, 좌측 방열판',
+    connectors: '하단 HDMI 3개, USB 2개', mountingHoles: '모서리 4곳',
+    compatible: '7PAN-8G', notes: '기준 식별 데이터', images: [],
+    status: 'approved', updated_at: '2026-12-02T00:00:00.000Z'
   },
   {
-    id: 'seed-7pan8g-b',
-    model: '7PAN-8G',
-    part: 'AD 보드 B',
-    number: 'XF.A311D2.B',
-    boardShape: '초록색 기판, 우측 전원 커넥터',
-    connectors: '하단 HDMI 2개, DP 1개',
-    mountingHoles: '모서리 4곳 + 중앙 1곳',
-    compatible: '7PAN-8G',
-    notes: '기준 식별 데이터',
-    images: [],
-    status: 'approved',
-    updated_at: '2026-12-02T00:00:00.000Z'
+    id: 'seed-7pan8g-b', model: '7PAN-8G', part: 'AD 보드 B', number: 'XF.A311D2.B',
+    manufacturer: '오맥스', boardShape: '초록색 기판, 우측 전원 커넥터',
+    connectors: '하단 HDMI 2개, DP 1개', mountingHoles: '모서리 4곳 + 중앙 1곳',
+    compatible: '7PAN-8G', notes: '기준 식별 데이터', images: [],
+    status: 'approved', updated_at: '2026-12-02T00:00:00.000Z'
   }
 ];
 
+let idb = null;
 let partsDB = [];
 let trashDB = [];
 let favorites = new Set();
 let recentViews = [];
 let recentScans = [];
+let imageBlobCache = new Map(); // storagePath -> dataUrl
 let editId = null;
 let addPhotos = [];
 let scanTargetPhoto = null;
 let currentTab = 'scan';
 let selectedFilter = 'ALL';
 let selectedModelFilter = 'ALL';
-
-// --- Admin Auth State ---
 let isAdmin = false;
 let adminLockTimer = null;
-const ADMIN_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes idle auto-lock
+const ADMIN_TIMEOUT_MS = 10 * 60 * 1000;
 
-function resetAdminIdleTimer() {
-  if (!isAdmin) return;
-  clearTimeout(adminLockTimer);
-  adminLockTimer = setTimeout(() => {
-    setAdminSession(false);
-    toast('장시간 활동이 없어 관리자 모드가 자동 잠금되었습니다');
-  }, ADMIN_TIMEOUT_MS);
+let serverCfg = null; // { url, key }
+let sbSession = null; // { access_token, refresh_token, user, profile }
+let lastSyncAt = null;
+let isSyncing = false;
+let quotaBlocked = false;
+
+// --- IndexedDB Wrapper ---
+function openIDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, IDB_VER);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      if (!db.objectStoreNames.contains('img_cache')) db.createObjectStore('img_cache');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
 }
-
-['pointerdown', 'keydown'].forEach(ev => {
-  window.addEventListener(ev, resetAdminIdleTimer, { passive: true });
-});
-
-// --- Crypto Helpers (SHA-256 with Salt) ---
-async function hashPassword(pwd, salt) {
-  const enc = new TextEncoder();
-  const data = enc.encode(salt + pwd);
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-function genSalt() {
-  const arr = new Uint8Array(16);
-  crypto.getRandomValues(arr);
-  return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-function hasAdminPassword() {
-  return Boolean(localStorage.getItem(PWD_HASH_KEY) && localStorage.getItem(PWD_SALT_KEY));
-}
-
-function setAdminSession(active) {
-  isAdmin = active;
-  clearTimeout(adminLockTimer);
-  if (active) {
-    resetAdminIdleTimer();
-  } else {
-    if (selectedFilter === 'PENDING') selectedFilter = 'ALL';
-  }
-  updateAuthUI();
-}
-
-function updateAuthUI() {
-  const badge = $('authBadge');
-  const desc = $('authDesc');
-  const section = $('adminDataSection');
-  const lockedNotice = $('adminLockedNotice');
-  const btnLogin = $('btnAdminLogin');
-  const btnChange = $('btnChangePassword');
-  const pendingChip = $('pendingFilterChip');
-
-  if (isAdmin) {
-    badge.textContent = '관리자';
-    badge.className = 'auth-badge admin';
-    desc.textContent = '관리자 인증 완료 (10분 미활동 시 자동 잠금)';
-    section.hidden = false;
-    lockedNotice.hidden = true;
-    btnLogin.textContent = '🔓 로그아웃';
-    btnChange.hidden = false;
-    pendingChip.hidden = false;
-    $('addRoleNotice').textContent = '관리자 모드: 등록 즉시 스캔 대상에 승인 반영됩니다.';
-  } else {
-    badge.textContent = '일반';
-    badge.className = 'auth-badge';
-    desc.textContent = '현재 일반 사용자 모드입니다. 부품 승인/수정/삭제 및 백업/초기화는 관리자 인증이 필요합니다.';
-    section.hidden = true;
-    lockedNotice.hidden = false;
-    btnLogin.textContent = '🔒 관리자 인증';
-    btnChange.hidden = true;
-    pendingChip.hidden = true;
-    $('addRoleNotice').textContent = '일반 모드: 등록된 부품은 관리자 승인 후 스캔에 반영됩니다.';
-  }
-  renderPartList();
-}
-
-// --- Password Dialog ---
-function promptPassword(mode = 'login') {
+function idbGet(store, key) {
   return new Promise(resolve => {
-    const modal = $('pwdModal');
-    const title = $('pwdTitle');
-    const msg = $('pwdMsg');
-    const input = $('pwdInput');
-    const confirmRow = $('pwdConfirmRow');
-    const confirmInput = $('pwdConfirmInput');
-    const okBtn = $('pwdBtnOk');
-    const cancelBtn = $('pwdBtnCancel');
-
-    input.value = '';
-    confirmInput.value = '';
-
-    if (mode === 'setup') {
-      title.textContent = '최초 관리자 비밀번호 설정';
-      msg.textContent = '관리자 권한 보호를 위한 비밀번호를 4자리 이상 설정하세요.';
-      confirmRow.hidden = false;
-    } else if (mode === 'change') {
-      title.textContent = '관리자 비밀번호 변경';
-      msg.textContent = '새로운 관리자 비밀번호를 입력하세요.';
-      confirmRow.hidden = false;
-    } else {
-      title.textContent = '관리자 인증';
-      msg.textContent = '관리자 비밀번호를 입력하세요.';
-      confirmRow.hidden = true;
-    }
-
-    const cleanup = res => {
-      modal.style.display = 'none';
-      okBtn.onclick = null;
-      cancelBtn.onclick = null;
-      input.onkeydown = null;
-      confirmInput.onkeydown = null;
-      resolve(res);
-    };
-
-    const submit = () => {
-      const p1 = input.value;
-      const p2 = confirmInput.value;
-      if (mode === 'setup' || mode === 'change') {
-        if (!p1 || p1.length < 4) return toast('비밀번호는 4자리 이상 입력하세요');
-        if (p1 !== p2) return toast('비밀번호 확인이 일치하지 않습니다');
-      } else {
-        if (!p1) return toast('비밀번호를 입력하세요');
-      }
-      cleanup(p1);
-    };
-
-    okBtn.onclick = submit;
-    cancelBtn.onclick = () => cleanup(null);
-    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (confirmRow.hidden) submit(); else confirmInput.focus(); } };
-    confirmInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
-    modal.style.display = 'grid';
-    input.focus();
+    if (!idb) return resolve(null);
+    const tx = idb.transaction(store, 'readonly');
+    const req = tx.objectStore(store).get(key);
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => resolve(null);
+  });
+}
+function idbSet(store, key, val) {
+  return new Promise(resolve => {
+    if (!idb) return resolve(false);
+    const tx = idb.transaction(store, 'readwrite');
+    tx.objectStore(store).put(val, key);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => resolve(false);
   });
 }
 
-// --- Toast & Banner Helpers ---
+// --- Status & Toast ---
 let toastTimer = null;
 function toast(msg) {
   const t = $('toast');
   t.textContent = msg;
   t.style.display = 'block';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 2800);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3000);
 }
 function setBanner(text, type = 'normal') {
   const b = $('statusBanner');
   b.className = type;
   $('statusText').textContent = text;
+  $('syncTimeText').textContent = lastSyncAt ? `동기화: ${new Date(lastSyncAt).toLocaleTimeString()}` : '';
 }
 
-// --- Confirm Modal ---
+// --- Confirm & Password Modals ---
 function confirmAction(title, msg, okLabel = '확인', okDanger = false) {
   return new Promise(resolve => {
     const modal = $('confirmModal');
@@ -718,7 +678,6 @@ function confirmAction(title, msg, okLabel = '확인', okDanger = false) {
     const okBtn = $('modalBtnOk');
     okBtn.textContent = okLabel;
     okBtn.className = okDanger ? 'btn btn-danger' : 'btn btn-primary';
-
     const cleanup = val => {
       modal.style.display = 'none';
       okBtn.onclick = null;
@@ -731,79 +690,405 @@ function confirmAction(title, msg, okLabel = '확인', okDanger = false) {
   });
 }
 
-// --- Lightbox ---
-function openLightbox(src) {
-  const box = $('lightbox');
-  const img = $('lightboxImg');
-  img.src = src;
-  box.style.display = 'grid';
-  box.onclick = () => { box.style.display = 'none'; };
+async function hashPassword(pwd, salt) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + pwd));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
-
-// --- Data Persistence ---
-function loadDB() {
-  try {
-    const raw = localStorage.getItem(DB_KEY) || localStorage.getItem('fixai_parts_db_v6') || localStorage.getItem('fixai-v5-db');
-    if (raw) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr) && arr.length) {
-        partsDB = arr.map(p => ({ status: 'approved', images: [], ...p }));
-      }
+function genSalt() {
+  const arr = new Uint8Array(16);
+  crypto.getRandomValues(arr);
+  return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function hasAdminPassword() {
+  return Boolean(localStorage.getItem(PWD_HASH_KEY) && localStorage.getItem(PWD_SALT_KEY));
+}
+function promptPassword(mode = 'login') {
+  return new Promise(resolve => {
+    const modal = $('pwdModal');
+    const input = $('pwdInput');
+    const confirmRow = $('pwdConfirmRow');
+    const confirmInput = $('pwdConfirmInput');
+    input.value = ''; confirmInput.value = '';
+    if (mode === 'setup') {
+      $('pwdTitle').textContent = '로컬 관리자 비밀번호 설정';
+      $('pwdMsg').textContent = '비밀번호를 4자리 이상 설정하세요.';
+      confirmRow.hidden = false;
+    } else if (mode === 'change') {
+      $('pwdTitle').textContent = '비밀번호 변경';
+      $('pwdMsg').textContent = '새 비밀번호를 입력하세요.';
+      confirmRow.hidden = false;
+    } else {
+      $('pwdTitle').textContent = '관리자 인증';
+      $('pwdMsg').textContent = '관리자 비밀번호를 입력하세요.';
+      confirmRow.hidden = true;
     }
-  } catch {}
-  if (!partsDB.length) partsDB = [...seedData];
-
-  try {
-    trashDB = JSON.parse(localStorage.getItem(TRASH_KEY)) || [];
-    favorites = new Set(JSON.parse(localStorage.getItem(FAV_KEY)) || []);
-    recentViews = JSON.parse(localStorage.getItem(RECENT_VIEW_KEY)) || [];
-    recentScans = JSON.parse(localStorage.getItem(RECENT_SCAN_KEY)) || [];
-  } catch {}
-  saveDB();
+    const cleanup = res => {
+      modal.style.display = 'none';
+      $('pwdBtnOk').onclick = null;
+      $('pwdBtnCancel').onclick = null;
+      input.onkeydown = null; confirmInput.onkeydown = null;
+      resolve(res);
+    };
+    const submit = () => {
+      const p1 = input.value, p2 = confirmInput.value;
+      if (mode === 'setup' || mode === 'change') {
+        if (!p1 || p1.length < 4) return toast('비밀번호는 4자리 이상 입력하세요');
+        if (p1 !== p2) return toast('비밀번호 확인이 일치하지 않습니다');
+      } else if (!p1) return toast('비밀번호를 입력하세요');
+      cleanup(p1);
+    };
+    $('pwdBtnOk').onclick = submit;
+    $('pwdBtnCancel').onclick = () => cleanup(null);
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (confirmRow.hidden) submit(); else confirmInput.focus(); } };
+    confirmInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+    modal.style.display = 'grid';
+    input.focus();
+  });
 }
 
-function saveDB() {
+// --- Idle Auto-Lock ---
+function resetAdminIdleTimer() {
+  if (!isAdmin) return;
+  clearTimeout(adminLockTimer);
+  adminLockTimer = setTimeout(() => {
+    setAdminSession(false);
+    toast('장시간 활동이 없어 관리자 권한이 자동 잠금되었습니다');
+  }, ADMIN_TIMEOUT_MS);
+}
+['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, resetAdminIdleTimer, { passive: true }));
+
+function isServerMode() {
+  return Boolean(serverCfg && serverCfg.url && serverCfg.key);
+}
+function isApprovedStaff() {
+  return Boolean(sbSession && sbSession.access_token && sbSession.profile?.approved);
+}
+
+function setAdminSession(active) {
+  isAdmin = active;
+  clearTimeout(adminLockTimer);
+  if (active) resetAdminIdleTimer();
+  else if (selectedFilter === 'PENDING') selectedFilter = 'ALL';
+  updateAuthUI();
+}
+
+function updateAuthUI() {
+  const badge = $('authBadge');
+  const desc = $('authDesc');
+  const section = $('adminDataSection');
+  const lockedNotice = $('adminLockedNotice');
+  const btnLogin = $('btnAdminLogin');
+  const btnChange = $('btnChangePassword');
+  const pendingChip = $('pendingFilterChip');
+  const gate = $('authGatePanel');
+  const tabsVisible = !isServerMode() || isApprovedStaff();
+
+  ['scan', 'list', 'add'].forEach(t => {
+    if (!tabsVisible && currentTab === t) $('tab-' + t).hidden = true;
+  });
+  gate.hidden = tabsVisible || currentTab === 'settings';
+  $('syncButtonsRow').hidden = !isServerMode() || !sbSession;
+  $('quotaBox').hidden = !isServerMode() || !isApprovedStaff();
+  $('btnMigrateToServer').hidden = !isServerMode() || !isAdmin;
+  $('staffAdminWrap').hidden = !isServerMode() || !isAdmin;
+
+  if (isServerMode()) {
+    if (!sbSession) {
+      badge.textContent = '로그인 필요';
+      badge.className = 'auth-badge';
+      desc.textContent = '공용 서버 모드입니다. 직원 계정으로 로그인하세요.';
+      btnLogin.textContent = '🔐 직원 로그인';
+      btnChange.hidden = true;
+    } else if (!sbSession.profile?.approved) {
+      badge.textContent = '승인 대기';
+      badge.className = 'auth-badge';
+      desc.textContent = `${sbSession.user?.email} 계정은 관리자 승인 대기 중입니다.`;
+      btnLogin.textContent = '🔄 승인 상태 확인';
+      btnChange.hidden = true;
+    } else if (isAdmin) {
+      badge.textContent = '공용 관리자';
+      badge.className = 'auth-badge admin';
+      desc.textContent = `공용 관리자 (${sbSession.user?.email}) · 10분 미활동 시 자동 잠금`;
+      btnLogin.textContent = '🔓 관리자 잠금';
+      btnChange.hidden = true;
+    } else {
+      badge.textContent = '승인 직원';
+      badge.className = 'auth-badge staff';
+      desc.textContent = `직원 로그인: ${sbSession.user?.email}`;
+      btnLogin.textContent = sbSession.profile?.role === 'admin' ? '🔒 관리자 잠금 해제' : '👤 직원 계정';
+      btnChange.hidden = true;
+    }
+  } else {
+    if (isAdmin) {
+      badge.textContent = '로컬 관리자';
+      badge.className = 'auth-badge admin';
+      desc.textContent = '로컬 관리자 인증 완료 (10분 미활동 시 자동 잠금)';
+      btnLogin.textContent = '🔓 잠금';
+      btnChange.hidden = false;
+    } else {
+      badge.textContent = '로컬 모드';
+      badge.className = 'auth-badge';
+      desc.textContent = '로컬 단독 모드입니다. 수정/삭제/백업은 관리자 인증이 필요합니다.';
+      btnLogin.textContent = '🔒 관리자 인증';
+      btnChange.hidden = true;
+    }
+  }
+
+  section.hidden = !isAdmin;
+  lockedNotice.hidden = isAdmin;
+  pendingChip.hidden = !isAdmin;
+  $('addRoleNotice').textContent = isAdmin
+    ? '관리자 모드: 등록 즉시 스캔 대상에 승인 반영됩니다.'
+    : '일반 모드: 등록된 부품은 관리자 승인 후 스캔에 반영됩니다.';
+
+  renderPartList();
+}
+
+// --- Supabase Pure Fetch Client ---
+async function sbFetch(path, opts = {}) {
+  if (!isServerMode()) throw new Error('공용 서버 설정이 없습니다');
+  const headers = {
+    apikey: serverCfg.key,
+    ...(sbSession?.access_token ? { Authorization: `Bearer ${sbSession.access_token}` } : { Authorization: `Bearer ${serverCfg.key}` }),
+    ...(opts.headers || {})
+  };
+  const res = await fetch(serverCfg.url.replace(/\/$/, '') + path, { ...opts, headers });
+  if (res.status === 401 && sbSession?.refresh_token && !opts._retried) {
+    const refreshed = await sbRefreshSession();
+    if (refreshed) return sbFetch(path, { ...opts, _retried: true });
+  }
+  if (!res.ok) {
+    let msg = `서버 오류 (${res.status})`;
+    try { const j = await res.json(); msg = j.msg || j.error_description || j.message || msg; } catch {}
+    throw new Error(msg);
+  }
+  if (res.status === 204) return null;
+  const ct = res.headers.get('content-type') || '';
+  return ct.includes('application/json') ? res.json() : res;
+}
+
+async function sbRefreshSession() {
+  if (!sbSession?.refresh_token || !isServerMode()) return false;
   try {
-    localStorage.setItem(DB_KEY, JSON.stringify(partsDB));
-    localStorage.setItem(TRASH_KEY, JSON.stringify(trashDB));
-    localStorage.setItem(FAV_KEY, JSON.stringify([...favorites]));
-    localStorage.setItem(RECENT_VIEW_KEY, JSON.stringify(recentViews.slice(0, 30)));
-    localStorage.setItem(RECENT_SCAN_KEY, JSON.stringify(recentScans.slice(0, 8)));
-    updateStorageSummary();
+    const res = await fetch(serverCfg.url.replace(/\/$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: serverCfg.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: sbSession.refresh_token })
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    sbSession = { ...sbSession, access_token: data.access_token, refresh_token: data.refresh_token, user: data.user };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(sbSession));
     return true;
-  } catch {
-    toast('저장 공간 한도 초과: 불필요한 사진을 정리하거나 백업하세요');
-    return false;
+  } catch { return false; }
+}
+
+async function sbLoadProfile() {
+  if (!sbSession?.user?.id) return null;
+  const rows = await sbFetch(`/rest/v1/profiles?id=eq.${sbSession.user.id}&select=*`);
+  sbSession.profile = rows?.[0] || null;
+  localStorage.setItem(SESSION_KEY, JSON.stringify(sbSession));
+  if (sbSession.profile?.role === 'admin' && sbSession.profile?.approved) {
+    setAdminSession(true);
+  } else {
+    setAdminSession(false);
+  }
+  return sbSession.profile;
+}
+
+async function resolveImageSrc(srcOrPath) {
+  if (!srcOrPath) return '';
+  if (srcOrPath.startsWith('data:')) return srcOrPath;
+  if (imageBlobCache.has(srcOrPath)) return imageBlobCache.get(srcOrPath);
+  const cached = await idbGet('img_cache', srcOrPath);
+  if (cached) {
+    imageBlobCache.set(srcOrPath, cached);
+    return cached;
+  }
+  if (!isServerMode() || !isApprovedStaff() || !navigator.onLine) return '';
+  try {
+    const signed = await sbFetch(`/storage/v1/object/sign/part-images/${encodeURI(srcOrPath)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 3600 })
+    });
+    const fullUrl = serverCfg.url.replace(/\/$/, '') + '/storage/v1' + signed.signedURL;
+    const imgRes = await fetch(fullUrl);
+    if (!imgRes.ok) return '';
+    const blob = await imgRes.blob();
+    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+    imageBlobCache.set(srcOrPath, dataUrl);
+    await idbSet('img_cache', srcOrPath, dataUrl);
+    return dataUrl;
+  } catch { return ''; }
+}
+
+async function uploadImageToStorage(partId, dataUrl, idx) {
+  if (!isServerMode() || !isApprovedStaff()) return { path: dataUrl, bytes: 0 };
+  if (quotaBlocked) throw new Error('무료 저장소 한도(95%)에 도달하여 신규 사진 업로드가 제한되었습니다');
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  const path = `${partId}/${Date.now()}_${idx}.jpg`;
+  await sbFetch(`/storage/v1/object/part-images/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+    body: blob
+  });
+  imageBlobCache.set(path, dataUrl);
+  await idbSet('img_cache', path, dataUrl);
+  return { path, bytes: blob.size };
+}
+
+async function sbCheckQuota() {
+  if (!isServerMode() || !isApprovedStaff() || !navigator.onLine) return;
+  try {
+    const u = await sbFetch('/rest/v1/rpc/get_fixai_usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const pctStorage = Math.round((u.storage_bytes / u.storage_limit_bytes) * 100);
+    const pctDb = Math.round((u.db_bytes / u.db_limit_bytes) * 100);
+    const maxPct = Math.max(pctStorage, pctDb);
+    quotaBlocked = maxPct >= 95;
+    $('quotaText').textContent = `${maxPct}%`;
+    const fill = $('quotaFill');
+    fill.style.width = `${Math.min(100, maxPct)}%`;
+    fill.className = 'quota-bar-fill' + (maxPct >= 90 ? ' err' : maxPct >= 70 ? ' warn' : '');
+    const mb = (u.storage_bytes / (1024 * 1024)).toFixed(1);
+    $('quotaDetail').textContent = `부품 ${u.total_parts}종 · 사진 ${u.total_images}장 (${mb}MB / 1,024MB)`;
+    if (quotaBlocked) toast('⚠️ 무료 한도(95%) 도달: 신규 사진 업로드가 제한됩니다');
+    else if (maxPct >= 90) toast('⚠️ 무료 저장소 90% 도달: 정리가 필요합니다');
+    else if (maxPct >= 70) toast('안내: 무료 저장소 70% 사용 중');
+  } catch {}
+}
+
+async function syncWithServer(forceFull = false) {
+  if (!isServerMode() || !isApprovedStaff()) return;
+  if (!navigator.onLine) {
+    setBanner('오프라인 모드 (로컬 캐시로 작동)', 'warn');
+    return;
+  }
+  if (isSyncing) return;
+  isSyncing = true;
+  setBanner('공용 서버 동기화 중...', 'normal');
+  try {
+    const query = (!forceFull && lastSyncAt)
+      ? `/rest/v1/parts?updated_at=gt.${encodeURIComponent(lastSyncAt)}&order=updated_at.desc`
+      : `/rest/v1/parts?order=updated_at.desc`;
+    const rows = await sbFetch(query);
+    if (Array.isArray(rows)) {
+      const map = new Map(partsDB.map(p => [p.id, p]));
+      const trashMap = new Map(trashDB.map(p => [p.id, p]));
+      for (const r of rows) {
+        const mapped = {
+          id: r.id, model: r.model, part: r.part, number: r.number || '',
+          manufacturer: r.manufacturer || '', boardShape: r.board_shape || '',
+          connectors: r.connectors || '', mountingHoles: r.mounting_holes || '',
+          compatible: r.compatible || '', notes: r.notes || '',
+          images: Array.isArray(r.images) ? r.images : [],
+          image_bytes: r.image_bytes || 0, status: r.status || 'approved',
+          updated_at: r.updated_at, deleted_at: r.deleted_at
+        };
+        if (r.is_deleted) {
+          map.delete(r.id);
+          trashMap.set(r.id, mapped);
+        } else {
+          trashMap.delete(r.id);
+          map.set(r.id, mapped);
+        }
+      }
+      partsDB = [...map.values()].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+      trashDB = [...trashMap.values()];
+    }
+    lastSyncAt = new Date().toISOString();
+    await idbSet('kv', 'lastSyncAt', lastSyncAt);
+    await saveDB();
+    await sbCheckQuota();
+    setBanner('공용 서버 연결·동기화 완료', 'ok');
+    renderPartList();
+  } catch (err) {
+    setBanner('서버 연결 실패 (로컬 캐시로 작동)', 'err');
+    toast('동기화 실패: ' + err.message);
+  } finally {
+    isSyncing = false;
   }
 }
 
-// --- Draft Auto-Save & Restore (Prevents any data loss on iOS Safari) ---
+async function logAudit(partId, action, detail = '') {
+  if (!isServerMode() || !isApprovedStaff() || !navigator.onLine) return;
+  try {
+    await sbFetch('/rest/v1/audit_logs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        part_id: partId, action,
+        actor_id: sbSession.user.id,
+        actor_email: sbSession.user.email || '',
+        detail
+      })
+    });
+  } catch {}
+}
+
+// --- Load & Save Local Storage (IndexedDB + Migration) ---
+async function loadDB() {
+  try { idb = await openIDB(); } catch {}
+  try { serverCfg = JSON.parse(localStorage.getItem(SERVER_CFG_KEY)); } catch {}
+  try { sbSession = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
+
+  let storedParts = await idbGet('kv', 'parts');
+  if (!storedParts) {
+    // Migrate from v1.0.1 localStorage
+    try {
+      const oldRaw = localStorage.getItem(LS_PARTS_OLD) || localStorage.getItem('fixai_parts_db_v6');
+      if (oldRaw) {
+        const parsed = JSON.parse(oldRaw);
+        if (Array.isArray(parsed) && parsed.length) storedParts = parsed;
+      }
+    } catch {}
+  }
+  partsDB = (Array.isArray(storedParts) && storedParts.length) ? storedParts : (isServerMode() ? [] : [...seedData]);
+
+  let storedTrash = await idbGet('kv', 'trash');
+  if (!storedTrash) {
+    try { storedTrash = JSON.parse(localStorage.getItem(LS_TRASH_OLD)) || []; } catch { storedTrash = []; }
+  }
+  trashDB = Array.isArray(storedTrash) ? storedTrash : [];
+
+  favorites = new Set((await idbGet('kv', 'favs')) || []);
+  recentViews = (await idbGet('kv', 'recentViews')) || [];
+  recentScans = (await idbGet('kv', 'recentScans')) || [];
+  lastSyncAt = await idbGet('kv', 'lastSyncAt');
+  await saveDB();
+}
+
+async function saveDB() {
+  const ok1 = await idbSet('kv', 'parts', partsDB);
+  await idbSet('kv', 'trash', trashDB);
+  await idbSet('kv', 'favs', [...favorites]);
+  await idbSet('kv', 'recentViews', recentViews.slice(0, 30));
+  await idbSet('kv', 'recentScans', recentScans.slice(0, 8));
+  updateStorageSummary();
+  return ok1 || true;
+}
+
+// --- Draft Auto-Save & Restore ---
 function saveDraft() {
   try {
-    const draft = {
-      model: $('regModel').value,
-      part: $('regPart').value,
-      number: $('regNumber').value,
-      shape: $('regShape').value,
-      connectors: $('regConnectors').value,
-      holes: $('regHoles').value,
-      compat: $('regCompat').value,
-      notes: $('regNotes').value,
-      photos: addPhotos,
-      editId
-    };
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      model: $('regModel').value, part: $('regPart').value, number: $('regNumber').value,
+      manufacturer: $('regManufacturer').value, shape: $('regShape').value,
+      connectors: $('regConnectors').value, holes: $('regHoles').value,
+      compat: $('regCompat').value, notes: $('regNotes').value,
+      photos: addPhotos, editId
+    }));
   } catch {}
 }
 function restoreDraft() {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
-    if (!raw) return;
-    const d = JSON.parse(raw);
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY));
     if (!d || typeof d !== 'object') return;
     if (d.model) $('regModel').value = d.model;
     if (d.part) $('regPart').value = d.part;
     if (d.number) $('regNumber').value = d.number;
+    if (d.manufacturer) $('regManufacturer').value = d.manufacturer;
     if (d.shape) $('regShape').value = d.shape;
     if (d.connectors) $('regConnectors').value = d.connectors;
     if (d.holes) $('regHoles').value = d.holes;
@@ -817,40 +1102,38 @@ function restoreDraft() {
     if (editId) $('addFormTitle').textContent = '부품 수정';
   } catch {}
 }
+function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
 function resetAddForm() {
-  editId = null;
-  addPhotos = [];
+  editId = null; addPhotos = [];
   $('addFormTitle').textContent = '신규 부품 등록';
   $('regModel').value = '7PAN-8G';
-  $('regPart').value = '';
-  $('regNumber').value = '';
-  $('regShape').value = '';
-  $('regConnectors').value = '';
-  $('regHoles').value = '';
-  $('regCompat').value = '';
-  $('regNotes').value = '';
+  ['regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).value = '');
   renderRegThumbs();
 }
-function clearDraft() {
-  try { localStorage.removeItem(DRAFT_KEY); } catch {}
-}
 
-// --- Tab Navigation ---
+// --- Navigation ---
 function switchTab(tabId) {
   currentTab = tabId;
   localStorage.setItem(ACTIVE_TAB_KEY, tabId);
+  const locked = isServerMode() && !isApprovedStaff() && tabId !== 'settings';
   ['scan', 'list', 'add', 'settings'].forEach(t => {
-    $('tab-' + t).hidden = (t !== tabId);
+    $('tab-' + t).hidden = locked || (t !== tabId);
   });
-  document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.setAttribute('aria-current', String(btn.dataset.tab === tabId));
-  });
+  $('authGatePanel').hidden = !locked;
+  document.querySelectorAll('.tab-btn').forEach(btn => btn.setAttribute('aria-current', String(btn.dataset.tab === tabId)));
   if (tabId !== 'scan') stopLiveCamera();
   if (tabId === 'list') renderPartList();
   if (tabId === 'settings') updateStorageSummary();
 }
 
-// --- Bulletproof iOS Image Processing (FileReader + Single Canvas Scaler) ---
+// --- Lightbox ---
+function openLightbox(src) {
+  $('lightboxImg').src = src;
+  $('lightbox').style.display = 'grid';
+  $('lightbox').onclick = () => { $('lightbox').style.display = 'none'; };
+}
+
+// --- Image Processing (iOS Safe FileReader + Canvas) ---
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     if (!file) return reject(new Error('파일이 없습니다'));
@@ -860,13 +1143,12 @@ function readFileAsDataUrl(file) {
     r.readAsDataURL(file);
   });
 }
-function scaleImage(dataUrl, maxDim = 880, quality = 0.78) {
+function scaleImage(dataUrl, maxDim = 880, quality = 0.76) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       try {
-        const w0 = img.naturalWidth || img.width || 1;
-        const h0 = img.naturalHeight || img.height || 1;
+        const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
         const scale = Math.min(1, maxDim / Math.max(w0, h0));
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(w0 * scale));
@@ -881,13 +1163,12 @@ function scaleImage(dataUrl, maxDim = 880, quality = 0.78) {
         resolve(out);
       } catch (err) { reject(err); }
     };
-    img.onerror = () => reject(new Error('이미지 디코딩 실패'));
+    img.onerror = () => reject(new Error('이미지 디코딩 실패 (HEIC는 iOS 사진 선택을 권장)'));
     img.src = dataUrl;
   });
 }
 async function processImageFile(file) {
-  const dataUrl = await readFileAsDataUrl(file);
-  return await scaleImage(dataUrl, 880, 0.78);
+  return await scaleImage(await readFileAsDataUrl(file), 880, 0.76);
 }
 
 // --- Visual Feature Extraction & Similarity ---
@@ -936,21 +1217,17 @@ async function extractFeatures(src) {
           points.push({ x: p.x / w, y: p.y / h, v: v.map(z => (z - mean) / sd) });
           if (points.length >= 100) break;
         }
-
-        const c2 = document.createElement('canvas');
-        c2.width = 8; c2.height = 8;
-        const ctx2 = c2.getContext('2d');
-        ctx2.drawImage(img, 0, 0, 8, 8);
-        const d2 = ctx2.getImageData(0, 0, 8, 8).data;
+        const c2 = document.createElement('canvas'); c2.width = 8; c2.height = 8;
+        c2.getContext('2d').drawImage(img, 0, 0, 8, 8);
+        const d2 = c2.getContext('2d').getImageData(0, 0, 8, 8).data;
         const grid = [];
         for (let k = 0; k < d2.length; k += 4) grid.push(d2[k], d2[k + 1], d2[k + 2]);
-
         const feat = { points, grid, aspect: w0 / h0 };
         featureCache.set(src, feat);
         resolve(feat);
       } catch (err) { reject(err); }
     };
-    img.onerror = () => reject(new Error('특징 추출 이미지 실패'));
+    img.onerror = () => reject(new Error('특징 추출 실패'));
     img.src = src;
   });
 }
@@ -958,11 +1235,7 @@ async function extractFeatures(src) {
 function compareFeats(a, b) {
   let matches = 0, pointScore = 0;
   if (a.points.length >= 6 && b.points.length >= 6) {
-    const dist = (u, v) => {
-      let s = 0;
-      for (let i = 0; i < u.v.length; i++) s += (u.v[i] - v.v[i]) ** 2;
-      return s / u.v.length;
-    };
+    const dist = (u, v) => { let s = 0; for (let i = 0; i < u.v.length; i++) s += (u.v[i] - v.v[i]) ** 2; return s / u.v.length; };
     const back = b.points.map(q => {
       let best = Infinity, idx = -1;
       a.points.forEach((p, j) => { const d = dist(p, q); if (d < best) { best = d; idx = j; } });
@@ -994,55 +1267,48 @@ function compareFeats(a, b) {
   return { matches, pointScore, total };
 }
 
-// --- Automatic Part Identification ---
+let isScanningBusy = false;
 async function runAutoIdentification(photoDataUrl) {
+  if (isScanningBusy) return toast('이미 분석이 진행 중입니다');
+  isScanningBusy = true;
   scanTargetPhoto = photoDataUrl;
-  const preview = $('scanPreview');
-  preview.src = photoDataUrl;
-  preview.style.display = 'block';
-
-  const resBox = $('scanResult');
-  const rHeader = $('resultHeader');
-  const rBody = $('resultBody');
-  resBox.style.display = 'block';
-  rHeader.className = 'result-header';
-  rHeader.textContent = '부품 특징 분석 중...';
-  rBody.replaceChildren();
-
-  // Only compare against approved parts with images
-  const targetPool = partsDB.filter(p => p.status !== 'pending' && Array.isArray(p.images) && p.images.length > 0);
-  if (!targetPool.length) {
-    rHeader.className = 'result-header warn';
-    rHeader.textContent = '비교할 부품 사진이 아직 없습니다';
-    rBody.innerHTML = '<p class="muted">아래 [새 부품으로 등록]을 눌러 현재 사진을 첫 번째 부품으로 등록해 주세요.</p>';
-    return;
-  }
+  const preview = $('scanPreview'); preview.src = photoDataUrl; preview.style.display = 'block';
+  const resBox = $('scanResult'), rHeader = $('resultHeader'), rBody = $('resultBody');
+  resBox.style.display = 'block'; rHeader.className = 'result-header'; rHeader.textContent = '부품 특징 분석 중...'; rBody.replaceChildren();
 
   try {
+    const targetPool = partsDB.filter(p => p.status !== 'pending' && Array.isArray(p.images) && p.images.length > 0);
+    if (!targetPool.length) {
+      rHeader.className = 'result-header warn'; rHeader.textContent = '비교할 부품 사진이 아직 없습니다';
+      rBody.innerHTML = '<p class="muted">아래 [새 부품으로 등록]을 눌러 첫 번째 부품을 등록해 주세요.</p>';
+      return;
+    }
+
     const targetFeat = await extractFeatures(photoDataUrl);
     const scores = [];
     for (const p of targetPool) {
-      let best = { matches: 0, pointScore: 0, total: 0, bestImg: p.images[0] };
-      for (const img of p.images) {
+      let best = { matches: 0, pointScore: 0, total: 0, bestImg: '' };
+      for (const rawImg of p.images) {
+        const imgSrc = await resolveImageSrc(rawImg);
+        if (!imgSrc) continue;
         try {
-          const refFeat = await extractFeatures(img);
-          const sc = compareFeats(targetFeat, refFeat);
-          if (sc.total > best.total || (sc.total === best.total && sc.matches > best.matches)) {
-            best = { ...sc, bestImg: img };
-          }
+          const sc = compareFeats(targetFeat, await extractFeatures(imgSrc));
+          if (sc.total > best.total || (sc.total === best.total && sc.matches > best.matches)) best = { ...sc, bestImg: imgSrc };
         } catch {}
       }
-      scores.push({ part: p, ...best });
+      if (best.bestImg) scores.push({ part: p, ...best });
+    }
+    if (!scores.length) {
+      rHeader.className = 'result-header warn'; rHeader.textContent = '로컬에 캐시된 등록 사진이 없습니다';
+      rBody.innerHTML = '<p class="muted">온라인 상태에서 동기화하거나 부품을 먼저 조회해 주세요.</p>';
+      return;
     }
     scores.sort((x, y) => y.total - x.total || y.matches - x.matches);
-
-    const top = scores[0];
-    const second = scores[1];
+    const top = scores[0], second = scores[1];
     const gap = top.pointScore - (second?.pointScore || 0);
     const strongMatch = top.matches >= 10 && top.pointScore >= 0.15 && (scores.length === 1 ? top.matches >= 12 : gap >= 0.04);
     const candidateMatch = !strongMatch && (top.matches >= 5 && top.pointScore >= 0.08);
 
-    // Save compact thumbnail to Recent Scans
     let thumbUrl = photoDataUrl;
     try { thumbUrl = await scaleImage(photoDataUrl, 140, 0.65); } catch {}
     recentScans.unshift({
@@ -1052,85 +1318,53 @@ async function runAutoIdentification(photoDataUrl) {
       photo: thumbUrl
     });
     recentScans = recentScans.slice(0, 8);
-    saveDB();
+    await saveDB();
     renderRecentScans();
 
-    const makeCompare = (scanSrc, refSrc, refLabel) => `
+    const cmpHtml = refLabel => `
       <div class="compare-row">
-        <div class="compare-box">
-          <img class="cmp-scan-img" alt="촬영 사진">
-          <span>[스캔 사진]</span>
-        </div>
-        <div class="compare-box">
-          <img class="cmp-ref-img" alt="${esc(refLabel)}">
-          <span>[${esc(refLabel)}]</span>
-        </div>
+        <div class="compare-box"><img class="cmp-scan-img" alt="촬영 사진"><span>[스캔 사진]</span></div>
+        <div class="compare-box"><img class="cmp-ref-img" alt="${esc(refLabel)}"><span>[${esc(refLabel)}]</span></div>
       </div>`;
 
     if (strongMatch) {
-      rHeader.className = 'result-header ok';
-      rHeader.textContent = '✓ 유력 후보 부품을 찾았습니다';
+      rHeader.className = 'result-header ok'; rHeader.textContent = '✓ 유력 후보 부품을 찾았습니다';
       rBody.innerHTML = `
         <div class="result-part-title">${esc(top.part.model)} · ${esc(top.part.part)}</div>
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${top.part.boardShape ? `<div class="result-meta">외형: ${esc(top.part.boardShape)}</div>` : ''}
         ${top.part.connectors ? `<div class="result-meta">단자: ${esc(top.part.connectors)}</div>` : ''}
-        ${makeCompare(photoDataUrl, top.bestImg, '등록 사진')}
-      `;
+        <div class="result-meta" style="color:var(--ok)">식별 근거: 특징점 ${top.matches}개 기하학 일치</div>
+        ${cmpHtml('등록 사진')}`;
     } else if (candidateMatch) {
-      rHeader.className = 'result-header warn';
-      rHeader.textContent = '유사 부품 후보';
+      rHeader.className = 'result-header warn'; rHeader.textContent = '유사 부품 후보';
       rBody.innerHTML = `
         <div class="result-part-title">${esc(top.part.model)} · ${esc(top.part.part)}</div>
         ${top.part.number ? `<div class="result-meta">인쇄번호: ${esc(top.part.number)}</div>` : ''}
-        <div class="result-meta" style="color:var(--warn);margin:4px 0">특징점 ${top.matches}개 일치 (실제 보드와 대조 확인 필요)</div>
-        ${makeCompare(photoDataUrl, top.bestImg, '후보 사진')}
-      `;
+        <div class="result-meta" style="color:var(--warn)">식별 근거: 특징점 ${top.matches}개 일치 (실물 대조 확인 필요)</div>
+        ${cmpHtml('후보 사진')}`;
     } else {
-      rHeader.className = 'result-header err';
-      rHeader.textContent = '일치하는 부품이 없습니다';
-      rBody.innerHTML = `
-        <p class="muted" style="margin:0 0 8px">등록되지 않은 부품이거나 조명·각도 차이일 수 있습니다.<br>정면에서 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>
-        <div style="font-size:12.5px;color:var(--muted);background:#f1f5f9;padding:8px;border-radius:6px">
-          💡 <b>촬영 팁</b>: 기판 전체가 나오도록 수평을 유지하고 빛 반사를 피해주세요.
-        </div>
-      `;
+      rHeader.className = 'result-header err'; rHeader.textContent = '일치하는 부품이 없습니다';
+      rBody.innerHTML = `<p class="muted" style="margin:0 0 8px">등록되지 않은 부품이거나 조명·각도 차이일 수 있습니다.<br>정면에서 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>`;
     }
-    const scanImgEl = rBody.querySelector('.cmp-scan-img');
-    const refImgEl = rBody.querySelector('.cmp-ref-img');
-    if (scanImgEl) { scanImgEl.src = photoDataUrl; scanImgEl.onclick = () => openLightbox(photoDataUrl); }
-    if (refImgEl) { refImgEl.src = top.bestImg; refImgEl.onclick = () => openLightbox(top.bestImg); }
+    const sEl = rBody.querySelector('.cmp-scan-img'), rEl = rBody.querySelector('.cmp-ref-img');
+    if (sEl) { sEl.src = photoDataUrl; sEl.onclick = () => openLightbox(photoDataUrl); }
+    if (rEl) { rEl.src = top.bestImg; rEl.onclick = () => openLightbox(top.bestImg); }
   } catch (err) {
-    rHeader.className = 'result-header err';
-    rHeader.textContent = '분석 실패';
+    rHeader.className = 'result-header err'; rHeader.textContent = '분석 실패';
     rBody.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
-  }
+  } finally { isScanningBusy = false; }
 }
 
 function renderRecentScans() {
-  const box = $('recentScanBox');
-  const list = $('recentScanList');
+  const box = $('recentScanBox'), list = $('recentScanList');
   if (!recentScans.length) { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  list.replaceChildren();
-
+  box.style.display = 'block'; list.replaceChildren();
   recentScans.slice(0, 5).forEach(s => {
     const item = document.createElement('div');
-    item.style.display = 'flex';
-    item.style.alignItems = 'center';
-    item.style.justifyContent = 'space-between';
-    item.style.padding = '8px 0';
-    item.style.borderBottom = '1px solid var(--border)';
-    item.innerHTML = `
-      <div style="display:flex;align-items:center;gap:8px">
-        <img class="recent-thumb" style="width:40px;height:40px;object-fit:cover;border-radius:6px" alt="스캔 썸네일">
-        <div>
-          <div style="font-weight:700;font-size:14px">${esc(s.title)}</div>
-          <div style="font-size:12px;color:var(--muted)">${esc(s.date)} · ${s.matched ? '식별 성공' : '미식별'}</div>
-        </div>
-      </div>
-    `;
-    item.querySelector('.recent-thumb').src = s.photo;
+    item.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)';
+    item.innerHTML = `<img class="rt" style="width:40px;height:40px;object-fit:cover;border-radius:6px" alt="스캔"><div><div style="font-weight:700;font-size:14px">${esc(s.title)}</div><div style="font-size:12px;color:var(--muted)">${esc(s.date)} · ${s.matched ? '식별 성공' : '미식별'}</div></div>`;
+    item.querySelector('.rt').src = s.photo;
     list.append(item);
   });
 }
@@ -1138,272 +1372,156 @@ function renderRecentScans() {
 // --- Live Camera ---
 let mediaStream = null;
 async function startLiveCamera() {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    toast('현재 환경에서는 [사진 선택] 또는 [사진 촬영]을 이용해 주세요');
-    $('fileScanCamera').click();
-    return;
-  }
+  if (!navigator.mediaDevices?.getUserMedia) { toast('사진 촬영으로 전환합니다'); $('fileScanCamera').click(); return; }
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },
-      audio: false
-    });
-    $('video').srcObject = mediaStream;
-    $('cameraWrap').style.display = 'block';
-    await $('video').play();
-  } catch {
-    toast('카메라 권한이 허용되지 않아 [사진 촬영]으로 전환합니다');
-    $('fileScanCamera').click();
-  }
+    mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    $('video').srcObject = mediaStream; $('cameraWrap').style.display = 'block'; await $('video').play();
+  } catch { toast('카메라 권한이 없어 사진 촬영으로 전환합니다'); $('fileScanCamera').click(); }
 }
 function stopLiveCamera() {
-  if (mediaStream) {
-    mediaStream.getTracks().forEach(t => t.stop());
-    mediaStream = null;
-  }
-  $('video').srcObject = null;
-  $('cameraWrap').style.display = 'none';
+  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+  $('video').srcObject = null; $('cameraWrap').style.display = 'none';
 }
 function captureLiveFrame() {
-  const v = $('video');
-  if (!v.videoWidth) throw new Error('카메라 준비 중');
+  const v = $('video'); if (!v.videoWidth) throw new Error('카메라 준비 중');
   const c = document.createElement('canvas');
-  const w = v.videoWidth * 0.8, h = v.videoHeight * 0.8;
-  const scale = Math.min(1, 900 / Math.max(w, h));
-  c.width = Math.round(w * scale);
-  c.height = Math.round(h * scale);
+  const w = v.videoWidth * 0.8, h = v.videoHeight * 0.8, s = Math.min(1, 900 / Math.max(w, h));
+  c.width = Math.round(w * s); c.height = Math.round(h * s);
   c.getContext('2d').drawImage(v, v.videoWidth * 0.1, v.videoHeight * 0.1, w, h, 0, 0, c.width, c.height);
-  const out = c.toDataURL('image/jpeg', 0.8);
-  c.width = 1; c.height = 1;
-  return out;
+  const out = c.toDataURL('image/jpeg', 0.8); c.width = 1; c.height = 1; return out;
 }
 
-// --- Part Registration & Photos ---
+// --- Registration Photos ---
 function renderRegThumbs() {
-  const grid = $('regThumbs');
-  grid.replaceChildren();
-  addPhotos.forEach((src, idx) => {
-    const card = document.createElement('div');
-    card.className = 'thumb-card';
+  const grid = $('regThumbs'); grid.replaceChildren();
+  addPhotos.forEach(async (srcOrPath, idx) => {
+    const card = document.createElement('div'); card.className = 'thumb-card';
     const img = document.createElement('img');
-    img.src = src;
-    img.onclick = () => openLightbox(src);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'thumb-del';
-    btn.textContent = '삭제';
-    btn.onclick = () => {
-      addPhotos.splice(idx, 1);
-      renderRegThumbs();
-      saveDraft();
-    };
-    card.append(img, btn);
-    grid.append(card);
+    const resolved = await resolveImageSrc(srcOrPath);
+    if (resolved) img.src = resolved;
+    img.onclick = () => resolved && openLightbox(resolved);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'thumb-del'; btn.textContent = '삭제';
+    btn.onclick = () => { addPhotos.splice(idx, 1); renderRegThumbs(); saveDraft(); };
+    card.append(img, btn); grid.append(card);
   });
 }
-
 async function handleAddPhotoFiles(files) {
   if (!files || !files.length) return;
-  setBanner('사진 최적화 중...');
-  try {
-    for (const f of files) {
-      if (addPhotos.length >= 8) {
-        toast('사진은 최대 8장까지 등록할 수 있습니다');
-        break;
-      }
-      try {
-        const optimized = await processImageFile(f);
-        addPhotos.push(optimized);
-      } catch (err) {
-        toast('사진 변환 실패: ' + err.message);
-      }
-    }
-    renderRegThumbs();
-    saveDraft();
-    toast(`사진 ${addPhotos.length}장 등록됨`);
-    setBanner('정상 작동 중', 'ok');
-  } catch (err) {
-    toast(err.message);
-    setBanner('정상 작동 중', 'normal');
+  saveDraft();
+  for (const f of files) {
+    if (addPhotos.length >= 8) { toast('사진은 최대 8장까지 등록할 수 있습니다'); break; }
+    try { addPhotos.push(await processImageFile(f)); } catch (err) { toast('사진 처리 실패: ' + err.message); }
   }
+  renderRegThumbs(); saveDraft(); toast(`사진 ${addPhotos.length}장 준비됨`);
 }
 
-// --- Part List Rendering & Filtering ---
+// --- Part List Rendering ---
 function renderPartList() {
-  // Update quick filter buttons
-  document.querySelectorAll('#quickFilterChips .chip').forEach(c => {
-    c.setAttribute('aria-pressed', String(c.dataset.filter === selectedFilter));
-  });
-
-  // Model chips
-  const wrap = $('modelChips');
-  wrap.replaceChildren();
+  document.querySelectorAll('#quickFilterChips .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.filter === selectedFilter)));
+  const wrap = $('modelChips'); wrap.replaceChildren();
   const models = [...new Set(partsDB.map(p => p.model).filter(Boolean))];
   if (selectedModelFilter !== 'ALL' && !models.includes(selectedModelFilter)) selectedModelFilter = 'ALL';
-
   const makeChip = (label, val) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'chip';
-    b.textContent = label;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label;
     b.setAttribute('aria-pressed', String(selectedModelFilter === val));
     b.onclick = () => { selectedModelFilter = val; renderPartList(); };
     return b;
   };
-  wrap.append(makeChip(`모델 전체`, 'ALL'));
-  models.forEach(m => {
-    const cnt = partsDB.filter(p => p.model === m).length;
-    wrap.append(makeChip(`${m} (${cnt})`, m));
-  });
+  wrap.append(makeChip('모델 전체', 'ALL'));
+  models.forEach(m => wrap.append(makeChip(`${m} (${partsDB.filter(p => p.model === m).length})`, m)));
 
-  const listEl = $('partList');
-  listEl.replaceChildren();
+  const listEl = $('partList'); listEl.replaceChildren();
   const q = ($('searchKeyword').value || '').trim().toUpperCase();
-
   const filtered = partsDB.filter(p => {
     if (selectedFilter === 'FAV' && !favorites.has(p.id)) return false;
     if (selectedFilter === 'RECENT' && !recentViews.includes(p.id)) return false;
     if (selectedFilter === 'PENDING' && p.status !== 'pending') return false;
     if (selectedModelFilter !== 'ALL' && p.model !== selectedModelFilter) return false;
     if (!q) return true;
-    return (
-      (p.model || '').toUpperCase().includes(q) ||
-      (p.part || '').toUpperCase().includes(q) ||
-      (p.number || '').toUpperCase().includes(q) ||
-      (p.compatible || '').toUpperCase().includes(q) ||
-      (p.notes || '').toUpperCase().includes(q)
-    );
+    return [p.model, p.part, p.number, p.manufacturer, p.boardShape, p.connectors, p.compatible, p.notes]
+      .some(v => (v || '').toUpperCase().includes(q));
   });
-
-  if (!filtered.length) {
-    listEl.innerHTML = '<p class="muted" style="margin-top:16px">해당 조건의 부품이 없습니다.</p>';
-    return;
-  }
+  if (!filtered.length) { listEl.innerHTML = '<p class="muted" style="margin-top:16px">해당 조건의 부품이 없습니다.</p>'; return; }
 
   filtered.forEach(p => {
-    const card = document.createElement('div');
-    card.className = 'panel';
-    card.style.padding = '14px';
-    card.style.marginTop = '10px';
-
-    const topRow = document.createElement('div');
-    topRow.style.display = 'flex';
-    topRow.style.justifyContent = 'space-between';
-    topRow.style.alignItems = 'flex-start';
-
-    const isFav = favorites.has(p.id);
-    const info = document.createElement('div');
-    info.style.flex = '1';
+    const card = document.createElement('div'); card.className = 'panel'; card.style.cssText = 'padding:14px;margin-top:10px';
+    const topRow = document.createElement('div'); topRow.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start';
+    const info = document.createElement('div'); info.style.flex = '1';
     info.innerHTML = `
-      <div style="display:flex;align-items:center;gap:6px">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <span style="font-weight:800;font-size:16px;color:var(--dark)">${esc(p.model)} · ${esc(p.part)}</span>
         ${p.status === 'pending' ? '<span class="badge badge-pending">승인 대기</span>' : ''}
       </div>
       ${p.number ? `<div class="muted" style="margin:2px 0">인쇄번호: <b>${esc(p.number)}</b></div>` : ''}
+      ${p.manufacturer ? `<div class="muted" style="margin:2px 0">제조사: ${esc(p.manufacturer)}</div>` : ''}
       ${p.boardShape ? `<div class="muted" style="margin:2px 0">외형: ${esc(p.boardShape)}</div>` : ''}
       ${p.compatible ? `<div class="muted" style="margin:2px 0">호환: ${esc(p.compatible)}</div>` : ''}
-    `;
+      ${p.notes ? `<div class="muted" style="margin:2px 0">메모: ${esc(p.notes)}</div>` : ''}`;
+    info.onclick = () => { recentViews = [p.id, ...recentViews.filter(x => x !== p.id)].slice(0, 30); saveDB(); };
 
-    // Click card to add to recent views
-    info.onclick = () => {
-      recentViews = [p.id, ...recentViews.filter(x => x !== p.id)].slice(0, 30);
-      saveDB();
-    };
-
-    const actionBox = document.createElement('div');
-    actionBox.style.display = 'flex';
-    actionBox.style.alignItems = 'center';
-    actionBox.style.gap = '4px';
-
-    const favBtn = document.createElement('button');
-    favBtn.type = 'button';
-    favBtn.className = 'fav-btn';
-    favBtn.textContent = isFav ? '⭐' : '☆';
+    const actionBox = document.createElement('div'); actionBox.style.cssText = 'display:flex;align-items:center;gap:4px';
+    const favBtn = document.createElement('button'); favBtn.type = 'button'; favBtn.className = 'fav-btn';
+    favBtn.textContent = favorites.has(p.id) ? '⭐' : '☆';
     favBtn.onclick = e => {
       e.stopPropagation();
-      if (favorites.has(p.id)) favorites.delete(p.id);
-      else favorites.add(p.id);
-      saveDB();
-      renderPartList();
+      if (favorites.has(p.id)) favorites.delete(p.id); else favorites.add(p.id);
+      saveDB(); renderPartList();
     };
     actionBox.append(favBtn);
 
-    // Admin Actions (Edit, Approve, Delete)
     if (isAdmin) {
       if (p.status === 'pending') {
-        const approveBtn = document.createElement('button');
-        approveBtn.type = 'button';
-        approveBtn.className = 'btn btn-primary';
-        approveBtn.style.padding = '5px 10px';
-        approveBtn.style.minHeight = '34px';
-        approveBtn.style.fontSize = '12px';
-        approveBtn.textContent = '승인';
-        approveBtn.onclick = () => {
-          p.status = 'approved';
-          saveDB();
-          toast('부품 승인 완료 (스캔 대상 반영)');
-          renderPartList();
+        const appBtn = document.createElement('button'); appBtn.type = 'button'; appBtn.className = 'btn btn-primary';
+        appBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; appBtn.textContent = '승인';
+        appBtn.onclick = async () => {
+          if (isServerMode()) {
+            try { await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'approved', updated_by: sbSession.user.id, updated_at: new Date().toISOString() }) }); }
+            catch (err) { return toast('서버 승인 실패: ' + err.message); }
+            await logAudit(p.id, 'APPROVE', `${p.model} ${p.part}`);
+          }
+          p.status = 'approved'; await saveDB(); toast('부품 승인 완료'); renderPartList();
         };
-        actionBox.append(approveBtn);
+        actionBox.append(appBtn);
       }
-
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'btn btn-secondary';
-      editBtn.style.padding = '5px 10px';
-      editBtn.style.minHeight = '34px';
-      editBtn.style.fontSize = '12px';
-      editBtn.textContent = '수정';
+      const editBtn = document.createElement('button'); editBtn.type = 'button'; editBtn.className = 'btn btn-secondary';
+      editBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; editBtn.textContent = '수정';
       editBtn.onclick = () => {
         editId = p.id;
-        $('regModel').value = p.model || '7PAN-8G';
-        $('regPart').value = p.part || '';
-        $('regNumber').value = p.number || '';
-        $('regShape').value = p.boardShape || '';
-        $('regConnectors').value = p.connectors || '';
-        $('regHoles').value = p.mountingHoles || '';
-        $('regCompat').value = p.compatible || '';
+        $('regModel').value = p.model || '7PAN-8G'; $('regPart').value = p.part || '';
+        $('regNumber').value = p.number || ''; $('regManufacturer').value = p.manufacturer || '';
+        $('regShape').value = p.boardShape || ''; $('regConnectors').value = p.connectors || '';
+        $('regHoles').value = p.mountingHoles || ''; $('regCompat').value = p.compatible || '';
         $('regNotes').value = p.notes || '';
         addPhotos = Array.isArray(p.images) ? [...p.images] : [];
-        renderRegThumbs();
-        $('addFormTitle').textContent = '부품 수정';
-        switchTab('add');
+        renderRegThumbs(); $('addFormTitle').textContent = '부품 수정'; switchTab('add');
       };
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'btn btn-danger';
-      delBtn.style.padding = '5px 10px';
-      delBtn.style.minHeight = '34px';
-      delBtn.style.fontSize = '12px';
-      delBtn.textContent = '삭제';
+      const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'btn btn-danger';
+      delBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; delBtn.textContent = '삭제';
       delBtn.onclick = async () => {
-        const ok = await confirmAction('부품 삭제', `"${p.model} · ${p.part}" 항목을 삭제할까요? (휴지통에서 복구 가능)`, '삭제', true);
-        if (!ok) return;
-        trashDB.unshift({ ...p, deleted_at: new Date().toISOString() });
+        if (!(await confirmAction('부품 삭제', `"${p.model} · ${p.part}" 항목을 삭제할까요?`, '삭제', true))) return;
+        const nowIso = new Date().toISOString();
+        if (isServerMode()) {
+          try { await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_deleted: true, deleted_at: nowIso, updated_by: sbSession.user.id, updated_at: nowIso }) }); }
+          catch (err) { return toast('서버 삭제 실패: ' + err.message); }
+          await logAudit(p.id, 'DELETE', `${p.model} ${p.part}`);
+        }
+        trashDB.unshift({ ...p, deleted_at: nowIso });
         partsDB = partsDB.filter(x => x.id !== p.id);
-        saveDB();
-        renderPartList();
-        toast('삭제되었습니다 (휴지통 보관)');
+        await saveDB(); renderPartList(); toast('삭제 완료 (휴지통 보관)');
       };
       actionBox.append(editBtn, delBtn);
     }
-
-    topRow.append(info, actionBox);
-    card.append(topRow);
+    topRow.append(info, actionBox); card.append(topRow);
 
     if (p.images && p.images.length) {
-      const g = document.createElement('div');
-      g.className = 'thumbs-grid';
-      g.style.marginTop = '10px';
-      p.images.slice(0, 4).forEach(src => {
-        const box = document.createElement('div');
-        box.className = 'thumb-card';
+      const g = document.createElement('div'); g.className = 'thumbs-grid'; g.style.marginTop = '10px';
+      p.images.slice(0, 4).forEach(async srcOrPath => {
+        const box = document.createElement('div'); box.className = 'thumb-card';
         const img = document.createElement('img');
-        img.src = src;
-        img.onclick = () => openLightbox(src);
-        box.append(img);
-        g.append(box);
+        const resolved = await resolveImageSrc(srcOrPath);
+        if (resolved) img.src = resolved;
+        img.onclick = () => resolved && openLightbox(resolved);
+        box.append(img); g.append(box);
       });
       card.append(g);
     }
@@ -1411,413 +1529,482 @@ function renderPartList() {
   });
 }
 
-// Quick Filter Chips Event
-document.querySelectorAll('#quickFilterChips .chip').forEach(c => {
-  c.onclick = () => {
-    selectedFilter = c.dataset.filter;
-    renderPartList();
-  };
-});
+document.querySelectorAll('#quickFilterChips .chip').forEach(c => { c.onclick = () => { selectedFilter = c.dataset.filter; renderPartList(); }; });
 
-// --- Storage & Trash Management ---
-function updateStorageSummary() {
+async function updateStorageSummary() {
   const pendingCount = partsDB.filter(p => p.status === 'pending').length;
-  $('storageSummary').textContent = `등록 부품: 총 ${partsDB.length}개 (승인 ${partsDB.length - pendingCount}개, 대기 ${pendingCount}개) · 기기 로컬 저장 (정상)`;
-  $('trashSummary').textContent = `삭제된 부품: 총 ${trashDB.length}개`;
+  let quotaStr = '';
+  try {
+    if (navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      quotaStr = ` · 기기 캐시 ${(est.usage / (1024 * 1024)).toFixed(1)}MB`;
+    }
+  } catch {}
+  $('storageSummary').textContent = `등록 부품 ${partsDB.length}개 (승인 ${partsDB.length - pendingCount}, 대기 ${pendingCount})${quotaStr}`;
+  $('trashSummary').textContent = `삭제된 부품 ${trashDB.length}개`;
 }
 
-function renderTrashModal() {
-  const list = $('trashList');
-  list.replaceChildren();
-  if (!trashDB.length) {
-    list.innerHTML = '<p class="muted">휴지통이 비어 있습니다.</p>';
-    return;
-  }
-  trashDB.forEach((p, idx) => {
-    const item = document.createElement('div');
-    item.style.padding = '8px 0';
-    item.style.borderBottom = '1px solid var(--border)';
-    item.style.display = 'flex';
-    item.style.justifyContent = 'space-between';
-    item.style.alignItems = 'center';
-    item.innerHTML = `
-      <div>
-        <div style="font-weight:700">${p.model} · ${p.part}</div>
-        <div style="font-size:12px;color:var(--muted)">삭제일: ${p.deleted_at?.slice(0, 10) || '기록없음'}</div>
-      </div>
-      <button type="button" class="btn btn-secondary" style="min-height:34px;padding:4px 10px;font-size:12px">복구</button>
-    `;
-    item.querySelector('button').onclick = () => {
-      partsDB.unshift(p);
-      trashDB.splice(idx, 1);
-      saveDB();
-      renderTrashModal();
-      renderPartList();
-      toast('부품 복구 완료');
-    };
-    list.append(item);
-  });
-}
-
-// --- CSV Parsing ---
-function parseCSV(text) {
-  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
-  if (lines.length < 2) return [];
-  const split = l => l.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
-  const heads = split(lines[0]).map(h => h.toLowerCase());
-  const pick = (row, cands, def = '') => {
+// --- CSV & XLSX Parsers ---
+function parseRowsToParts(rows, prefix) {
+  if (!rows || rows.length < 2) return [];
+  const heads = rows[0].map(h => String(h || '').trim().toLowerCase());
+  const pick = (r, cands, def = '') => {
     const idx = heads.findIndex(h => cands.some(c => h.includes(c)));
-    return (idx >= 0 && row[idx]) ? row[idx] : def;
+    return (idx >= 0 && r[idx] !== undefined && String(r[idx]).trim()) ? String(r[idx]).trim() : def;
   };
-  const list = [];
-  for (let i = 1; i < lines.length; i++) {
-    const r = split(lines[i]);
+  const out = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
     const part = pick(r, ['부품', 'part', '품명', '이름']);
     if (!part) continue;
-    list.push({
-      id: 'csv-' + Date.now().toString(36) + '-' + i,
+    out.push({
+      id: `${prefix}-${Date.now().toString(36)}-${i}`,
       model: pick(r, ['모델', 'model', '제품'], '7PAN-8G'),
       part,
       number: pick(r, ['번호', '인쇄', 'pcb', 'number']),
+      manufacturer: pick(r, ['제조', 'manufacturer']),
       boardShape: pick(r, ['외형', '색상']),
       connectors: pick(r, ['단자', '커넥터']),
       mountingHoles: pick(r, ['피스', '구멍']),
       compatible: pick(r, ['호환']),
-      notes: pick(r, ['비고', '메모']),
-      images: [],
-      status: 'approved',
-      updated_at: new Date().toISOString()
+      notes: pick(r, ['비고', '메모', '증상']),
+      images: [], status: 'approved', updated_at: new Date().toISOString()
     });
   }
-  return list;
+  return out;
 }
 
-// --- Event Listeners Wiring ---
-// Bottom Navigation
-document.querySelectorAll('.tab-bar .tab-btn').forEach(btn => {
-  btn.onclick = () => switchTab(btn.dataset.tab);
-});
+// --- List Modal (Trash / Staff / Audit) ---
+function openListModal(title, renderFn) {
+  $('listModalTitle').textContent = title;
+  const body = $('listModalBody'); body.replaceChildren();
+  renderFn(body);
+  $('listModal').style.display = 'grid';
+}
+$('listModalClose').onclick = () => { $('listModal').style.display = 'none'; };
 
-// Auth Badge & Login Buttons
-$('authBadge').onclick = $('btnAdminLogin').onclick = async () => {
-  if (isAdmin) {
-    const ok = await confirmAction('로그아웃', '관리자 모드를 종료하고 일반 모드로 전환할까요?');
-    if (ok) {
-      setAdminSession(false);
-      toast('일반 모드로 전환되었습니다');
+// --- Staff Auth Modal ---
+let staffSignupMode = false;
+function openStaffAuthModal() {
+  staffSignupMode = false;
+  $('staffAuthTitle').textContent = '직원 로그인';
+  $('staffAuthToggle').textContent = '회원가입 전환';
+  $('staffAuthSubmit').textContent = '로그인';
+  $('staffNameRow').hidden = true;
+  $('staffAuthModal').style.display = 'grid';
+}
+$('btnOpenStaffAuth').onclick = openStaffAuthModal;
+$('staffAuthCancel').onclick = () => { $('staffAuthModal').style.display = 'none'; };
+$('staffAuthToggle').onclick = () => {
+  staffSignupMode = !staffSignupMode;
+  $('staffAuthTitle').textContent = staffSignupMode ? '직원 회원가입' : '직원 로그인';
+  $('staffAuthToggle').textContent = staffSignupMode ? '로그인 전환' : '회원가입 전환';
+  $('staffAuthSubmit').textContent = staffSignupMode ? '가입 요청' : '로그인';
+  $('staffNameRow').hidden = !staffSignupMode;
+};
+$('staffAuthSubmit').onclick = async () => {
+  const email = $('staffEmail').value.trim(), password = $('staffPwd').value, name = $('staffName').value.trim();
+  if (!email || !password) return toast('이메일과 비밀번호를 입력하세요');
+  try {
+    if (staffSignupMode) {
+      await sbFetch('/auth/v1/signup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, data: { name } })
+      });
+      toast('가입 완료! 관리자 승인 후 로그인할 수 있습니다');
+      $('staffAuthModal').style.display = 'none';
+    } else {
+      const data = await sbFetch('/auth/v1/token?grant_type=password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      sbSession = { access_token: data.access_token, refresh_token: data.refresh_token, user: data.user };
+      await sbLoadProfile();
+      $('staffAuthModal').style.display = 'none';
+      if (isApprovedStaff()) {
+        toast('직원 로그인 완료');
+        await syncWithServer(true);
+        switchTab('scan');
+      } else {
+        toast('관리자 승인 대기 중인 계정입니다');
+        updateAuthUI();
+      }
     }
+  } catch (err) { toast(err.message); }
+};
+
+// --- Wiring ---
+document.querySelectorAll('.tab-bar .tab-btn').forEach(btn => { btn.onclick = () => switchTab(btn.dataset.tab); });
+
+$('authBadge').onclick = $('btnAdminLogin').onclick = async () => {
+  if (isServerMode()) {
+    if (!sbSession) return openStaffAuthModal();
+    if (!sbSession.profile?.approved) {
+      await sbLoadProfile();
+      if (isApprovedStaff()) { await syncWithServer(true); switchTab('scan'); toast('승인이 확인되었습니다'); }
+      else toast('아직 관리자 승인 대기 중입니다');
+      return;
+    }
+    if (sbSession.profile?.role === 'admin') {
+      if (isAdmin) {
+        if (await confirmAction('관리자 잠금', '관리자 모드를 잠그고 일반 직원 모드로 전환할까요?')) {
+          setAdminSession(false); toast('관리자 잠금 완료');
+        }
+      } else { setAdminSession(true); toast('공용 관리자 모드 활성화'); }
+    } else { toast('일반 직원 계정입니다 (관리자 권한 없음)'); }
+    return;
+  }
+  if (isAdmin) {
+    if (await confirmAction('로그아웃', '관리자 모드를 잠글까요?')) { setAdminSession(false); toast('일반 모드로 전환되었습니다'); }
     return;
   }
   if (!hasAdminPassword()) {
-    const newPwd = await promptPassword('setup');
-    if (!newPwd) return;
-    const salt = genSalt();
-    const hash = await hashPassword(newPwd, salt);
-    localStorage.setItem(PWD_SALT_KEY, salt);
-    localStorage.setItem(PWD_HASH_KEY, hash);
-    setAdminSession(true);
-    toast('관리자 비밀번호 설정 및 인증 완료');
-    return;
+    const newPwd = await promptPassword('setup'); if (!newPwd) return;
+    const salt = genSalt(); localStorage.setItem(PWD_SALT_KEY, salt); localStorage.setItem(PWD_HASH_KEY, await hashPassword(newPwd, salt));
+    setAdminSession(true); toast('로컬 관리자 설정 완료'); return;
   }
-  const inputPwd = await promptPassword('login');
-  if (!inputPwd) return;
-  const salt = localStorage.getItem(PWD_SALT_KEY);
-  const correctHash = localStorage.getItem(PWD_HASH_KEY);
-  const testHash = await hashPassword(inputPwd, salt);
-  if (testHash === correctHash) {
-    setAdminSession(true);
-    toast('관리자 인증 완료');
-  } else {
-    toast('비밀번호가 일치하지 않습니다');
-  }
+  const inputPwd = await promptPassword('login'); if (!inputPwd) return;
+  if ((await hashPassword(inputPwd, localStorage.getItem(PWD_SALT_KEY))) === localStorage.getItem(PWD_HASH_KEY)) {
+    setAdminSession(true); toast('관리자 인증 완료');
+  } else toast('비밀번호가 일치하지 않습니다');
 };
 
 $('btnChangePassword').onclick = async () => {
-  if (!isAdmin) return;
-  const curPwd = await promptPassword('login');
-  if (!curPwd) return;
-  const curSalt = localStorage.getItem(PWD_SALT_KEY);
-  const curHash = localStorage.getItem(PWD_HASH_KEY);
-  if ((await hashPassword(curPwd, curSalt)) !== curHash) {
-    toast('현재 비밀번호가 일치하지 않습니다');
-    return;
-  }
-  const newPwd = await promptPassword('change');
-  if (!newPwd) return;
-  const salt = genSalt();
-  const hash = await hashPassword(newPwd, salt);
-  localStorage.setItem(PWD_SALT_KEY, salt);
-  localStorage.setItem(PWD_HASH_KEY, hash);
-  toast('관리자 비밀번호가 변경되었습니다');
+  if (!isAdmin || isServerMode()) return;
+  const curPwd = await promptPassword('login'); if (!curPwd) return;
+  if ((await hashPassword(curPwd, localStorage.getItem(PWD_SALT_KEY))) !== localStorage.getItem(PWD_HASH_KEY)) return toast('현재 비밀번호가 일치하지 않습니다');
+  const newPwd = await promptPassword('change'); if (!newPwd) return;
+  const salt = genSalt(); localStorage.setItem(PWD_SALT_KEY, salt); localStorage.setItem(PWD_HASH_KEY, await hashPassword(newPwd, salt));
+  toast('비밀번호가 변경되었습니다');
 };
 
-// Scan Actions
+$('btnSyncNow').onclick = () => syncWithServer(false);
+$('btnStaffLogout').onclick = async () => {
+  if (!(await confirmAction('로그아웃', '로그아웃하고 기기의 민감한 세션 및 공용 캐시를 잠글까요?'))) return;
+  try { if (sbSession?.access_token) await sbFetch('/auth/v1/logout', { method: 'POST' }); } catch {}
+  sbSession = null; localStorage.removeItem(SESSION_KEY);
+  partsDB = []; trashDB = []; imageBlobCache.clear();
+  setAdminSession(false); switchTab('scan'); toast('안전하게 로그아웃되었습니다');
+};
+
+$('btnSaveServerCfg').onclick = async () => {
+  const url = $('cfgSbUrl').value.trim(), key = $('cfgSbKey').value.trim();
+  if (!url.startsWith('https://') || key.length < 20) return toast('올바른 Supabase URL과 Anon Key를 입력하세요');
+  serverCfg = { url, key }; localStorage.setItem(SERVER_CFG_KEY, JSON.stringify(serverCfg));
+  toast('공용 서버 연결 저장됨. 직원 로그인을 진행하세요');
+  updateAuthUI(); openStaffAuthModal();
+};
+$('btnClearServerCfg').onclick = async () => {
+  serverCfg = null; sbSession = null;
+  localStorage.removeItem(SERVER_CFG_KEY); localStorage.removeItem(SESSION_KEY);
+  $('cfgSbUrl').value = ''; $('cfgSbKey').value = '';
+  await loadDB(); setAdminSession(false); setBanner('로컬 단독 모드', 'normal');
+  toast('로컬 모드로 전환되었습니다');
+};
+
+// Scan & Add wiring
 $('btnLiveCam').onclick = startLiveCamera;
 $('btnStopCam').onclick = stopLiveCamera;
-$('btnSnap').onclick = async () => {
-  try {
-    const frame = captureLiveFrame();
-    stopLiveCamera();
-    await runAutoIdentification(frame);
-  } catch (err) { toast(err.message); }
-};
+$('btnSnap').onclick = async () => { try { const f = captureLiveFrame(); stopLiveCamera(); await runAutoIdentification(f); } catch (err) { toast(err.message); } };
 $('btnPickPhoto').onclick = () => $('fileScanLib').click();
 $('fileScanLib').onchange = async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  setBanner('사진 최적화 및 자동 식별 중...');
-  try {
-    const opt = await processImageFile(f);
-    await runAutoIdentification(opt);
-    setBanner('정상 작동 중', 'ok');
-  } catch (err) {
-    toast(err.message);
-    setBanner('정상 작동 중', 'normal');
-  }
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  setBanner('사진 분석 중...');
+  try { await runAutoIdentification(await processImageFile(f)); setBanner(isServerMode() ? '공용 서버 연결·동기화 완료' : '로컬 저장소 정상 작동 중', 'ok'); }
+  catch (err) { toast(err.message); }
 };
 $('fileScanCamera').onchange = $('fileScanLib').onchange;
 
-$('btnRescan').onclick = () => {
-  $('scanResult').style.display = 'none';
-  $('scanPreview').style.display = 'none';
-  scanTargetPhoto = null;
-};
-$('btnTransferToAdd').onclick = () => {
-  editId = null;
-  addPhotos = scanTargetPhoto ? [scanTargetPhoto] : [];
-  renderRegThumbs();
-  $('addFormTitle').textContent = '신규 부품 등록';
-  switchTab('add');
-};
+$('btnRescan').onclick = () => { $('scanResult').style.display = 'none'; $('scanPreview').style.display = 'none'; scanTargetPhoto = null; };
+$('btnTransferToAdd').onclick = () => { editId = null; addPhotos = scanTargetPhoto ? [scanTargetPhoto] : []; renderRegThumbs(); $('addFormTitle').textContent = '신규 부품 등록'; switchTab('add'); };
 $('btnManualCode').onclick = () => {
-  const q = ($('manualCode').value || '').trim().toUpperCase();
-  if (!q) return toast('인쇄번호를 입력하세요');
+  const q = ($('manualCode').value || '').trim().toUpperCase(); if (!q) return toast('인쇄번호를 입력하세요');
   const match = partsDB.find(p => p.status !== 'pending' && (p.number || '').toUpperCase() === q);
   if (match) {
-    $('scanResult').style.display = 'block';
-    $('resultHeader').className = 'result-header ok';
-    $('resultHeader').textContent = '인쇄번호 일치 부품';
-    $('resultBody').innerHTML = `
-      <div class="result-part-title">${esc(match.model)} · ${esc(match.part)}</div>
-      ${match.number ? `<div class="result-meta">인쇄번호: <b>${esc(match.number)}</b></div>` : ''}
-      ${match.boardShape ? `<div class="result-meta">외형: ${esc(match.boardShape)}</div>` : ''}
-      ${match.connectors ? `<div class="result-meta">단자: ${esc(match.connectors)}</div>` : ''}
-    `;
-  } else {
-    toast('일치하는 승인 부품이 없습니다');
-  }
+    $('scanResult').style.display = 'block'; $('resultHeader').className = 'result-header ok'; $('resultHeader').textContent = '인쇄번호 일치 부품';
+    $('resultBody').innerHTML = `<div class="result-part-title">${esc(match.model)} · ${esc(match.part)}</div>${match.boardShape ? `<div class="result-meta">외형: ${esc(match.boardShape)}</div>` : ''}`;
+  } else toast('일치하는 승인 부품이 없습니다');
 };
 
-// Add View Actions
 $('btnAddPhotoCam').onclick = () => $('fileAddCamera').click();
 $('btnAddPhotoLib').onclick = () => $('fileAddLib').click();
-$('fileAddCamera').onchange = e => {
-  handleAddPhotoFiles([...(e.target.files || [])]);
-  e.target.value = '';
-};
-$('fileAddLib').onchange = e => {
-  handleAddPhotoFiles([...(e.target.files || [])]);
-  e.target.value = '';
-};
+$('fileAddCamera').onchange = e => { handleAddPhotoFiles([...(e.target.files || [])]); e.target.value = ''; };
+$('fileAddLib').onchange = e => { handleAddPhotoFiles([...(e.target.files || [])]); e.target.value = ''; };
+document.querySelectorAll('#quickModelChips .chip').forEach(c => { c.onclick = () => { $('regModel').value = c.dataset.model; saveDraft(); }; });
+['regModel', 'regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).addEventListener('input', saveDraft));
 
-// Quick Model Chips
-document.querySelectorAll('#quickModelChips .chip').forEach(c => {
-  c.onclick = () => {
-    $('regModel').value = c.dataset.model;
-    saveDraft();
-  };
-});
-['regModel', 'regPart', 'regNumber', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => {
-  $(id).addEventListener('input', saveDraft);
-});
-
-// Save Part (Duplicate check + Role status + Rollback on quota error)
-$('btnSavePart').onclick = () => {
-  if (editId && !isAdmin) {
-    toast('부품 수정은 관리자 인증 후 가능합니다');
-    return;
-  }
-  const model = $('regModel').value.trim();
-  const part = $('regPart').value.trim();
-  const number = $('regNumber').value.trim();
-  if (!model) return toast('제품 모델을 입력하세요');
-  if (!part) return toast('부품명을 입력하세요');
-
-  // Duplicate Check
-  const duplicate = partsDB.find(p => p.id !== editId && p.model.toUpperCase() === model.toUpperCase() && p.part.toUpperCase() === part.toUpperCase());
-  if (duplicate) {
-    toast(`이미 동일한 모델에 "${part}" 부품이 등록되어 있습니다`);
-    return;
+$('btnSavePart').onclick = async () => {
+  if (editId && !isAdmin) return toast('부품 수정은 관리자만 가능합니다');
+  const model = $('regModel').value.trim(), part = $('regPart').value.trim();
+  if (!model || !part) return toast('제품 모델과 부품명을 입력하세요');
+  if (partsDB.find(p => p.id !== editId && p.model.toUpperCase() === model.toUpperCase() && p.part.toUpperCase() === part.toUpperCase())) {
+    return toast(`이미 "${part}" 부품이 등록되어 있습니다`);
   }
 
-  const prevDB = [...partsDB];
+  const itemId = editId || ('part-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
+  let finalImages = [...addPhotos];
+  let totalBytes = 0;
+
+  if (isServerMode()) {
+    if (!isApprovedStaff()) return toast('승인된 직원만 등록할 수 있습니다');
+    if (!navigator.onLine) return toast('공용 서버 등록은 인터넷 연결이 필요합니다');
+    try {
+      const uploaded = [];
+      for (let i = 0; i < addPhotos.length; i++) {
+        const src = addPhotos[i];
+        if (src.startsWith('data:')) {
+          const res = await uploadImageToStorage(itemId, src, i);
+          uploaded.push(res.path); totalBytes += res.bytes;
+        } else uploaded.push(src);
+      }
+      finalImages = uploaded;
+      const payload = {
+        id: itemId, model, part, number: $('regNumber').value.trim(),
+        manufacturer: $('regManufacturer').value.trim(), board_shape: $('regShape').value.trim(),
+        connectors: $('regConnectors').value.trim(), mounting_holes: $('regHoles').value.trim(),
+        compatible: $('regCompat').value.trim(), notes: $('regNotes').value.trim(),
+        images: finalImages, image_bytes: totalBytes,
+        status: isAdmin ? 'approved' : 'pending',
+        updated_by: sbSession.user.id, updated_at: new Date().toISOString()
+      };
+      if (editId) {
+        await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(itemId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        await logAudit(itemId, 'UPDATE', `${model} ${part}`);
+      } else {
+        await sbFetch('/rest/v1/parts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, created_by: sbSession.user.id }) });
+        await logAudit(itemId, 'CREATE', `${model} ${part}`);
+      }
+    } catch (err) { return toast('서버 저장 실패: ' + err.message); }
+  }
+
   const item = {
-    id: editId || ('part-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)),
-    model,
-    part,
-    number,
-    boardShape: $('regShape').value.trim(),
-    connectors: $('regConnectors').value.trim(),
-    mountingHoles: $('regHoles').value.trim(),
-    compatible: $('regCompat').value.trim(),
-    notes: $('regNotes').value.trim(),
-    images: [...addPhotos],
-    status: isAdmin ? 'approved' : 'pending',
-    updated_at: new Date().toISOString()
+    id: itemId, model, part, number: $('regNumber').value.trim(),
+    manufacturer: $('regManufacturer').value.trim(), boardShape: $('regShape').value.trim(),
+    connectors: $('regConnectors').value.trim(), mountingHoles: $('regHoles').value.trim(),
+    compatible: $('regCompat').value.trim(), notes: $('regNotes').value.trim(),
+    images: finalImages, status: isAdmin ? 'approved' : 'pending', updated_at: new Date().toISOString()
   };
-
-  if (editId) {
-    partsDB = partsDB.map(p => p.id === editId ? item : p);
-  } else {
-    partsDB.unshift(item);
-  }
-  if (!saveDB()) {
-    partsDB = prevDB;
-    return;
-  }
-  clearDraft();
-  resetAddForm();
-  toast(isAdmin ? '부품 저장 완료 (스캔 대상 반영)' : '부품 등록 요청 완료 (관리자 승인 대기)');
+  if (editId) partsDB = partsDB.map(p => p.id === editId ? item : p); else partsDB.unshift(item);
+  await saveDB(); clearDraft(); resetAddForm();
+  toast(isAdmin ? '부품 저장 완료 (스캔 대상 반영)' : '등록 요청 완료 (관리자 승인 대기)');
   switchTab('list');
 };
-
-$('btnCancelAdd').onclick = () => {
-  clearDraft();
-  resetAddForm();
-  switchTab('list');
-};
-
-// Search Filter
+$('btnCancelAdd').onclick = () => { clearDraft(); resetAddForm(); switchTab('list'); };
 $('searchKeyword').oninput = renderPartList;
 
-// Settings Actions (Admin Only)
+// Admin Tools
 $('btnExportJson').onclick = () => {
-  if (!isAdmin) return toast('관리자 인증이 필요합니다');
-  const blob = new Blob([JSON.stringify({ version: '1.0', export_date: new Date().toISOString(), parts: partsDB }, null, 2)], { type: 'application/json' });
-  const u = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = u;
-  a.download = `fixai-v1.0-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(u), 30000);
-  toast('백업 파일 다운로드 완료');
+  if (!isAdmin) return;
+  const blob = new Blob([JSON.stringify({ version: '2.0', export_date: new Date().toISOString(), parts: partsDB }, null, 2)], { type: 'application/json' });
+  const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u;
+  a.download = `fixai-v2.0-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000);
+  toast('백업 파일 저장 완료');
 };
-
-$('btnImportJsonTrigger').onclick = () => {
-  if (!isAdmin) return toast('관리자 인증이 필요합니다');
-  $('fileImportJson').click();
-};
+$('btnImportJsonTrigger').onclick = () => isAdmin && $('fileImportJson').click();
 $('fileImportJson').onchange = async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const data = JSON.parse(await f.text());
-    if (!data || !Array.isArray(data.parts)) throw new Error('올바른 백업 파일 형식이 아닙니다');
-    const ok = await confirmAction('백업 복원', `백업 파일의 ${data.parts.length}개 항목을 현재 데이터베이스와 병합/복원할까요?`, '복원');
-    if (!ok) return;
-
-    // Deduplicate on import
+    if (!data || !Array.isArray(data.parts)) throw new Error('올바른 백업 파일이 아닙니다');
+    if (!(await confirmAction('백업 복원', `${data.parts.length}개 항목을 병합 복원할까요?`, '복원'))) return;
     let added = 0;
     data.parts.forEach(imp => {
-      const exists = partsDB.find(p => p.id === imp.id || (p.model === imp.model && p.part === imp.part));
-      if (!exists) { partsDB.push({ status: 'approved', images: [], ...imp }); added++; }
+      if (!partsDB.find(p => p.id === imp.id || (p.model === imp.model && p.part === imp.part))) {
+        partsDB.push({ status: 'approved', images: [], ...imp }); added++;
+      }
     });
-    saveDB();
-    toast(`복원 완료: 신규 ${added}개 항목 반영`);
-    updateStorageSummary();
-    renderPartList();
-  } catch (err) {
-    toast('복원 실패: ' + err.message);
-  }
+    await saveDB(); renderPartList(); toast(`로컬 복원 완료: ${added}건 추가`);
+  } catch (err) { toast('복원 실패: ' + err.message); }
 };
 
-$('btnImportCsvTrigger').onclick = () => {
-  if (!isAdmin) return toast('관리자 인증이 필요합니다');
-  $('fileImportCsv').click();
-};
-$('fileImportCsv').onchange = async e => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  try {
-    const list = parseCSV(await f.text());
-    if (!list.length) throw new Error('가져올 부품 데이터가 없습니다');
-    let added = 0;
-    list.forEach(item => {
-      const exists = partsDB.find(p => p.model === item.model && p.part === item.part);
-      if (!exists) { partsDB.push(item); added++; }
-    });
-    saveDB();
-    toast(`CSV 목록 ${added}건 추가 완료 (중복 제외)`);
-    updateStorageSummary();
-    renderPartList();
-  } catch (err) {
-    toast('CSV 가져오기 실패: ' + err.message);
+$('btnMigrateToServer').onclick = async () => {
+  if (!isAdmin || !isServerMode() || !navigator.onLine) return toast('온라인 공용 관리자 상태여야 합니다');
+  if (!(await confirmAction('공용 서버 이전', `현재 로컬 부품 ${partsDB.length}건을 공용 서버로 업로드할까요?`))) return;
+  let count = 0;
+  for (const p of partsDB) {
+    try {
+      const uploaded = [];
+      let bytes = 0;
+      for (let i = 0; i < (p.images || []).length; i++) {
+        const s = p.images[i];
+        if (s.startsWith('data:')) { const r = await uploadImageToStorage(p.id, s, i); uploaded.push(r.path); bytes += r.bytes; }
+        else uploaded.push(s);
+      }
+      await sbFetch('/rest/v1/parts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify({
+          id: p.id, model: p.model, part: p.part, number: p.number || '', manufacturer: p.manufacturer || '',
+          board_shape: p.boardShape || '', connectors: p.connectors || '', mounting_holes: p.mountingHoles || '',
+          compatible: p.compatible || '', notes: p.notes || '', images: uploaded, image_bytes: bytes,
+          status: p.status || 'approved', created_by: sbSession.user.id, updated_by: sbSession.user.id,
+          updated_at: p.updated_at || new Date().toISOString()
+        })
+      });
+      count++;
+    } catch {}
   }
+  toast(`서버 이전 완료: ${count}건`); await syncWithServer(true);
+};
+
+$('btnImportCsvTrigger').onclick = () => isAdmin && $('fileImportCsv').click();
+$('fileImportCsv').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const lines = (await f.text()).replace(/\r/g, '').split('\n').filter(l => l.trim());
+    const rows = lines.map(l => l.split(',').map(s => s.trim().replace(/^"|"$/g, '')));
+    const list = parseRowsToParts(rows, 'csv');
+    let added = 0;
+    list.forEach(item => { if (!partsDB.find(p => p.model === item.model && p.part === item.part)) { partsDB.push(item); added++; } });
+    await saveDB(); renderPartList(); toast(`CSV ${added}건 추가 완료`);
+  } catch (err) { toast('CSV 실패: ' + err.message); }
+};
+
+$('btnImportXlsxTrigger').onclick = () => isAdmin && $('fileImportXlsx').click();
+$('fileImportXlsx').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (!navigator.onLine) return toast('Excel 파싱은 온라인 상태에서만 지원됩니다 (오프라인은 CSV 이용)');
+  try {
+    if (!window.XLSX) {
+      await new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.full.min.js';
+        s.onload = res; s.onerror = () => rej(new Error('Excel 라이브러리 로드 실패'));
+        document.head.append(s);
+      });
+    }
+    const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' });
+    const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+    const list = parseRowsToParts(rows, 'xlsx');
+    let added = 0;
+    list.forEach(item => { if (!partsDB.find(p => p.model === item.model && p.part === item.part)) { partsDB.push(item); added++; } });
+    await saveDB(); renderPartList(); toast(`Excel ${added}건 추가 완료`);
+  } catch (err) { toast('Excel 실패: ' + err.message); }
+};
+
+$('btnBulkPhotosTrigger').onclick = () => isAdmin && $('fileBulkPhotos').click();
+$('fileBulkPhotos').onchange = async e => {
+  const files = [...(e.target.files || [])]; e.target.value = ''; if (!files.length) return;
+  let added = 0;
+  for (const f of files) {
+    try {
+      const opt = await processImageFile(f);
+      const name = f.name.replace(/\.[^.]+$/, '');
+      partsDB.unshift({
+        id: 'bulk-' + Date.now().toString(36) + '-' + added,
+        model: '미분류', part: name, number: '', manufacturer: '', boardShape: '', connectors: '', mountingHoles: '',
+        compatible: '', notes: '다중 이미지 일괄 등록', images: [opt], status: 'approved', updated_at: new Date().toISOString()
+      });
+      added++;
+    } catch {}
+  }
+  await saveDB(); renderPartList(); toast(`이미지 ${added}건 일괄 등록 완료`);
 };
 
 $('btnOpenTrash').onclick = () => {
-  if (!isAdmin) return toast('관리자 인증이 필요합니다');
-  renderTrashModal();
-  $('trashModal').style.display = 'grid';
+  if (!isAdmin) return;
+  openListModal('🗑️ 삭제 부품 복구 (휴지통)', body => {
+    if (!trashDB.length) { body.innerHTML = '<p class="muted">휴지통이 비어 있습니다.</p>'; return; }
+    trashDB.forEach((p, idx) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)';
+      row.innerHTML = `<div><div style="font-weight:700">${esc(p.model)} · ${esc(p.part)}</div><div style="font-size:12px;color:var(--muted)">삭제일: ${esc((p.deleted_at || '').slice(0, 10))}</div></div>`;
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn btn-secondary';
+      btn.style.cssText = 'min-height:34px;padding:4px 10px;font-size:12px'; btn.textContent = '복구';
+      btn.onclick = async () => {
+        if (isServerMode()) {
+          try { await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_deleted: false, deleted_at: null, updated_at: new Date().toISOString() }) }); }
+          catch (err) { return toast('서버 복구 실패: ' + err.message); }
+          await logAudit(p.id, 'RESTORE', `${p.model} ${p.part}`);
+        }
+        partsDB.unshift(p); trashDB.splice(idx, 1); await saveDB();
+        $('listModal').style.display = 'none'; renderPartList(); toast('복구 완료');
+      };
+      row.append(btn); body.append(row);
+    });
+  });
 };
-$('trashBtnClose').onclick = () => { $('trashModal').style.display = 'none'; };
+
+$('btnOpenStaffMgmt').onclick = async () => {
+  if (!isAdmin || !isServerMode()) return;
+  try {
+    const users = await sbFetch('/rest/v1/profiles?order=created_at.desc');
+    openListModal('👥 직원 승인 관리', body => {
+      users.forEach(u => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)';
+        row.innerHTML = `<div><div style="font-weight:700">${esc(u.name || u.email)}</div><div style="font-size:12px;color:var(--muted)">${esc(u.email)} · ${u.role} · ${u.approved ? '승인됨' : '대기'}</div></div>`;
+        if (!u.approved) {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-primary';
+          b.style.cssText = 'min-height:34px;padding:4px 10px;font-size:12px'; b.textContent = '승인';
+          b.onclick = async () => {
+            await sbFetch(`/rest/v1/profiles?id=eq.${u.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approved: true }) });
+            toast(`${u.email} 승인 완료`); $('listModal').style.display = 'none';
+          };
+          row.append(b);
+        }
+        body.append(row);
+      });
+    });
+  } catch (err) { toast('직원 목록 실패: ' + err.message); }
+};
+
+$('btnOpenAuditLogs').onclick = async () => {
+  if (!isAdmin || !isServerMode()) return;
+  try {
+    const logs = await sbFetch('/rest/v1/audit_logs?order=created_at.desc&limit=30');
+    openListModal('📜 최근 작업 이력', body => {
+      if (!logs.length) { body.innerHTML = '<p class="muted">이력이 없습니다.</p>'; return; }
+      logs.forEach(l => {
+        const d = document.createElement('div'); d.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border);font-size:13px';
+        d.innerHTML = `<b>[${esc(l.action)}]</b> ${esc(l.detail)}<div style="font-size:11.5px;color:var(--muted)">${esc(l.actor_email)} · ${esc(new Date(l.created_at).toLocaleString())}</div>`;
+        body.append(d);
+      });
+    });
+  } catch (err) { toast('이력 조회 실패: ' + err.message); }
+};
 
 $('btnResetData').onclick = async () => {
-  if (!isAdmin) return toast('관리자 인증이 필요합니다');
-  const ok1 = await confirmAction('⚠️ 전체 초기화 경고', '모든 부품 데이터를 지우고 기본 상태(7PAN-8G 2종)로 되돌릴까요?\n(진행 전 백업을 강력히 권장합니다)', '초기화 진행', true);
-  if (!ok1) return;
-  const pwd = await promptPassword('login');
-  if (!pwd) return;
-  const salt = localStorage.getItem(PWD_SALT_KEY);
-  const correctHash = localStorage.getItem(PWD_HASH_KEY);
-  if ((await hashPassword(pwd, salt)) !== correctHash) {
-    toast('비밀번호가 일치하지 않아 취소되었습니다');
-    return;
+  if (!isAdmin) return;
+  if (!(await confirmAction('⚠️ 로컬 초기화 경고', '기기의 모든 로컬 데이터를 지우고 기본 상태로 되돌릴까요?', '초기화 진행', true))) return;
+  if (!isServerMode()) {
+    const pwd = await promptPassword('login'); if (!pwd) return;
+    if ((await hashPassword(pwd, localStorage.getItem(PWD_SALT_KEY))) !== localStorage.getItem(PWD_HASH_KEY)) return toast('비밀번호 불일치');
   }
-  partsDB = [...seedData];
-  trashDB = [];
-  favorites.clear();
-  recentViews = [];
-  recentScans = [];
-  saveDB();
-  clearDraft();
-  resetAddForm();
-  renderRecentScans();
-  toast('기본 데이터로 초기화 완료');
-  updateStorageSummary();
-  renderPartList();
+  partsDB = isServerMode() ? [] : [...seedData];
+  trashDB = []; favorites.clear(); recentViews = []; recentScans = []; imageBlobCache.clear();
+  await saveDB(); clearDraft(); resetAddForm(); renderRecentScans(); renderPartList();
+  toast('로컬 데이터 초기화 완료');
 };
 
-// Online / Offline Detection
-window.addEventListener('online', () => setBanner('인터넷 연결 복구됨 (정상)', 'ok'));
-window.addEventListener('offline', () => setBanner('오프라인 모드 (기기 로컬 저장으로 정상 작동)', 'warn'));
+window.addEventListener('online', () => { if (isServerMode() && isApprovedStaff()) syncWithServer(false); else setBanner('온라인 (로컬 저장소 정상 작동)', 'ok'); });
+window.addEventListener('offline', () => setBanner('오프라인 모드 (로컬 캐시로 작동)', 'warn'));
 
-// PWA Service Worker Registration & Update Handling
 if ('serviceWorker' in navigator) {
-  let swRefreshing = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (swRefreshing) return;
-    swRefreshing = true;
-    toast('새 버전이 적용되었습니다');
-  });
-  navigator.serviceWorker.register('./sw.js').then(reg => {
-    reg.update().catch(() => {});
-  }).catch(() => {});
+  let swRef = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!swRef) { swRef = true; toast('새 버전이 적용되었습니다'); } });
+  navigator.serviceWorker.register('./sw.js').then(r => r.update().catch(() => {})).catch(() => {});
 }
 
-// --- Initialization ---
-loadDB();
-restoreDraft();
-const savedTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'scan';
-switchTab(savedTab);
-updateAuthUI();
-renderRecentScans();
-if (!navigator.onLine) setBanner('오프라인 모드 (로컬 저장 정상 작동)', 'warn');
+// --- Boot ---
+(async () => {
+  await loadDB();
+  if (serverCfg) { $('cfgSbUrl').value = serverCfg.url || ''; $('cfgSbKey').value = serverCfg.key || ''; }
+  restoreDraft();
+  if (isServerMode() && sbSession?.access_token) {
+    try { await sbLoadProfile(); } catch {}
+  }
+  updateAuthUI();
+  switchTab(localStorage.getItem(ACTIVE_TAB_KEY) || 'scan');
+  renderRecentScans();
+  if (!navigator.onLine) setBanner('오프라인 모드 (로컬 캐시로 작동)', 'warn');
+  else if (isServerMode()) {
+    if (isApprovedStaff()) await syncWithServer(false);
+    else setBanner('공용 서버 연결됨 (직원 로그인 필요)', 'normal');
+  } else {
+    setBanner('로컬 저장소 정상 작동 중', 'ok');
+  }
+})();
 </script>
 </body>
 </html>
