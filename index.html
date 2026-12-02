@@ -615,6 +615,11 @@ let isAdmin = false;
 let adminLockTimer = null;
 const ADMIN_TIMEOUT_MS = 10 * 60 * 1000;
 
+const DEFAULT_SERVER_CFG = {
+  url: 'https://hqxnuwauihabvswgiaxc.supabase.co',
+  key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhxeG51d2F1aWhhYnZzd2dpYXhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyMzMwNDQsImV4cCI6MjExMTgwOTA0NH0.20R2cg6AbhUWEOVfAg7WkFMElorEBZwt-lb4QH_ZHLE'
+};
+
 let serverCfg = null; // { url, key }
 let sbSession = null; // { access_token, refresh_token, user, profile }
 let lastSyncAt = null;
@@ -1030,7 +1035,10 @@ async function logAudit(partId, action, detail = '') {
 // --- Load & Save Local Storage (IndexedDB + Migration) ---
 async function loadDB() {
   try { idb = await openIDB(); } catch {}
-  try { serverCfg = JSON.parse(localStorage.getItem(SERVER_CFG_KEY)); } catch {}
+  try {
+    const rawCfg = localStorage.getItem(SERVER_CFG_KEY);
+    serverCfg = rawCfg === 'LOCAL_ONLY' ? null : (rawCfg ? JSON.parse(rawCfg) : { ...DEFAULT_SERVER_CFG });
+  } catch { serverCfg = { ...DEFAULT_SERVER_CFG }; }
   try { sbSession = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
 
   let storedParts = await idbGet('kv', 'parts');
@@ -1696,7 +1704,7 @@ $('btnSaveServerCfg').onclick = async () => {
 };
 $('btnClearServerCfg').onclick = async () => {
   serverCfg = null; sbSession = null;
-  localStorage.removeItem(SERVER_CFG_KEY); localStorage.removeItem(SESSION_KEY);
+  localStorage.setItem(SERVER_CFG_KEY, 'LOCAL_ONLY'); localStorage.removeItem(SESSION_KEY);
   $('cfgSbUrl').value = ''; $('cfgSbKey').value = '';
   await loadDB(); setAdminSession(false); setBanner('로컬 단독 모드', 'normal');
   toast('로컬 모드로 전환되었습니다');
