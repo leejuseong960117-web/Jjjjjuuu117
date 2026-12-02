@@ -1,0 +1,1330 @@
+<!doctype html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FIX AI v0.5</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#eef2f7;--card:#fff;--ink:#182638;--muted:#53657a;
+    --primary:#185baf;--primary-soft:#e6f0fc;--dark:#142b45;
+    --secondary:#4b5d73;--danger:#b4232c;--ok:#166534;--warn:#92400e;--border:#dce4ee;
+  }
+  html{touch-action:manipulation}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,sans-serif;
+    padding-bottom:calc(82px + env(safe-area-inset-bottom));
+  }
+  main{max-width:780px;margin:0 auto;padding:14px}
+  header{background:var(--dark);color:#fff;padding:18px 20px;border-radius:18px}
+  header .eyebrow{font-size:12px;letter-spacing:.06em;color:#9fb9d4;font-weight:700}
+  header h1{margin:2px 0 4px;font-size:26px}
+  header p{margin:0;color:#d6e3f0;font-size:14px}
+  #notice{
+    position:sticky;top:0;background:var(--bg);padding:8px 4px;margin:0;
+    font-size:13px;font-weight:600;color:var(--muted);min-height:1.8em;z-index:4;
+  }
+  #storageWarn{
+    background:#fef3c7;color:#92400e;border:1px solid #fde68a;
+    padding:10px 12px;border-radius:10px;font-size:13.5px;font-weight:600;margin:6px 0 10px;
+  }
+  nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0 14px}
+  button,.pick{
+    border:0;border-radius:11px;padding:12px 14px;background:var(--primary);color:#fff;
+    font:inherit;font-size:15px;font-weight:700;cursor:pointer;display:inline-flex;
+    align-items:center;justify-content:center;gap:6px;text-align:center;
+    min-height:46px;transition:opacity .15s,transform .05s;touch-action:manipulation;
+  }
+  button:active,.pick:active{transform:scale(.98)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  nav button{background:var(--secondary);font-size:14px;padding:10px 6px;white-space:nowrap}
+  nav button[aria-current="true"]{background:var(--primary);box-shadow:0 0 0 3px #b5d4ff}
+  section{background:var(--card);padding:18px;border-radius:16px;box-shadow:0 1px 4px rgba(15,23,42,.05)}
+  h2{margin:0 0 8px;font-size:20px}
+  h3{margin:16px 0 6px;font-size:15.5px;color:var(--dark)}
+  label{display:block;font-weight:600;font-size:14px;margin-top:10px}
+  input,textarea{
+    width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;
+    margin:6px 0 10px;font:inherit;font-size:16px;background:#fff;color:var(--ink);
+  }
+  textarea{min-height:74px;resize:vertical}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+  .row>*{flex:1 1 130px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+  .chip{
+    background:var(--primary-soft);color:var(--primary);padding:8px 13px;
+    border-radius:999px;font-size:13.5px;font-weight:700;min-height:38px;flex:0 0 auto;
+  }
+  .chip[aria-pressed="true"]{background:var(--primary);color:#fff}
+  .secondary{background:var(--secondary)}
+  .danger{background:var(--danger)}
+  .ghost{background:var(--primary-soft);color:var(--primary)}
+  .muted{color:var(--muted);font-size:13.5px;margin:4px 0 10px}
+  .badge{
+    display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;
+    background:var(--primary-soft);color:var(--primary);margin-right:6px;vertical-align:middle;
+  }
+  .badge.ok{background:#dcfce7;color:var(--ok)}
+  .badge.warn{background:#fef3c7;color:var(--warn)}
+  .badge.err{background:#fee2e2;color:var(--danger)}
+  .card{
+    border:1px solid var(--border);padding:14px;border-radius:12px;
+    margin:12px 0;background:#fafcff;overflow-wrap:anywhere;
+  }
+  .card p{margin:4px 0}
+  .card .title{font-weight:700;font-size:16px;color:var(--dark)}
+  .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:10px;margin:10px 0}
+  figure{margin:0;border:1px solid var(--border);border-radius:10px;padding:8px;background:#fff}
+  figure img,.preview-img{width:100%;max-height:240px;object-fit:contain;border-radius:8px;background:#f1f5f9;display:block}
+  figure button{width:100%;margin-top:6px;padding:8px;font-size:13px;min-height:38px}
+  #view{position:relative;background:#111;border-radius:12px;overflow:hidden;margin:10px 0}
+  video{width:100%;display:block;max-height:340px;object-fit:cover}
+  .guide{position:absolute;inset:12%;border:2px dashed rgba(255,255,255,.9);border-radius:10px;pointer-events:none}
+  .divider{border-top:1px solid var(--border);margin:16px 0;padding-top:12px}
+  .panel{background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:14px;margin-top:14px}
+  #toast{
+    position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    background:rgba(20,43,69,.95);color:#fff;padding:11px 18px;border-radius:999px;
+    font-size:14px;font-weight:600;max-width:92vw;text-align:center;z-index:30;
+    box-shadow:0 6px 20px rgba(0,0,0,.2);pointer-events:none;
+  }
+  .confirmbox{
+    position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:40;padding:16px;
+  }
+  .confirmbox>div{
+    background:#fff;padding:20px;border-radius:16px;max-width:400px;width:100%;
+    box-shadow:0 12px 32px rgba(0,0,0,.22);
+  }
+  .confirmbox p{margin:0 0 14px;font-weight:600}
+  [hidden]{display:none!important}
+  @media(min-width:640px){
+    main{padding:22px}
+    section{padding:22px}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">FIELD SERVICE / FIX AI v0.5</div>
+    <h1>FIX AI</h1>
+    <p>범용 AS 부품 식별 · 7PAN-8G, RK13, RK15 및 신규 모델 확장</p>
+  </header>
+
+  <p id="notice" role="status">로컬 저장소 확인 중…</p>
+  <div id="storageWarn" hidden></div>
+
+  <nav aria-label="주요 메뉴">
+    <button type="button" data-tab="scan">스캔</button>
+    <button type="button" data-tab="list">부품 조회</button>
+    <button type="button" data-tab="add">부품 등록</button>
+    <button type="button" data-tab="backup">백업·동기화</button>
+  </nav>
+
+  <!-- 1. 스캔 탭 -->
+  <section id="scan">
+    <h2>보드 식별</h2>
+    <p class="muted">
+      <span class="badge">로컬 특징점 비교</span>
+      사진만으로 등록 보드의 특징점과 색상·외형 패턴을 비교합니다. PCB 번호는 선택 사항입니다.
+    </p>
+
+    <div class="row">
+      <label class="pick">카메라 촬영<input hidden type="file" accept="image/*" capture="environment" id="camera"></label>
+      <label class="pick secondary">갤러리 사진 선택<input hidden type="file" accept="image/*" id="upload"></label>
+    </div>
+
+    <div class="row">
+      <button type="button" id="live" class="ghost">실시간 카메라 스캔</button>
+      <button type="button" id="stop" class="danger" hidden>스캔 중지</button>
+      <button type="button" id="snap" hidden>현재 화면 비교</button>
+    </div>
+
+    <div id="view" hidden>
+      <video id="video" autoplay muted playsinline></video>
+      <div class="guide"></div>
+    </div>
+
+    <img id="photo" class="preview-img" hidden alt="스캔 사진">
+
+    <div class="row">
+      <button type="button" id="compare">사진으로 비교</button>
+      <button type="button" id="transfer" class="secondary">이 사진으로 등록</button>
+      <button type="button" id="clear" class="ghost">초기화</button>
+    </div>
+
+    <div class="divider">
+      <label for="code">PCB 인쇄번호 (선택 · 보조 식별)</label>
+      <input id="code" placeholder="예: XF.A311D2.A">
+      <button type="button" id="identify" class="secondary">번호 보조 비교</button>
+    </div>
+
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <!-- 2. 부품 조회 탭 -->
+  <section id="list" hidden>
+    <h2>제품별 부품 데이터베이스</h2>
+    <div id="modelChips" class="chips" aria-label="제품별 필터"></div>
+    <label for="search">검색 (모델명·부품명·시각특징·인쇄번호)</label>
+    <input id="search" placeholder="예: 7PAN-8G, RK13, RK15, AD 보드, HDMI">
+    <div id="cards"></div>
+  </section>
+
+  <!-- 3. 부품 등록 / 수정 탭 -->
+  <section id="add" hidden>
+    <h2 id="formtitle">신규 부품 등록</h2>
+    <p class="muted">새 모델(RK13, RK15 등)과 사진을 등록하면 즉시 스캔 비교 대상에 포함됩니다.</p>
+
+    <form id="form">
+      <label for="model">제품 모델 (필수 · 신규 모델 직접 입력 가능)</label>
+      <input id="model" list="modelSuggestions" required value="7PAN-8G" placeholder="예: 7PAN-8G, RK13, RK15">
+      <datalist id="modelSuggestions">
+        <option value="7PAN-8G"></option>
+        <option value="RK13"></option>
+        <option value="RK15"></option>
+      </datalist>
+
+      <label for="part">부품명 (필수)</label>
+      <input id="part" required placeholder="예: AD 보드 A">
+
+      <label for="number">PCB 인쇄번호 (선택 · 보조 식별)</label>
+      <input id="number" placeholder="예: XF.A311D2.A">
+
+      <h3>시각적 특징 (외형·단자·고정홀)</h3>
+      <label for="boardShape">보드 색상 · 전체 외형</label>
+      <input id="boardShape" placeholder="예: 초록색 직사각 기판, 좌측 방열판">
+
+      <label for="connectors">단자 · 커넥터 배치</label>
+      <input id="connectors" placeholder="예: 하단 HDMI 3개·USB 2개, 우측 전원 커넥터">
+
+      <label for="mountingHoles">피스 구멍 · 고정 포인트</label>
+      <input id="mountingHoles" placeholder="예: 모서리 4곳 + 중앙 상단 1곳">
+
+      <label for="manufacturer">제조사</label>
+      <input id="manufacturer" placeholder="선택 입력">
+
+      <label for="compatible">호환 모델 (검증된 경우만)</label>
+      <input id="compatible" placeholder="예: 7PAN-8G, RK13">
+
+      <label for="notes">구분 특징 및 참고사항</label>
+      <textarea id="notes" placeholder="설명 텍스트를 붙여넣고 아래 자동 추출 버튼을 누르면 모델·번호를 찾아 채워줍니다."></textarea>
+
+      <div class="row">
+        <button type="button" id="autoExtract" class="ghost">텍스트에서 모델·번호 자동 추출</button>
+      </div>
+
+      <div class="row">
+        <label class="pick">카메라 촬영<input id="regcamera" hidden type="file" accept="image/*" capture="environment"></label>
+        <label class="pick secondary">사진 추가 (최대 8장)<input id="regphotos" hidden type="file" accept="image/*" multiple></label>
+      </div>
+      <div id="photos" class="thumbs"></div>
+
+      <div class="row">
+        <button id="save" type="submit">저장</button>
+        <button id="cancel" type="button" class="secondary">취소</button>
+      </div>
+    </form>
+
+    <div class="panel">
+      <h3>일괄 등록 (엑셀/CSV · PDF · 다중 이미지)</h3>
+      <p class="muted">CSV와 다중 이미지는 오프라인에서 바로 처리되며, .xlsx 엑셀과 .pdf 자료는 미니앱 백엔드 연결 시 자동 추출됩니다.</p>
+      <div class="row">
+        <label class="pick secondary">엑셀/CSV 목록 가져오기<input id="excelImport" hidden type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+        <label class="pick secondary">PDF/이미지 일괄 등록<input id="bulkMedia" hidden type="file" accept=".pdf,image/*" multiple></label>
+      </div>
+      <div id="bulkStatus" class="muted"></div>
+    </div>
+  </section>
+
+  <!-- 4. 백업 및 동기화 탭 -->
+  <section id="backup" hidden>
+    <h2>데이터 백업 및 동기화</h2>
+    <p class="muted" id="syncInfo">로컬 저장소 상태로 동작 중입니다.</p>
+    <div class="row">
+      <button type="button" id="syncBtn">서버 DB 동기화</button>
+      <button type="button" id="export" class="secondary">JSON 내보내기</button>
+      <label class="pick secondary">JSON 가져오기<input id="import" hidden type="file" accept=".json,application/json"></label>
+    </div>
+  </section>
+</main>
+
+<div id="toast" hidden role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+window.addEventListener('error', ev => {
+  const n = $('notice');
+  if (n) n.textContent = '실행 오류: ' + (ev.message || '알 수 없는 오류');
+});
+
+const keys = ['model','part','number','boardShape','connectors','mountingHoles','manufacturer','compatible','notes'];
+const uid = () => {
+  try { if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch {}
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+};
+const norm = s => String(s || '').trim().toUpperCase().replace(/\s+/g, '');
+
+let toastTimer = null;
+function say(s, silentToast = false) {
+  $('notice').textContent = s;
+  if (silentToast) return;
+  $('toast').textContent = s;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3000);
+}
+
+const seed = [
+  {
+    id: 'seed-7pan8g-a',
+    model: '7PAN-8G',
+    part: 'AD 보드 A',
+    number: 'XF.A311D2.A',
+    boardShape: '',
+    connectors: '',
+    mountingHoles: '',
+    manufacturer: '',
+    compatible: '',
+    notes: '임시 식별 데이터 — 실제 보드 사진 등록 시 자동 스캔 비교 대상에 포함됩니다.',
+    images: [],
+    updated_at: '2026-12-02T00:00:00.000Z'
+  },
+  {
+    id: 'seed-7pan8g-b',
+    model: '7PAN-8G',
+    part: 'AD 보드 B',
+    number: 'XF.A311D2.B',
+    boardShape: '',
+    connectors: '',
+    mountingHoles: '',
+    manufacturer: '',
+    compatible: '',
+    notes: '임시 식별 데이터 — 실제 보드 사진 등록 시 자동 스캔 비교 대상에 포함됩니다.',
+    images: [],
+    updated_at: '2026-12-02T00:00:00.000Z'
+  }
+];
+
+let db = [], store = null, storageMode = 'memory', backendReady = false;
+let editId = null, photos = [], scanPhoto = '', busy = false, ready = false, selectedModel = 'ALL';
+const featureCache = new Map();
+const LS_KEY = 'fixai-v5-db';
+
+// --- Validation & Sanitization ---
+const imgPattern = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+function sanitizeItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const model = typeof raw.model === 'string' ? raw.model.trim() : '';
+  const part = typeof raw.part === 'string' ? raw.part.trim() : '';
+  if (!model || !part) return null;
+  const imgs = Array.isArray(raw.images)
+    ? raw.images.filter(s => typeof s === 'string' && imgPattern.test(s)).slice(0, 8)
+    : [];
+  const base = Object.fromEntries(keys.map(k => [k, typeof raw[k] === 'string' ? raw[k] : '']));
+  return {
+    ...base,
+    id: (typeof raw.id === 'string' && raw.id) ? raw.id : uid(),
+    images: imgs,
+    updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : new Date().toISOString()
+  };
+}
+function sanitizeList(arr) {
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set(), out = [];
+  for (const item of arr) {
+    const clean = sanitizeItem(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+  }
+  return out;
+}
+
+// --- 0ms Immediate Sync Bootstrap (never hangs) ---
+function initSyncStorage() {
+  try {
+    const raw = localStorage.getItem(LS_KEY) || localStorage.getItem('fixai-v4-db') || localStorage.getItem('fixai-v4-fallback');
+    if (raw) {
+      const parsed = sanitizeList(JSON.parse(raw));
+      db = parsed.length ? parsed : [...seed];
+    } else {
+      db = [...seed];
+      localStorage.setItem(LS_KEY, JSON.stringify(db));
+    }
+    storageMode = 'localstorage';
+    ready = true;
+    say(`저장소 준비 완료 (${db.length}개 부품 · 로컬 저장)`, true);
+  } catch {
+    db = [...seed];
+    storageMode = 'memory';
+    ready = true;
+    $('storageWarn').hidden = false;
+    $('storageWarn').textContent = '임시 메모리 모드로 실행 중입니다. 앱 종료 시 데이터가 유실될 수 있으므로 백업 탭에서 JSON 내보내기를 이용해 주세요.';
+    say(`임시 메모리 모드 (${db.length}개 부품)`, true);
+  }
+}
+
+// --- IndexedDB & Backend Helpers ---
+function timeout(p, ms = 900) {
+  let t;
+  return Promise.race([
+    p,
+    new Promise((_, reject) => { t = setTimeout(() => reject(Error('시간 초과')), ms); })
+  ]).finally(() => clearTimeout(t));
+}
+function openDB(name = 'fixai-v2') {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) { reject(Error('미지원')); return; }
+    try {
+      const r = indexedDB.open(name, 1);
+      r.onupgradeneeded = () => {
+        if (!r.result.objectStoreNames.contains('state')) r.result.createObjectStore('state');
+      };
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error || Error('열기 실패'));
+      r.onblocked = () => reject(Error('연결 차단'));
+    } catch (err) { reject(err); }
+  });
+}
+function readDB(d = store) {
+  return new Promise((resolve, reject) => {
+    const r = d.transaction('state').objectStore('state').get('parts');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+function writeDB(next, d = store) {
+  return new Promise((resolve, reject) => {
+    const t = d.transaction('state', 'readwrite');
+    t.objectStore('state').put(next, 'parts');
+    t.oncomplete = resolve;
+    t.onabort = t.onerror = () => reject(t.error || Error('저장 실패'));
+  });
+}
+
+async function commit(next) {
+  if (storageMode === 'indexeddb' && store) {
+    try {
+      await timeout(writeDB(next), 2500);
+      try { localStorage.setItem(LS_KEY, JSON.stringify(next)); } catch {}
+      db = next;
+      featureCache.clear();
+      syncToServerQuiet(next);
+      return;
+    } catch {
+      storageMode = 'localstorage';
+    }
+  }
+  if (storageMode === 'localstorage') {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(next));
+      db = next;
+      featureCache.clear();
+      syncToServerQuiet(next);
+      return;
+    } catch {
+      storageMode = 'memory';
+      $('storageWarn').hidden = false;
+      $('storageWarn').textContent = '저장 공간 한도 초과로 임시 메모리 모드로 전환되었습니다. JSON 백업을 권장합니다.';
+    }
+  }
+  db = next;
+  featureCache.clear();
+}
+
+async function syncToServerQuiet(list) {
+  if (!backendReady) return;
+  try {
+    await fetch('api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parts: list })
+    });
+  } catch {}
+}
+
+// --- Modal Confirm ---
+function ask(message) {
+  return new Promise(resolve => {
+    const box = document.createElement('div');
+    box.className = 'confirmbox';
+    const inner = document.createElement('div');
+    const p = document.createElement('p');
+    p.textContent = message;
+    const row = document.createElement('div');
+    row.className = 'row';
+    const finish = v => {
+      document.removeEventListener('keydown', onKey);
+      box.remove();
+      resolve(v);
+    };
+    const onKey = e => { if (e.key === 'Escape') finish(false); };
+    document.addEventListener('keydown', onKey);
+    box.onclick = e => { if (e.target === box) finish(false); };
+    row.append(mkBtn('확인', () => finish(true), 'danger'), mkBtn('취소', () => finish(false), 'secondary'));
+    inner.append(p, row);
+    box.append(inner);
+    document.body.append(box);
+  });
+}
+
+// --- UI Helpers ---
+function show(id) {
+  for (const s of ['scan','list','add','backup']) $(s).hidden = s !== id;
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-current', String(b.dataset.tab === id)));
+  if (id !== 'scan') stopLive();
+  if (id === 'list') render();
+}
+function resetForm() {
+  editId = null;
+  photos = [];
+  $('form').reset();
+  $('model').value = '7PAN-8G';
+  $('formtitle').textContent = '신규 부품 등록';
+  renderPhotos();
+}
+function mkBtn(label, fn, cls) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.onclick = fn;
+  if (cls) b.className = cls;
+  return b;
+}
+function mkImg(src, alt) {
+  const i = document.createElement('img');
+  i.src = src;
+  i.alt = alt || '등록 부품 사진';
+  return i;
+}
+function card(d, badgeInfo) {
+  const e = document.createElement('article');
+  e.className = 'card';
+  const title = document.createElement('p');
+  title.className = 'title';
+  if (badgeInfo) {
+    const sp = document.createElement('span');
+    sp.className = 'badge ' + (badgeInfo.cls || '');
+    sp.textContent = badgeInfo.text;
+    title.append(sp);
+  }
+  title.append(document.createTextNode(d.model + ' · ' + d.part));
+  e.append(title);
+
+  const lines = [
+    d.number ? 'PCB 인쇄번호(보조): ' + d.number : '',
+    d.boardShape ? '외형·색상: ' + d.boardShape : '',
+    d.connectors ? '단자·커넥터: ' + d.connectors : '',
+    d.mountingHoles ? '피스 구멍: ' + d.mountingHoles : '',
+    d.manufacturer ? '제조사: ' + d.manufacturer : '',
+    d.compatible ? '호환 모델: ' + d.compatible : '',
+    d.notes || ''
+  ];
+  for (const s of lines) {
+    if (s) {
+      const p = document.createElement('p');
+      p.textContent = s;
+      e.append(p);
+    }
+  }
+  if (d.images.length) {
+    const g = document.createElement('div');
+    g.className = 'thumbs';
+    d.images.forEach((s, idx) => {
+      const fig = document.createElement('figure');
+      fig.append(mkImg(s, d.part + ' 사진 ' + (idx + 1)));
+      g.append(fig);
+    });
+    e.append(g);
+  }
+  return e;
+}
+
+function updateModelSuggestions() {
+  const dl = $('modelSuggestions');
+  const base = ['7PAN-8G', 'RK13', 'RK15'];
+  const all = [...new Set([...base, ...db.map(d => d.model).filter(Boolean)])];
+  dl.replaceChildren();
+  for (const m of all) {
+    const opt = document.createElement('option');
+    opt.value = m;
+    dl.append(opt);
+  }
+}
+
+function renderModelChips() {
+  const wrap = $('modelChips');
+  wrap.replaceChildren();
+  const models = [...new Set(db.map(d => d.model).filter(Boolean))];
+  if (selectedModel !== 'ALL' && !models.includes(selectedModel)) selectedModel = 'ALL';
+  const makeChip = (label, val) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.textContent = label;
+    b.setAttribute('aria-pressed', String(selectedModel === val));
+    b.onclick = () => { selectedModel = val; render(); };
+    return b;
+  };
+  wrap.append(makeChip(`전체 (${db.length})`, 'ALL'));
+  for (const m of models) {
+    const cnt = db.filter(d => d.model === m).length;
+    wrap.append(makeChip(`${m} (${cnt})`, m));
+  }
+}
+
+function render() {
+  updateModelSuggestions();
+  renderModelChips();
+  const c = $('cards');
+  c.replaceChildren();
+  const q = norm($('search').value);
+  const matches = db.filter(d => {
+    if (selectedModel !== 'ALL' && d.model !== selectedModel) return false;
+    return !q || keys.some(k => norm(d[k]).includes(q));
+  });
+  if (!matches.length) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = '검색 결과가 없습니다.';
+    c.append(p);
+    return;
+  }
+  for (const d of matches) {
+    const e = card(d);
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.append(
+      mkBtn('수정', () => {
+        if (busy) return;
+        resetForm();
+        editId = d.id;
+        keys.forEach(k => $(k).value = d[k] || '');
+        photos = [...d.images];
+        $('formtitle').textContent = '부품 수정';
+        renderPhotos();
+        show('add');
+      }),
+      mkBtn('삭제', async () => {
+        if (busy || !await ask(`"${d.model} · ${d.part}" 항목을 삭제할까요?`)) return;
+        busy = true;
+        try {
+          await commit(db.filter(x => x.id !== d.id));
+          render();
+          say('삭제 완료');
+        } catch (err) {
+          say('삭제 실패: ' + err.message);
+        } finally {
+          busy = false;
+        }
+      }, 'danger')
+    );
+    e.append(row);
+    c.append(e);
+  }
+}
+
+function renderPhotos() {
+  const c = $('photos');
+  c.replaceChildren();
+  photos.forEach((s, i) => {
+    const f = document.createElement('figure');
+    f.append(
+      mkImg(s, '등록 사진 ' + (i + 1)),
+      mkBtn('사진 ' + (i + 1) + ' 삭제', () => {
+        if (busy) return;
+        photos.splice(i, 1);
+        renderPhotos();
+      }, 'danger')
+    );
+    c.append(f);
+  });
+}
+
+// --- Image Compression & Feature Engine ---
+function loadImage(src) {
+  return new Promise((ok, no) => {
+    const i = new Image();
+    i.onload = async () => {
+      try { if (i.decode) await i.decode(); } catch {}
+      ok(i);
+    };
+    i.onerror = () => no(Error('지원되지 않는 이미지 형식'));
+    i.src = src;
+  });
+}
+
+async function compress(file) {
+  if (!file.type.startsWith('image/')) throw Error('이미지 파일만 지원');
+  const url = URL.createObjectURL(file);
+  try {
+    const i = await loadImage(url);
+    const w0 = i.naturalWidth || i.width || 1, h0 = i.naturalHeight || i.height || 1;
+    const maxDim = storageMode === 'localstorage' ? 900 : 1300;
+    const qual = storageMode === 'localstorage' ? 0.72 : 0.82;
+    const scale = Math.min(1, maxDim / Math.max(w0, h0));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w0 * scale));
+    c.height = Math.max(1, Math.round(h0 * scale));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(i, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', qual);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function extractFeatures(src) {
+  if (featureCache.has(src)) return featureCache.get(src);
+  const i = await loadImage(src);
+  const w0 = i.naturalWidth || 1, h0 = i.naturalHeight || 1;
+  const scale = Math.min(1, 320 / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.max(16, Math.round(w0 * scale));
+  c.height = Math.max(16, Math.round(h0 * scale));
+  const w = c.width, h = c.height, ctx = c.getContext('2d');
+  ctx.drawImage(i, 0, 0, w, h);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  for (let k = 0; k < g.length; k++) g[k] = 0.299 * rgba[4 * k] + 0.587 * rgba[4 * k + 1] + 0.114 * rgba[4 * k + 2];
+
+  const corners = [];
+  for (let y = 8; y < h - 8; y += 2) {
+    for (let x = 8; x < w - 8; x += 2) {
+      let a = 0, b = 0, d = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const k = (y + dy) * w + x + dx;
+          const gx = g[k + 1] - g[k - 1], gy = g[k + w] - g[k - w];
+          a += gx * gx; b += gy * gy; d += gx * gy;
+        }
+      }
+      const sc = a * b - d * d - 0.045 * (a + b) ** 2;
+      if (sc > 1e5) corners.push({ x, y, sc });
+    }
+  }
+  corners.sort((a, b) => b.sc - a.sc);
+  const points = [];
+  for (const p of corners) {
+    if (points.some(q => (p.x - q.x) ** 2 + (p.y - q.y) ** 2 < 49)) continue;
+    const v = [];
+    for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) v.push(g[(p.y + y) * w + p.x + x]);
+    const mean = v.reduce((s, z) => s + z, 0) / v.length;
+    const sd = Math.sqrt(v.reduce((s, z) => s + (z - mean) ** 2, 0) / v.length);
+    if (sd < 8) continue;
+    points.push({ x: p.x / w, y: p.y / h, v: v.map(z => (z - mean) / sd) });
+    if (points.length >= 100) break;
+  }
+
+  const c2 = document.createElement('canvas');
+  c2.width = 8; c2.height = 8;
+  const ctx2 = c2.getContext('2d');
+  ctx2.drawImage(i, 0, 0, 8, 8);
+  const d2 = ctx2.getImageData(0, 0, 8, 8).data;
+  const grid = [];
+  for (let k = 0; k < d2.length; k += 4) grid.push(d2[k], d2[k + 1], d2[k + 2]);
+
+  const feat = { points, grid, aspect: w0 / h0 };
+  featureCache.set(src, feat);
+  return feat;
+}
+
+function patchDist(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.v.length; i++) s += (a.v[i] - b.v[i]) ** 2;
+  return s / a.v.length;
+}
+
+function compareFeatures(a, b) {
+  let matches = 0, pointScore = 0;
+  if (a.points.length >= 6 && b.points.length >= 6) {
+    const back = b.points.map(q => {
+      let best = Infinity, idx = -1;
+      a.points.forEach((p, j) => { const d = patchDist(p, q); if (d < best) { best = d; idx = j; } });
+      return idx;
+    });
+    const pairs = [];
+    a.points.forEach((p, i) => {
+      let first = Infinity, second = Infinity, j = -1;
+      b.points.forEach((q, k) => {
+        const d = patchDist(p, q);
+        if (d < first) { second = first; first = d; j = k; } else if (d < second) second = d;
+      });
+      if (j >= 0 && back[j] === i && first < 0.55 && first < second * 0.8) pairs.push([p, b.points[j]]);
+    });
+    for (const [p, q] of pairs) {
+      let n = 0;
+      for (const [u, v] of pairs) {
+        if (Math.abs((u.x - v.x) - (p.x - q.x)) < 0.12 && Math.abs((u.y - v.y) - (p.y - q.y)) < 0.12) n++;
+      }
+      matches = Math.max(matches, n);
+    }
+    pointScore = matches / Math.min(a.points.length, b.points.length);
+  }
+  let diff = 0;
+  for (let i = 0; i < a.grid.length; i++) diff += Math.abs(a.grid[i] - b.grid[i]);
+  const colorScore = Math.max(0, 1 - diff / (a.grid.length * 255));
+  const aspectScore = Math.min(a.aspect, b.aspect) / Math.max(a.aspect, b.aspect);
+  const total = Math.round((pointScore * 0.72 + colorScore * 0.20 + aspectScore * 0.08) * 100);
+  return { matches, pointScore, total };
+}
+
+// --- Live Camera & Photo Identification ---
+let stream = null, liveTimer = null, analyzing = false, generation = 0, previous = '', streak = 0;
+
+function clearScan() {
+  generation++;
+  scanPhoto = '';
+  $('photo').hidden = true;
+  $('photo').removeAttribute('src');
+  $('code').value = '';
+  $('result').replaceChildren();
+  previous = '';
+  streak = 0;
+}
+
+function stopLive() {
+  generation++;
+  clearInterval(liveTimer);
+  liveTimer = null;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  $('video').srcObject = null;
+  $('view').hidden = true;
+  $('stop').hidden = true;
+  $('snap').hidden = true;
+  $('live').hidden = false;
+}
+
+function captureFrame() {
+  const v = $('video');
+  if (!v.videoWidth) throw Error('카메라 영상 준비 중');
+  const c = document.createElement('canvas');
+  const w = v.videoWidth * 0.76, h = v.videoHeight * 0.76;
+  const scale = Math.min(1, 1100 / Math.max(w, h));
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale);
+  c.getContext('2d').drawImage(v, v.videoWidth * 0.12, v.videoHeight * 0.12, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+async function startLive() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say('미니앱에서는 실시간 카메라가 차단됩니다. "카메라 촬영"을 이용해 주세요.');
+    return;
+  }
+  try {
+    stopLive();
+    const token = generation;
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (token !== generation) { st.getTracks().forEach(t => t.stop()); return; }
+    stream = st;
+    $('video').srcObject = stream;
+    $('view').hidden = false;
+    $('stop').hidden = false;
+    $('snap').hidden = false;
+    $('live').hidden = true;
+    await $('video').play();
+    say('가이드 안에 보드를 맞추세요');
+    liveTimer = setInterval(async () => {
+      if (analyzing || !stream || !db.some(d => d.images.length)) return;
+      try { await comparePhoto(captureFrame(), true); } catch (e) { say(e.message); }
+    }, 1800);
+  } catch {
+    stopLive();
+    say('카메라 권한이 거부되었거나 미지원입니다. "카메라 촬영"을 이용해 주세요.');
+  }
+}
+
+async function comparePhoto(src, live = false) {
+  if (analyzing || !src) return;
+  analyzing = true;
+  const token = generation;
+  const r = $('result');
+  try {
+    const refs = db.filter(d => d.images.length > 0);
+    if (!refs.length) {
+      r.replaceChildren();
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = '등록된 비교 기준 사진이 없습니다. 먼저 부품의 기준 사진을 1장 이상 등록해 주세요.';
+      r.append(p);
+      return;
+    }
+    if (!live) r.textContent = '사진 특징점 및 시각 패턴 분석 중…';
+    const a = await extractFeatures(src);
+    const results = [];
+    for (const d of refs) {
+      let best = { matches: 0, pointScore: 0, total: 0 };
+      for (const pic of d.images) {
+        const b = await extractFeatures(pic);
+        const m = compareFeatures(a, b);
+        if (m.total > best.total || (m.total === best.total && m.matches > best.matches)) best = m;
+      }
+      results.push({ d, ...best });
+    }
+    if (token !== generation) return;
+    results.sort((x, y) => y.total - x.total || y.matches - x.matches);
+    r.replaceChildren();
+
+    const top = results[0];
+    const second = results[1];
+    const gap = top.pointScore - (second?.pointScore || 0);
+    const strongSingle = top.matches >= 10 && top.pointScore >= 0.15 && (results.length === 1 || gap >= 0.04);
+    const candidate = !strongSingle && (top.matches >= 5 && top.pointScore >= 0.08);
+
+    const statusP = document.createElement('p');
+    const b = document.createElement('span');
+    if (strongSingle) {
+      b.className = 'badge ok';
+      b.textContent = '유력 후보';
+      statusP.append(b, document.createTextNode('등록 사진과 특징점이 가장 잘 일치합니다. 실제 보드와 대조 확인하세요.'));
+    } else if (candidate) {
+      b.className = 'badge warn';
+      b.textContent = '유사 후보';
+      statusP.append(b, document.createTextNode('단독 확정 근거가 약해 유사 부품 후보를 함께 표시합니다.'));
+    } else {
+      b.className = 'badge err';
+      b.textContent = '식별 불가 / 미등록 부품';
+      statusP.append(b, document.createTextNode('일치하는 특징점이 부족해 오인식 방지를 위해 확정을 보류했습니다. 재촬영하거나 새 부품으로 등록하세요.'));
+    }
+    r.append(statusP);
+
+    if (strongSingle || candidate) {
+      results.filter(x => x.matches >= 4 || x.total >= 50).slice(0, 3).forEach((x, idx) => {
+        const cls = (idx === 0 && strongSingle) ? 'ok' : '';
+        r.append(card(x.d, { text: `특징점 ${x.matches}개 · 지표 ${x.total}/100`, cls }));
+      });
+    }
+
+    if (live) {
+      streak = strongSingle && previous === top.d.id ? streak + 1 : (strongSingle ? 1 : 0);
+      previous = strongSingle ? top.d.id : '';
+      if (streak >= 2) {
+        scanPhoto = src;
+        $('photo').src = src;
+        $('photo').hidden = false;
+        stopLive();
+        say('유력 후보 포착 — 결과를 확인하세요');
+      }
+    }
+  } catch (err) {
+    if (token === generation) r.textContent = '비교 실패: ' + err.message;
+  } finally {
+    analyzing = false;
+  }
+}
+
+async function onScanFile(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || busy) return;
+  busy = true;
+  try {
+    scanPhoto = await compress(f);
+    $('photo').src = scanPhoto;
+    $('photo').hidden = false;
+    $('result').replaceChildren();
+    say('사진 준비 완료 — 자동 비교 중');
+    await comparePhoto(scanPhoto, false);
+  } catch (err) {
+    say('사진 처리 실패: ' + err.message);
+  } finally {
+    busy = false;
+  }
+}
+
+async function addPhotos(e) {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (busy || !files.length) return;
+  busy = true;
+  try {
+    if (photos.length + files.length > 8) throw Error('부품당 최대 8장까지 가능합니다');
+    const next = [];
+    for (const f of files) next.push(await compress(f));
+    photos.push(...next);
+    renderPhotos();
+    say('사진 ' + next.length + '장 추가 완료');
+  } catch (err) {
+    say('사진 추가 실패: ' + err.message);
+  } finally {
+    busy = false;
+  }
+}
+
+function identifyByCode() {
+  const q = norm($('code').value), r = $('result');
+  r.replaceChildren();
+  if (!q) { r.textContent = '보조 비교할 PCB 인쇄번호를 입력하세요.'; return; }
+  const matches = db.filter(d => norm(d.number) === q);
+  if (!matches.length) {
+    r.textContent = '일치하는 인쇄번호 없음 — 미등록 부품이거나 번호가 다를 수 있습니다.';
+    return;
+  }
+  const p = document.createElement('p');
+  p.className = 'muted';
+  p.textContent = '보조 식별(인쇄번호) 일치 후보';
+  r.append(p);
+  matches.forEach(d => r.append(card(d, { text: '인쇄번호 일치', cls: 'ok' })));
+}
+
+// --- Rule-based Local Text Extraction & Bulk Imports (CSV / Excel / PDF / Images) ---
+function extractMetaFromText(text) {
+  const src = String(text || '');
+  const mModel = src.match(/\b(7PAN-8G|RK1[35]|RK\d{2}|[A-Z0-9]{2,}-\d[A-Z0-9-]*)\b/i);
+  const mNum = src.match(/\b([A-Z]{1,4}\.[A-Z0-9]{3,}\.[A-Z0-9]+|[A-Z]{2,5}-\d{3,}[A-Z0-9-]*)\b/);
+  return {
+    model: mModel ? mModel[1].toUpperCase() : '',
+    number: mNum ? mNum[1].toUpperCase() : ''
+  };
+}
+
+$('autoExtract').onclick = () => {
+  const meta = extractMetaFromText($('notes').value + '\n' + $('part').value);
+  let changed = [];
+  if (meta.model) { $('model').value = meta.model; changed.push('모델명'); }
+  if (meta.number && !$('number').value.trim()) { $('number').value = meta.number; changed.push('인쇄번호'); }
+  say(changed.length ? `텍스트에서 ${changed.join('·')} 자동 추출 완료` : '추출 가능한 모델·인쇄번호 패턴이 없습니다');
+};
+
+function parseCSV(text) {
+  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
+  if (lines.length < 2) return [];
+  const splitLine = line => line.split(',').map(s => s.trim().replace(/^"|"$/g, ''));
+  const headers = splitLine(lines[0]).map(h => h.toLowerCase());
+  const pick = (row, cands, def = '') => {
+    const idx = headers.findIndex(h => cands.some(c => h.includes(c)));
+    return (idx >= 0 && row[idx]) ? row[idx] : def;
+  };
+  const out = [];
+  for (let i = 1; i < lines.length; i++) {
+    const row = splitLine(lines[i]);
+    const part = pick(row, ['부품', 'part', '품명', '이름']);
+    if (!part) continue;
+    out.push({
+      model: pick(row, ['모델', 'model', '제품'], '7PAN-8G'),
+      part,
+      number: pick(row, ['번호', '인쇄', 'pcb', 'number', 'code']),
+      boardShape: pick(row, ['외형', '색상', 'shape']),
+      connectors: pick(row, ['단자', '커넥터', 'connector', 'port']),
+      mountingHoles: pick(row, ['피스', '고정', 'hole']),
+      manufacturer: pick(row, ['제조', 'maker']),
+      compatible: pick(row, ['호환', 'compat']),
+      notes: pick(row, ['비고', '참고', '메모', 'note', '특징'])
+    });
+  }
+  return out;
+}
+
+function fileToDataURL(file) {
+  return new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = () => no(Error('파일 읽기 실패'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function mergeBulkItems(items) {
+  let added = 0, skipped = 0;
+  const next = [...db];
+  for (const raw of items) {
+    const clean = sanitizeItem({
+      ...raw,
+      id: uid(),
+      images: raw.image ? [raw.image] : (raw.images || []),
+      updated_at: new Date().toISOString()
+    });
+    if (!clean) { skipped++; continue; }
+    const dup = clean.number && next.some(x => norm(x.model) === norm(clean.model) && norm(x.number) === norm(clean.number));
+    if (dup) { skipped++; continue; }
+    next.push(clean);
+    added++;
+  }
+  if (added > 0) await commit(next);
+  return { added, skipped };
+}
+
+$('excelImport').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || busy) return;
+  busy = true;
+  $('bulkStatus').textContent = '목록 파일 분석 중…';
+  try {
+    let items = [];
+    if (f.name.toLowerCase().endsWith('.csv')) {
+      items = parseCSV(await f.text());
+    } else {
+      if (!backendReady) throw Error('.xlsx 파싱은 미니앱 백엔드 연결(신뢰하기) 후 사용 가능하며, 오프라인에서는 .csv를 이용해 주세요');
+      const dataUrl = await fileToDataURL(f);
+      const res = await fetch('api/parse-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: dataUrl })
+      });
+      const json = await res.json();
+      if (!json.ok) throw Error(json.error || '엑셀 파싱 실패');
+      items = json.items || [];
+    }
+    const { added, skipped } = await mergeBulkItems(items);
+    $('bulkStatus').textContent = `일괄 등록 완료: ${added}건 추가, ${skipped}건 중복/제외`;
+    say(`목록 ${added}건 등록 완료`);
+  } catch (err) {
+    $('bulkStatus').textContent = '오류: ' + err.message;
+    say(err.message);
+  } finally {
+    busy = false;
+  }
+};
+
+$('bulkMedia').onchange = async e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length || busy) return;
+  busy = true;
+  $('bulkStatus').textContent = '자료 추출 및 일괄 등록 중…';
+  try {
+    const candidates = [];
+    for (const f of files) {
+      if (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')) {
+        if (!backendReady) throw Error('PDF 추출은 미니앱 백엔드 연결(신뢰하기) 후 사용 가능합니다');
+        const dataUrl = await fileToDataURL(f);
+        const res = await fetch('api/parse-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: dataUrl, name: f.name })
+        });
+        const json = await res.json();
+        if (!json.ok) throw Error(json.error || 'PDF 추출 실패');
+        for (const it of (json.items || [])) candidates.push(it);
+      } else if (f.type.startsWith('image/')) {
+        const img = await compress(f);
+        const meta = extractMetaFromText(f.name);
+        const baseName = f.name.replace(/\.[^.]+$/, '');
+        candidates.push({
+          model: meta.model || '7PAN-8G',
+          part: baseName || '신규 부품',
+          number: meta.number || '',
+          notes: '이미지 일괄 등록',
+          image: img
+        });
+      }
+    }
+    const { added, skipped } = await mergeBulkItems(candidates);
+    $('bulkStatus').textContent = `자료 일괄 등록 완료: ${added}건 추가, ${skipped}건 중복/제외`;
+    say(`자료 ${added}건 일괄 등록 완료`);
+  } catch (err) {
+    $('bulkStatus').textContent = '오류: ' + err.message;
+    say(err.message);
+  } finally {
+    busy = false;
+  }
+};
+
+// --- Backup & Sync ---
+function validateBackup(data) {
+  if (!data || ![2, 3, 4, 5].includes(data.version) || !Array.isArray(data.parts) || data.parts.length > 10000) {
+    throw Error('지원하지 않는 백업 형식입니다');
+  }
+  const ids = new Set();
+  return data.parts.map(raw => {
+    const clean = sanitizeItem(raw);
+    if (!clean) throw Error('필수 항목(모델/부품명)이 누락된 데이터가 있습니다');
+    if (ids.has(clean.id)) clean.id = uid();
+    ids.add(clean.id);
+    return clean;
+  });
+}
+
+$('export').onclick = () => {
+  if (busy) return;
+  const u = URL.createObjectURL(new Blob([JSON.stringify({ version: 5, parts: db }, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = u;
+  a.download = 'fixai-v5-backup.json';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 30000);
+  say('백업 JSON 내보내기 완료');
+};
+
+$('import').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || busy) return;
+  busy = true;
+  try {
+    const data = JSON.parse(await f.text());
+    const next = validateBackup(data);
+    if (!await ask(`현재 데이터를 백업 파일의 ${next.length}개 항목으로 교체할까요?`)) return;
+    await commit(next);
+    if (backendReady) {
+      await fetch('api/replace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parts: next })
+      });
+    }
+    resetForm();
+    say('백업 복원 완료');
+    show('list');
+  } catch (err) {
+    say('복원 실패: ' + err.message);
+  } finally {
+    busy = false;
+  }
+};
+
+$('syncBtn').onclick = async () => {
+  if (!backendReady) {
+    say('백엔드 미연결(오프라인 또는 미니앱 신뢰 전) 상태입니다');
+    return;
+  }
+  busy = true;
+  try {
+    const res = await fetch('api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parts: db })
+    });
+    const json = await res.json();
+    if (!json.ok) throw Error(json.error || '동기화 실패');
+    const merged = sanitizeList(json.parts);
+    if (merged.length) await commit(merged);
+    say(`서버 SQLite 동기화 완료 (${db.length}개 부품)`);
+  } catch (err) {
+    say('동기화 실패: ' + err.message);
+  } finally {
+    busy = false;
+  }
+};
+
+// --- Core Events ---
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  if (busy) return;
+  if (b.dataset.tab === 'add') resetForm();
+  show(b.dataset.tab);
+});
+$('camera').onchange = $('upload').onchange = onScanFile;
+$('regcamera').onchange = $('regphotos').onchange = addPhotos;
+$('search').oninput = render;
+$('live').onclick = startLive;
+$('stop').onclick = stopLive;
+$('snap').onclick = async () => {
+  try {
+    const src = captureFrame();
+    stopLive();
+    scanPhoto = src;
+    $('photo').src = src;
+    $('photo').hidden = false;
+    await comparePhoto(src, false);
+  } catch (err) { say(err.message); }
+};
+$('compare').onclick = () => scanPhoto ? comparePhoto(scanPhoto, false) : say('먼저 사진을 촬영하거나 선택하세요');
+$('identify').onclick = identifyByCode;
+$('clear').onclick = () => { stopLive(); clearScan(); say('스캔 화면 초기화'); };
+$('transfer').onclick = () => {
+  if (busy) return;
+  if (!scanPhoto && !$('code').value.trim()) { say('사진 또는 인쇄번호를 먼저 입력하세요'); return; }
+  resetForm();
+  $('number').value = $('code').value.trim();
+  if (scanPhoto) photos.push(scanPhoto);
+  renderPhotos();
+  show('add');
+};
+$('cancel').onclick = () => { if (!busy) { resetForm(); show('list'); } };
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  if (busy) return;
+  const d = Object.fromEntries(keys.map(k => [k, $(k).value.trim()]));
+  if (!d.model || !d.part) { say('제품 모델과 부품명은 필수입니다'); return; }
+  if (d.number && db.some(x => x.id !== editId && norm(x.model) === norm(d.model) && norm(x.number) === norm(d.number))) {
+    say('동일 모델에 같은 인쇄번호가 이미 있습니다');
+    return;
+  }
+  d.id = editId || uid();
+  d.images = [...photos];
+  d.updated_at = new Date().toISOString();
+  busy = true;
+  $('save').disabled = true;
+  try {
+    await commit(editId ? db.map(x => x.id === editId ? d : x) : [...db, d]);
+    const wasEdit = Boolean(editId);
+    resetForm();
+    if (!wasEdit) clearScan();
+    show('list');
+    say(storageMode === 'memory' ? '임시 저장 완료 — JSON 백업 필수' : (wasEdit ? '수정 완료' : '등록 완료 (즉시 스캔 대상 반영)'));
+  } catch (err) {
+    say('저장 실패: ' + err.message);
+  } finally {
+    busy = false;
+    $('save').disabled = false;
+  }
+};
+
+window.addEventListener('pagehide', stopLive);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); });
+
+// --- Boot: 0ms Sync First -> Background IndexedDB + Backend Sync ---
+show('scan');
+initSyncStorage();
+updateModelSuggestions();
+if (!navigator.mediaDevices?.getUserMedia) {
+  $('live').textContent = '실시간 스캔 (미니앱 미지원 · 카메라 촬영 이용)';
+}
+
+(async () => {
+  try {
+    const idb = await timeout(openDB('fixai-v2'), 800);
+    const saved = await timeout(readDB(idb), 800);
+    store = idb;
+    storageMode = 'indexeddb';
+    if (Array.isArray(saved) && saved.length) {
+      const clean = sanitizeList(saved);
+      if (clean.length) {
+        db = clean;
+        try { localStorage.setItem(LS_KEY, JSON.stringify(db)); } catch {}
+      }
+    } else {
+      await timeout(writeDB(db, idb), 800);
+    }
+    say(`저장소 준비 완료 (${db.length}개 부품)`, true);
+  } catch {}
+
+  try {
+    const res = await timeout(fetch('api/health'), 1200);
+    if (res.ok) {
+      const h = await res.json();
+      if (h.ok) {
+        backendReady = true;
+        $('syncInfo').textContent = '서버 SQLite 백엔드 연결됨 · 기기 간 동기화 및 엑셀(.xlsx)/PDF 추출 사용 가능';
+        const sres = await timeout(fetch('api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parts: db })
+        }), 2000);
+        if (sres.ok) {
+          const sj = await sres.json();
+          if (sj.ok && Array.isArray(sj.parts) && sj.parts.length) {
+            db = sanitizeList(sj.parts);
+            try { localStorage.setItem(LS_KEY, JSON.stringify(db)); } catch {}
+            say(`저장소·서버 동기화 완료 (${db.length}개 부품)`, true);
+          }
+        }
+      }
+    }
+  } catch {}
+})();
+</script>
+</body>
+</html>
