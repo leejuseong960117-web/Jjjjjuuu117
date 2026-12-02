@@ -221,6 +221,7 @@
         <label class="pick secondary">사진 추가 (최대 8장)<input id="regphotos" hidden type="file" accept="image/*" multiple></label>
       </div>
       <div id="photos" class="thumbs"></div>
+      <div id="photoLog" class="panel" hidden role="alert"></div>
 
       <div class="row">
         <button id="save" type="submit">저장</button>
@@ -310,9 +311,10 @@ const seed = [
 ];
 
 let db = [], store = null, storageMode = 'memory', backendReady = false;
-let editId = null, photos = [], scanPhoto = '', busy = false, ready = false, selectedModel = 'ALL';
+let editId = null, photos = [], scanPhoto = '', busy = false, ready = false, selectedModel = 'ALL', currentTab = 'scan';
 const featureCache = new Map();
 const LS_KEY = 'fixai-v5-db';
+const DRAFT_KEY = 'fixai-v5-draft';
 
 // --- Validation & Sanitization ---
 const imgPattern = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -472,12 +474,51 @@ function ask(message) {
   });
 }
 
+// --- Draft Auto-Save & Restore (protects against iOS Safari tab reload) ---
+function saveDraft() {
+  try {
+    const formValues = Object.fromEntries(keys.map(k => [k, $(k) ? $(k).value : '']));
+    const draft = { tab: currentTab, editId, form: formValues, photos, ts: Date.now() };
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // If photos exceed sessionStorage quota, keep at least form fields & tab
+      draft.photos = [];
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    }
+  } catch {}
+}
+function clearDraft() {
+  try { sessionStorage.removeItem(DRAFT_KEY); } catch {}
+}
+function restoreDraft() {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d || typeof d !== 'object') return false;
+    if (d.tab === 'add') {
+      editId = d.editId || null;
+      if (d.form) keys.forEach(k => { if ($(k) && typeof d.form[k] === 'string') $(k).value = d.form[k]; });
+      photos = Array.isArray(d.photos) ? d.photos.slice(0, 8) : [];
+      $('formtitle').textContent = editId ? '부품 수정 (임시 복원)' : '신규 부품 등록 (임시 복원)';
+      renderPhotos();
+      show('add', true);
+      say('작성 중이던 부품 정보를 복원했습니다');
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 // --- UI Helpers ---
-function show(id) {
+function show(id, skipDraft = false) {
+  currentTab = id;
   for (const s of ['scan','list','add','backup']) $(s).hidden = s !== id;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-current', String(b.dataset.tab === id)));
   if (id !== 'scan') stopLive();
   if (id === 'list') render();
+  if (!skipDraft) saveDraft();
 }
 function resetForm() {
   editId = null;
@@ -485,7 +526,9 @@ function resetForm() {
   $('form').reset();
   $('model').value = '7PAN-8G';
   $('formtitle').textContent = '신규 부품 등록';
+  if ($('photoLog')) { $('photoLog').hidden = true; $('photoLog').textContent = ''; }
   renderPhotos();
+  clearDraft();
 }
 function mkBtn(label, fn, cls) {
   const b = document.createElement('button');
@@ -645,7 +688,26 @@ function renderPhotos() {
   });
 }
 
-// --- Image Compression & Feature Engine ---
+// --- Image Compression (Low-memory iOS Safari safe + HEIC handling + Error Log) ---
+function isImageFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith('image/')) return true;
+  return /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name || '');
+}
+
+function logPhotoError(file, err) {
+  const box = $('photoLog');
+  if (!box) return;
+  const sizeMB = file && file.size ? (file.size / 1024 / 1024).toFixed(2) + 'MB' : '알 수 없음';
+  const line = `[${new Date().toLocaleTimeString()}] 파일: ${file?.name || '이름없음'} (${sizeMB}, ${file?.type || 'MIME 미지정'}) → ${err.message || err}`;
+  box.hidden = false;
+  const p = document.createElement('p');
+  p.className = 'muted';
+  p.style.color = '#b4232c';
+  p.textContent = line;
+  box.prepend(p);
+}
+
 function loadImage(src) {
   return new Promise((ok, no) => {
     const i = new Image();
@@ -653,19 +715,49 @@ function loadImage(src) {
       try { if (i.decode) await i.decode(); } catch {}
       ok(i);
     };
-    i.onerror = () => no(Error('지원되지 않는 이미지 형식'));
+    i.onerror = () => no(Error('지원되지 않는 이미지 형식(HEIC 미변환 또는 손상 파일)'));
     i.src = src;
   });
 }
 
 async function compress(file) {
-  if (!file.type.startsWith('image/')) throw Error('이미지 파일만 지원');
+  if (!isImageFile(file)) throw Error('이미지 파일만 지원합니다');
+  const maxDim = storageMode === 'localstorage' ? 880 : 1200;
+  const qual = storageMode === 'localstorage' ? 0.72 : 0.80;
+
+  // 1) Prefer createImageBitmap with resizeWidth to avoid 48MP full-res RAM spike on iPhone
+  if (globalThis.createImageBitmap) {
+    let bmp = null;
+    try {
+      try {
+        bmp = await createImageBitmap(file, { resizeWidth: maxDim, resizeQuality: 'medium' });
+      } catch {
+        bmp = await createImageBitmap(file);
+      }
+      const w0 = bmp.width || 1, h0 = bmp.height || 1;
+      const scale = Math.min(1, maxDim / Math.max(w0, h0));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w0 * scale));
+      c.height = Math.max(1, Math.round(h0 * scale));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      const out = c.toDataURL('image/jpeg', qual);
+      c.width = 0; c.height = 0;
+      return out;
+    } catch {
+      // Fall through to ObjectURL fallback
+    } finally {
+      try { bmp?.close?.(); } catch {}
+    }
+  }
+
+  // 2) Fallback: ObjectURL + Image + immediate canvas cleanup
   const url = URL.createObjectURL(file);
   try {
     const i = await loadImage(url);
     const w0 = i.naturalWidth || i.width || 1, h0 = i.naturalHeight || i.height || 1;
-    const maxDim = storageMode === 'localstorage' ? 900 : 1300;
-    const qual = storageMode === 'localstorage' ? 0.72 : 0.82;
     const scale = Math.min(1, maxDim / Math.max(w0, h0));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w0 * scale));
@@ -674,7 +766,9 @@ async function compress(file) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(i, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', qual);
+    const out = c.toDataURL('image/jpeg', qual);
+    c.width = 0; c.height = 0;
+    return out;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -941,18 +1035,31 @@ async function onScanFile(e) {
 }
 
 async function addPhotos(e) {
-  const files = [...e.target.files];
+  const files = [...(e.target.files || [])];
   e.target.value = '';
   if (busy || !files.length) return;
   busy = true;
+  let added = 0;
   try {
     if (photos.length + files.length > 8) throw Error('부품당 최대 8장까지 가능합니다');
-    const next = [];
-    for (const f of files) next.push(await compress(f));
-    photos.push(...next);
-    renderPhotos();
-    say('사진 ' + next.length + '장 추가 완료');
+    for (const f of files) {
+      try {
+        const compressed = await compress(f);
+        photos.push(compressed);
+        added++;
+      } catch (fileErr) {
+        logPhotoError(f, fileErr);
+      }
+    }
+    if (added > 0) {
+      renderPhotos();
+      saveDraft();
+      say(`사진 ${added}장 추가 완료`);
+    } else {
+      say('사진 처리 실패 — 아래 오류 로그를 확인하세요');
+    }
   } catch (err) {
+    logPhotoError(files[0], err);
     say('사진 추가 실패: ' + err.message);
   } finally {
     busy = false;
@@ -1215,7 +1322,9 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   show(b.dataset.tab);
 });
 $('camera').onchange = $('upload').onchange = onScanFile;
+$('regcamera').onclick = $('regphotos').onclick = saveDraft;
 $('regcamera').onchange = $('regphotos').onchange = addPhotos;
+$('form').addEventListener('input', saveDraft);
 $('search').oninput = render;
 $('live').onclick = startLive;
 $('stop').onclick = stopLive;
@@ -1275,10 +1384,11 @@ $('form').onsubmit = async e => {
 window.addEventListener('pagehide', stopLive);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); });
 
-// --- Boot: 0ms Sync First -> Background IndexedDB + Backend Sync ---
-show('scan');
+// --- Boot: 0ms Sync First -> Restore Draft if any -> Background IndexedDB + Backend Sync ---
+show('scan', true);
 initSyncStorage();
 updateModelSuggestions();
+restoreDraft();
 if (!navigator.mediaDevices?.getUserMedia) {
   $('live').textContent = '실시간 스캔 (미니앱 미지원 · 카메라 촬영 이용)';
 }
