@@ -1885,32 +1885,78 @@ $('btnRoiMark').onclick = async () => {
   const firstSrc = addPhotos[0].startsWith('data:') ? addPhotos[0] : await resolveImageSrc(addPhotos[0]);
   if (!firstSrc) return toast('첫 번째 사진을 불러올 수 없습니다');
   openListModal('🎯 핵심 구분 영역 지정 (선택)', body => {
-    body.innerHTML = `<p class="muted" style="margin-top:0">사진에서 구분 포인트(단자·커넥터·피스 구멍) 중심을 터치하세요. 최대 3개까지 지정할 수 있습니다.</p>
-      <div style="position:relative;display:inline-block;width:100%;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
-        <img id="roiCanvasImg" src="${firstSrc}" style="width:100%;display:block;cursor:crosshair" alt="구분 영역 지정">
-        <div id="roiMarkersLayer" style="position:absolute;inset:0;pointer-events:none"></div>
+    body.innerHTML = `<p class="muted" style="margin:0 0 8px">두 손가락으로 확대·축소하거나 +/- 버튼으로 확대한 뒤 구분 포인트(단자·커넥터·피스 구멍)를 터치하세요. (최대 3개)</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn btn-secondary" id="btnRoiZoomOut" style="min-height:34px;padding:4px 10px;font-size:13px">➖ 축소</button>
+          <button type="button" class="btn btn-secondary" id="btnRoiZoomReset" style="min-height:34px;padding:4px 10px;font-size:13px">1.0x</button>
+          <button type="button" class="btn btn-secondary" id="btnRoiZoomIn" style="min-height:34px;padding:4px 10px;font-size:13px">➕ 확대</button>
+        </div>
+        <span class="muted" id="roiZoomText" style="font-size:12px;font-weight:700">1.0x</span>
       </div>
-      <div style="display:flex;gap:8px;margin-top:10px">
-        <input id="roiLabelInput" placeholder="영역 이름 (예: HDMI 단자, FFC 커넥터)" style="flex:1">
-        <button type="button" class="btn btn-secondary" id="btnClearRois" style="min-height:40px">초기화</button>
+      <div id="roiViewport" style="position:relative;width:100%;max-height:50vh;overflow:hidden;border-radius:12px;border:1px solid var(--border);background:#0f172a;touch-action:none;user-select:none">
+        <div id="roiStage" style="position:relative;width:100%;transform-origin:0 0;will-change:transform">
+          <img id="roiCanvasImg" src="${firstSrc}" draggable="false" style="width:100%;display:block;cursor:crosshair;pointer-events:none" alt="구분 영역 지정">
+          <div id="roiMarkersLayer" style="position:absolute;inset:0;pointer-events:none"></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+        <input id="roiLabelInput" placeholder="영역 이름 (예: HDMI 단자, FFC 커넥터)" style="flex:1;min-width:0">
+        <button type="button" class="btn btn-secondary" id="btnClearRois" style="min-height:40px;flex-shrink:0;white-space:nowrap;padding:0 14px">초기화</button>
       </div>`;
+    const viewport = body.querySelector('#roiViewport');
+    const stage = body.querySelector('#roiStage');
+    const imgEl = body.querySelector('#roiCanvasImg');
+    const zoomText = body.querySelector('#roiZoomText');
+    let scale = 1, panX = 0, panY = 0;
+
+    const clampPan = () => {
+      const vw = viewport.clientWidth || 300;
+      const vh = viewport.clientHeight || 240;
+      const sw = imgEl.offsetWidth * scale;
+      const sh = imgEl.offsetHeight * scale;
+      if (sw <= vw) panX = (vw - sw) / 2;
+      else panX = Math.min(0, Math.max(vw - sw, panX));
+      if (sh <= vh) panY = (vh - sh) / 2;
+      else panY = Math.min(0, Math.max(vh - sh, panY));
+    };
+    const applyTransform = () => {
+      clampPan();
+      stage.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
+      zoomText.textContent = `${scale.toFixed(1)}x`;
+    };
+    const setZoom = (nextScale, focusClientX, focusClientY) => {
+      const clamped = Math.max(1, Math.min(4, Number(nextScale.toFixed(2))));
+      const vpRect = viewport.getBoundingClientRect();
+      const fx = focusClientX != null ? (focusClientX - vpRect.left) : vpRect.width / 2;
+      const fy = focusClientY != null ? (focusClientY - vpRect.top) : vpRect.height / 2;
+      const ratio = clamped / scale;
+      panX = fx - (fx - panX) * ratio;
+      panY = fy - (fy - panY) * ratio;
+      scale = clamped;
+      if (scale === 1) { panX = 0; panY = 0; }
+      applyTransform();
+    };
+
     const renderMarkers = () => {
       const layer = body.querySelector('#roiMarkersLayer'); layer.replaceChildren();
       addRois.forEach(r => {
         const box = document.createElement('div');
         box.style.cssText = `position:absolute;left:${r.x*100}%;top:${r.y*100}%;width:${r.w*100}%;height:${r.h*100}%;border:2px solid #2563eb;background:rgba(37,99,235,0.18);border-radius:6px;box-sizing:border-box`;
-        box.innerHTML = `<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">${esc(r.label)}</span>`;
+        box.innerHTML = `<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px;white-space:nowrap">${esc(r.label)}</span>`;
         layer.append(box);
       });
       $('roiSummary').textContent = addRois.length ? `${addRois.length}개 영역 지정됨 (${addRois.map(r => r.label).join(', ')})` : '미지정';
     };
     renderMarkers();
-    body.querySelector('#roiCanvasImg').onclick = async e => {
+
+    const addRoiAtPoint = async (clientX, clientY) => {
       if (addRois.length >= 3) return toast('핵심 영역은 최대 3개까지 지정할 수 있습니다');
-      const rect = e.target.getBoundingClientRect();
-      const cx = (e.clientX - rect.left) / rect.width;
-      const cy = (e.clientY - rect.top) / rect.height;
-      const rw = 0.24, rh = 0.24;
+      const rect = imgEl.getBoundingClientRect();
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
+      const cx = (clientX - rect.left) / rect.width;
+      const cy = (clientY - rect.top) / rect.height;
+      const rw = 0.22, rh = 0.22;
       const r = {
         label: body.querySelector('#roiLabelInput').value.trim() || `구분영역 ${addRois.length + 1}`,
         x: Number(Math.max(0, Math.min(1 - rw, cx - rw / 2)).toFixed(3)),
@@ -1925,7 +1971,83 @@ $('btnRoiMark').onclick = async () => {
         toast(`"${r.label}" 지정됨`);
       } catch {}
     };
-    body.querySelector('#btnClearRois').onclick = () => { addRois = []; renderMarkers(); toast('구분 영역 초기화됨'); };
+
+    // Touch pinch-zoom, 1-finger pan, and tap-to-mark
+    let gesture = null;
+    viewport.ontouchstart = e => {
+      if (e.touches.length === 2) {
+        const [t1, t2] = e.touches;
+        gesture = {
+          mode: 'pinch',
+          dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
+          startScale: scale,
+          moved: true
+        };
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        gesture = { mode: 'pan', startX: t.clientX, startY: t.clientY, startPanX: panX, startPanY: panY, moved: false };
+      }
+    };
+    viewport.ontouchmove = e => {
+      if (!gesture) return;
+      e.preventDefault();
+      if (gesture.mode === 'pinch' && e.touches.length === 2) {
+        const [t1, t2] = e.touches;
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        const midX = (t1.clientX + t2.clientX) / 2;
+        const midY = (t1.clientY + t2.clientY) / 2;
+        setZoom(gesture.startScale * (dist / Math.max(10, gesture.dist)), midX, midY);
+      } else if (gesture.mode === 'pan' && e.touches.length === 1) {
+        const t = e.touches[0];
+        const dx = t.clientX - gesture.startX;
+        const dy = t.clientY - gesture.startY;
+        if (Math.hypot(dx, dy) > 8) gesture.moved = true;
+        if (scale > 1 && gesture.moved) {
+          panX = gesture.startPanX + dx;
+          panY = gesture.startPanY + dy;
+          applyTransform();
+        }
+      }
+    };
+    viewport.ontouchend = async e => {
+      if (!gesture) return;
+      if (gesture.mode === 'pan' && !gesture.moved && e.changedTouches.length === 1) {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        await addRoiAtPoint(t.clientX, t.clientY);
+      }
+      if (e.touches.length === 0) gesture = null;
+    };
+
+    // Desktop mouse fallback
+    let mouseDrag = null;
+    viewport.onmousedown = e => {
+      mouseDrag = { x: e.clientX, y: e.clientY, startPanX: panX, startPanY: panY, moved: false };
+    };
+    viewport.onmousemove = e => {
+      if (!mouseDrag) return;
+      const dx = e.clientX - mouseDrag.x, dy = e.clientY - mouseDrag.y;
+      if (Math.hypot(dx, dy) > 6) mouseDrag.moved = true;
+      if (scale > 1 && mouseDrag.moved) {
+        panX = mouseDrag.startPanX + dx; panY = mouseDrag.startPanY + dy; applyTransform();
+      }
+    };
+    viewport.onmouseup = async e => {
+      if (!mouseDrag) return;
+      const wasMoved = mouseDrag.moved; mouseDrag = null;
+      if (!wasMoved) await addRoiAtPoint(e.clientX, e.clientY);
+    };
+
+    body.querySelector('#btnRoiZoomIn').onclick = e => { e.stopPropagation(); setZoom(scale + 0.6); };
+    body.querySelector('#btnRoiZoomOut').onclick = e => { e.stopPropagation(); setZoom(scale - 0.6); };
+    body.querySelector('#btnRoiZoomReset').onclick = e => { e.stopPropagation(); setZoom(1); };
+    body.querySelector('#btnClearRois').onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      addRois = [];
+      renderMarkers();
+      toast('구분 영역 초기화됨');
+    };
   });
 };
 
