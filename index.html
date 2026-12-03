@@ -860,8 +860,8 @@ function updateAuthUI() {
       badge.textContent = sbSession.profile?.role === 'admin' ? '잠금됨(관리자)' : '일반 직원';
       badge.className = 'auth-badge staff';
       $('authDesc').textContent = sbSession.profile?.role === 'admin'
-        ? `공용 관리자 잠금 상태 (${email}). 눌러서 잠금을 해제하세요.`
-        : `일반 직원 (${email}) · 스캔, 부품 조회 및 등록 요청 가능.`;
+        ? `공용 관리자 잠금 상태 (${email}). 잠금 해제 시 부품 등록·수정·삭제가 활성화됩니다.`
+        : `일반 직원 (${email}) · 부품 스캔, 조회, 검색, 즐겨찾기, 오인식 신고만 가능.`;
       $('btnAdminLogin').textContent = sbSession.profile?.role === 'admin' ? '🔒 관리자 잠금 해제' : '👤 직원 계정';
     }
     $('btnChangePassword').hidden = true;
@@ -869,9 +869,7 @@ function updateAuthUI() {
     $('quotaBox').hidden = !approved;
     $('btnMigrateToServer').hidden = !(isAdmin && approved);
     $('staffAdminWrap').hidden = !isAdmin;
-    $('addRoleNotice').textContent = isAdmin
-      ? '사진, 모델명, 부품명 3가지만 입력하면 즉시 공용 DB에 반영됩니다.'
-      : '일반 직원은 등록 요청 상태로 저장되며, 관리자 승인 후 전체 직원에게 반영됩니다.';
+    $('addRoleNotice').textContent = '관리자 전용 화면입니다. 사진, 모델명, 부품명 입력 시 즉시 공용 DB에 반영되며 향후 AS 가이드 등록·수정도 관리자 전용으로 제공됩니다.';
   } else {
     badge.textContent = isAdmin ? '로컬 관리자' : '로컬 모드';
     badge.className = isAdmin ? 'auth-badge admin' : 'auth-badge';
@@ -889,7 +887,14 @@ function updateAuthUI() {
   $('adminDataSection').hidden = !isAdmin;
   $('adminLockedNotice').hidden = isAdmin;
   $('pendingFilterChip').hidden = !isAdmin;
+  const addNavBtn = document.querySelector('.tab-btn[data-tab="add"]');
+  if (addNavBtn) addNavBtn.hidden = !isAdmin;
+  if ($('btnTransferToAdd')) $('btnTransferToAdd').hidden = !isAdmin;
   if (!isAdmin && selectedFilter === 'PENDING') selectedFilter = 'ALL';
+  if (!isAdmin && currentTab === 'add') {
+    currentTab = 'scan';
+    localStorage.setItem(ACTIVE_TAB_KEY, 'scan');
+  }
 
   const locked = srv && !approved;
   $('authGatePanel').hidden = !locked || currentTab === 'settings';
@@ -1247,6 +1252,10 @@ function resetAddForm() {
 
 // --- Navigation ---
 function switchTab(tabId) {
+  if (tabId === 'add' && !isAdmin) {
+    toast('부품 등록·수정은 관리자만 가능합니다');
+    tabId = 'scan';
+  }
   currentTab = tabId;
   localStorage.setItem(ACTIVE_TAB_KEY, tabId);
   const locked = isServerMode() && !isApprovedStaff() && tabId !== 'settings';
@@ -2373,7 +2382,7 @@ $('fileScanLib').onchange = async e => {
 $('fileScanCamera').onchange = $('fileScanLib').onchange;
 
 $('btnRescan').onclick = () => { $('scanResult').style.display = 'none'; $('scanPreview').style.display = 'none'; scanTargetPhoto = null; };
-$('btnTransferToAdd').onclick = () => { editId = null; addPhotos = scanTargetPhoto ? [scanTargetPhoto] : []; renderRegThumbs(); $('addFormTitle').textContent = '신규 부품 등록'; switchTab('add'); };
+$('btnTransferToAdd').onclick = () => { if (!isAdmin) return toast('부품 등록은 관리자만 가능합니다'); editId = null; addPhotos = scanTargetPhoto ? [scanTargetPhoto] : []; renderRegThumbs(); $('addFormTitle').textContent = '신규 부품 등록'; switchTab('add'); };
 $('btnManualCode').onclick = () => {
   const q = ($('manualCode').value || '').trim().toUpperCase(); if (!q) return toast('인쇄번호를 입력하세요');
   const match = partsDB.find(p => p.status !== 'pending' && (p.number || '').toUpperCase() === q);
@@ -2383,8 +2392,8 @@ $('btnManualCode').onclick = () => {
   } else toast('일치하는 승인 부품이 없습니다');
 };
 
-$('btnAddPhotoCam').onclick = () => $('fileAddCamera').click();
-$('btnAddPhotoLib').onclick = () => $('fileAddLib').click();
+$('btnAddPhotoCam').onclick = () => { if (!isAdmin) return toast('사진 추가·수정은 관리자만 가능합니다'); $('fileAddCamera').click(); };
+$('btnAddPhotoLib').onclick = () => { if (!isAdmin) return toast('사진 추가·수정은 관리자만 가능합니다'); $('fileAddLib').click(); };
 $('fileAddCamera').onchange = e => { handleAddPhotoFiles([...(e.target.files || [])]); e.target.value = ''; };
 $('fileAddLib').onchange = e => { handleAddPhotoFiles([...(e.target.files || [])]); e.target.value = ''; };
 document.querySelectorAll('#quickModelChips .chip').forEach(c => { c.onclick = () => { $('regModel').value = c.dataset.model; saveDraft(); }; });
@@ -2417,7 +2426,7 @@ async function buildPartMediaPayload(itemId, photoList) {
 }
 
 $('btnSavePart').onclick = async () => {
-  if (editId && !isAdmin) return toast('부품 수정은 관리자만 가능합니다');
+  if (!isAdmin) return toast('부품 등록·수정·삭제는 관리자만 가능합니다');
   const model = $('regModel').value.trim(), part = $('regPart').value.trim();
   if (!model || !part) return toast('제품 모델과 부품명을 입력하세요');
   if (partsDB.find(p => p.id !== editId && p.model.toUpperCase() === model.toUpperCase() && p.part.toUpperCase() === part.toUpperCase())) {
@@ -2426,7 +2435,7 @@ $('btnSavePart').onclick = async () => {
 
   const itemId = editId || ('part-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
   if (isServerMode()) {
-    if (!isApprovedStaff()) return toast('승인된 직원만 등록할 수 있습니다');
+    if (!isAdmin) return toast('관리자만 공용 DB에 부품을 등록할 수 있습니다');
     if (!navigator.onLine) return toast('공용 서버 등록은 인터넷 연결이 필요합니다');
   }
 
@@ -2809,6 +2818,7 @@ $('btnOpenMisidReports').onclick = async () => {
                 method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ images: targetPart.images, thumbs: targetPart.thumbs, features: targetPart.features, updated_at: new Date().toISOString(), updated_by: sbSession.user.id })
               });
+              await logAudit(targetPart.id, 'MISID_APPROVED', `${info.wrong || ''} -> 참조 사진 승인 추가`);
               await saveDB(); renderPartList(); toast('승인 완료: 참조 사진이 반영되었습니다');
             } catch (err) { toast('추가 실패: ' + err.message); }
           };
