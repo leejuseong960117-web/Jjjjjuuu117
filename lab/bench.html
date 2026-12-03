@@ -57,7 +57,7 @@ async function buildSamples(w, names) {
     const dataUrl = await imgDataUrl('./img/' + name + '.jpg');
     const feat = await w.extractFeatures(dataUrl, 260);
     const thumb = await w.scaleImage(dataUrl, 220, 0.7);
-    out.push({ name, feat, thumb });
+    out.push({ name, feat, thumb, cropSrc: dataUrl });
   }
   return out;
 }
@@ -73,7 +73,7 @@ async function negativeEval(w, parts, testPart, mutate) {
     let q = st;
     if (mutate) q = mutate(q);
     const both = w.scoreEntriesBoth(q, refs);
-    const out = await w.applyRoiStage(both.withClean, q.aspect, (p.thumbs || [])[0] || '', {});
+    const out = await w.applyRoiStage(both.withClean, q.aspect, (p.images || [])[0] || (p.thumbs || [])[0] || '', {});
     const v = out.verdict;
     const vOff = w.verdictOf(both.withoutClean);
     rows.push({
@@ -155,7 +155,7 @@ window.runVariant = async function (keys) {
       const dataUrl = await imgDataUrl('./img/' + name + '.jpg');
       const feat = V.mutate(await w.extractFeatures(dataUrl, 260));
       const thumb = await w.scaleImage(dataUrl, 220, 0.7);
-      samples.push({ name, feat, thumb });
+      samples.push({ name, feat, thumb, cropSrc: dataUrl });
     }
     const conds = await w.evaluateSamples(samples, { parts, roi: true });
     const negs = await negativeEval(w, parts, tp);
@@ -173,6 +173,35 @@ window.runVariant = async function (keys) {
     log(`변형 ${V.label}: LOO Top-1 ${loo.top1}/${loo.targets} · 조건 1순위 ${condTop1}/${conds.length} · 미등록 확정 ${res[key].negSummary.strong}/${negs.length}`);
   }
   return JSON.parse(JSON.stringify(res));
+};
+
+// 핵심 영역(ROI) 일치율이 낮게 나오는 원인 분리: 질의 크롬(crop) 특징점 해상도 200 vs 260
+window.runRoiSize = async function () {
+  const w = await window.appReady;
+  const data = await (await fetch('./bench.json')).json();
+  const parts = data.parts;
+  const testPart = parts.find(p => (p.features || []).length > 1);
+  const out = {};
+  for (const qSize of [200, 260]) {
+    const rows = [];
+    const st = { targets: 0, strongOk: 0, strongWrong: 0, candidate: 0, none: 0, roiChanged: 0, roiSum: 0, roiCnt: 0, roiCovered: 0, roiTotal: 0 };
+    const pool = w.featEntriesOf([testPart]);
+    for (const t of pool) {
+      const sub = pool.filter(e => e.idx !== t.idx);
+      const both = w.scoreEntriesBoth(t.f, sub);
+      const o = await w.applyRoiStage(both.withClean, t.f.aspect, t.cropSrc, { qSize });
+      const v0 = w.verdictOf(both.withClean);
+      const cls = o.verdict.strongMatch ? 'strongOk' : o.verdict.candidateMatch ? 'candidate' : 'none';
+      const cls0 = v0.strongMatch ? 'strongOk' : v0.candidateMatch ? 'candidate' : 'none';
+      st.targets++; st[cls]++;
+      if (cls !== cls0) st.roiChanged++;
+      if (o.roiEval && o.roiEval.score != null) { st.roiSum += o.roiEval.score; st.roiCnt++; }
+      st.roiCovered += o.roiCoverage.evaluated; st.roiTotal += o.roiCoverage.total;
+      rows.push({ idx: t.idx, verdict: o.verdict.strongMatch ? 'strong' : o.verdict.candidateMatch ? 'candidate' : 'none', roi: o.roiScore == null ? null : Number(o.roiScore.toFixed(3)), matches: o.verdict.top ? o.verdict.top.matches : 0, regions: o.roiEval && o.roiEval.results ? o.roiEval.results.map(x => ({ m: x.matches, r: Number(x.ratio.toFixed(2)), exp: x.expected, skip: !!x.skipped })) : null });
+    }
+    out['q' + qSize] = { ...st, roiAvg: st.roiCnt ? st.roiSum / st.roiCnt : null, rows };
+  }
+  return out;
 };
 </script>
 </body>

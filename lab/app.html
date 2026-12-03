@@ -3135,7 +3135,8 @@ async function detectBoardQuad(src, opts = {}) {
 }
 
 // --- Weighted ROI evaluation on a scan photo (uses the RANSAC geometry) ---
-async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transformScanToReg) {
+async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transformScanToReg, opts = {}) {
+  const qSize = Number(opts.qSize) || 200;
   const rois = roisOf(part, photoIdx).filter(r => r && r.feat);
   if (!rois.length) return null;
   const Tinv = invertTransform(transformScanToReg);
@@ -3151,7 +3152,7 @@ async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transfo
     let sc = { matches: 0, pointScore: 0 };
     try {
       const cropped = await cropQuadSquare(scanDataUrl, pq.quad, 220);
-      const cFeat = await extractFeatures(cropped, 200);
+      const cFeat = await extractFeatures(cropped, qSize);
       sc = compareFeats(cFeat, r.feat);
     } catch {}
     const expected = roiExpectedMatches(r);
@@ -6141,7 +6142,8 @@ function featEntriesOf(parts) {
     for (let i = 0; i < n; i++) {
       const f = fs[i];
       if (!f || f.v !== 2 || !Array.isArray(f.points) || !f.points.length) continue;
-      out.push({ p, idx: i, f, thumb: (p.thumbs && p.thumbs[i]) || '' });
+      const im = (p.images && p.images[i]) || '';
+      out.push({ p, idx: i, f, thumb: (p.thumbs && p.thumbs[i]) || '', cropSrc: (typeof im === 'string' && im.startsWith('data:')) ? im : ((p.thumbs && p.thumbs[i]) || '') });
     }
   }
   return out;
@@ -6197,8 +6199,7 @@ function scoreEntriesBoth(queryFeat, entries) {
 }
 
 // 핵심 영역(ROI) 평가 + 후보 재정렬 — evaluatePartRois(현장과 동일) 사용
-async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {
-  const v0 = verdictOf(scores);
+async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const v0 = verdictOf(scores);
   const roiEvals = new Map();
   const evalCand = async cand => {
     if (!cand || !scanThumb || roiEvals.has(cand.part.id)) return roiEvals.get(cand.part.id) || null;
@@ -6207,7 +6208,7 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {
     const fr = withRoi[0];
     if (!fr) return null;
     try {
-      const ev = await evaluatePartRois(cand.part, fr.idx, scanThumb, Number(queryAspect) || 1, fr.transform);
+      const ev = await evaluatePartRois(cand.part, fr.idx, scanThumb, Number(queryAspect) || 1, fr.transform, { qSize: opts.qSize });
       roiEvals.set(cand.part.id, ev);
       return ev;
     } catch { return null; }
@@ -6299,20 +6300,27 @@ async function runLeaveOneOutEval(opts = {}) {
       if (!stage.alignedPartIds.has(trueId)) st.filterMiss++;
     }
     const both = scoreEntriesBoth(t.f, stage.entries);
-    // (a) cleanFeat 미적용 기준
+    // (a) cleanFeat 미적용 · ROI 미적용 기준선
     const vOff = verdictOf(both.withoutClean);
     const rankOff = rankOfTrue(both.withoutClean, trueId);
-    if (rankOff === 1) { st.cleanTop1Off++; st.noRoiTop1++; }
+    if (rankOff === 1) st.cleanTop1Off++;
     const clsOff = classifyVerdict(vOff, trueId);
     if (clsOff === 'strongWrong') st.cleanStrongWrongOff++;
-    if (clsOff === 'strongOk') st.noRoiStrongOk++;
-    if (clsOff === 'candidate') { st.cleanCandidateOff++; st.noRoiCandidate++; }
-    if (clsOff === 'none') { st.cleanNoneOff++; st.noRoiNone++; }
-    if (vOff.strongMatch && vOff.top && vOff.top.part.id !== trueId) st.noRoiStrongWrong++;
+    if (clsOff === 'candidate') st.cleanCandidateOff++;
+    if (clsOff === 'none') st.cleanNoneOff++;
+    // (a2) cleanFeat 적용 · ROI 미적용 기준선
+    const vNoRoi = verdictOf(both.withClean);
+    const rankNoRoi = rankOfTrue(both.withClean, trueId);
+    if (rankNoRoi === 1) st.noRoiTop1++;
+    const clsNoRoi = classifyVerdict(vNoRoi, trueId);
+    if (clsNoRoi === 'strongWrong') st.noRoiStrongWrong++;
+    if (clsNoRoi === 'strongOk') st.noRoiStrongOk++;
+    if (clsNoRoi === 'candidate') st.noRoiCandidate++;
+    if (clsNoRoi === 'none') st.noRoiNone++;
     // (b) 현장과 같은 경로 (cleanFeat 적용 + ROI)
     let out;
     if (o.roi) {
-      out = await applyRoiStage(both.withClean, t.f.aspect, t.thumb, {});
+      out = await applyRoiStage(both.withClean, t.f.aspect, t.cropSrc || t.thumb, {});
     } else {
       const v = verdictOf(both.withClean);
       out = { scores: both.withClean, verdict: v, verdictBeforeRoi: v, roiEval: null, roiScore: null, roiEvaluated: 0, roiCoverage: { evaluated: 0, total: 0 } };
@@ -6329,19 +6337,19 @@ async function runLeaveOneOutEval(opts = {}) {
     const gap = v.matchGap || 0;
     if (v.top && v.top.matches > 0) st.margins.push(gap);
     if (rank === 1) st.marginTop1.push(gap);
-    // ROI 적용 전후 차이 (같은 후보 집합에서 판정만 비교)
+    // ROI 적용 전후 차이 (cleanFeat 적용 상태에서, 같은 후보 집합)
     if (o.roi) {
       st.roiCompared++;
-      const clsPre = classifyVerdict(out.verdictBeforeRoi, trueId);
+      const clsPre = clsNoRoi;
       if (clsPre !== cls) st.roiChanged++;
       if (out.roiEval && out.roiEval.score != null) { st.roiEvalSum += out.roiEval.score; st.roiEvalCnt++; }
       st.roiCovered += out.roiCoverage.evaluated; st.roiTotal += out.roiCoverage.total;
     }
-    // cleanFeat 적용 전후 차이
+    // cleanFeat 적용 전후 차이 (둘 다 ROI 미적용 기준으로 공정 비교)
     st.cleanCompared++;
-    if (rankOff === 1 && rank !== 1) st.cleanTop1Loss++;
-    if (rankOff !== 1 && rank === 1) st.cleanTop1Gain++;
-    if (clsOff !== cls) st.cleanVerdictChanged++;
+    if (rankOff === 1 && rankNoRoi !== 1) st.cleanTop1Loss++;
+    if (rankOff !== 1 && rankNoRoi === 1) st.cleanTop1Gain++;
+    if (clsOff !== clsNoRoi) st.cleanVerdictChanged++;
     st.cleanMsOff += ms; // 참고: cleanFeat 미적용 시 비교 횟수가 줄지만 이 루프에서는 같은 시간으로 계산
     // 혼동 쌍
     const pred = scores.find(s => s.matches > 0);
@@ -6384,11 +6392,11 @@ function formatEvalReport(st, opts = {}) {
   L.push(`1·2순위 점수 차이(특징점 수): 평균 ${st.avgMargin.toFixed(1)} · 중앙값 ${st.medianMargin == null ? '-' : st.medianMargin.toFixed(1)} · 최소 ${st.minMargin == null ? '-' : st.minMargin} · 1순위 정답일 때 평균 ${st.avgMarginTop1.toFixed(1)}`);
   L.push('');
   L.push('— 핵심 영역(ROI) 적용 전/후 —');
-  L.push(`Top-1: 미적용 ${fmtPct(st.noRoiTop1, t)} → 적용 ${fmtPct(st.top1, t)} · 확정 오식별 ${st.noRoiStrongWrong} → ${st.strongWrong} · 판정이 바뀐 사진 ${st.roiChanged}/${st.roiCompared}`);
+  L.push(`Top-1: 미적용 ${fmtPct(st.noRoiTop1, t)} → 적용 ${fmtPct(st.top1, t)} · 확정 ${st.noRoiStrongOk} → ${st.strongOk} · 확정 오식별 ${st.noRoiStrongWrong} → ${st.strongWrong} · 판정이 바뀐 사진 ${st.roiChanged}/${st.roiCompared}`);
   L.push(`핵심 영역 평가율(가림·범위밖 제외): ${st.roiTotal ? fmtPct(st.roiCovered, st.roiTotal) : '-'} · 평균 일치율 ${st.roiAvg == null ? '-' : Math.round(st.roiAvg * 100) + '%'}`);
   L.push('');
-  L.push('— cleanFeat(정리본 특징점) 적용 전/후 —');
-  L.push(`Top-1: 미적용 ${fmtPct(st.cleanTop1Off, t)} → 적용 ${fmtPct(st.top1, t)} · 확정 오식별 ${st.cleanStrongWrongOff} → ${st.strongWrong} · 판정 변경 ${st.cleanVerdictChanged}/${st.cleanCompared}`);
+  L.push('— cleanFeat(정리본 특징점) 적용 전/후 (둘 다 ROI 미적용) —');
+  L.push(`Top-1: 미적용 ${fmtPct(st.cleanTop1Off, t)} → 적용 ${fmtPct(st.noRoiTop1, t)} · 확정 오식별 ${st.cleanStrongWrongOff} → ${st.noRoiStrongWrong} · 판정 변경 ${st.cleanVerdictChanged}/${st.cleanCompared}`);
   L.push(`cleanFeat로 Top-1이 된 사진 ${st.cleanTop1Gain}장 · Top-1을 잃은 사진 ${st.cleanTop1Loss}장`);
   L.push('');
   if (st.pairs.size) {
@@ -6417,12 +6425,15 @@ async function evaluateSamples(samples, opts = {}) {
   for (const s of samples) {
     const stage = coarseSelectEntries(s.feat, pool);
     const both = scoreEntriesBoth(s.feat, stage.entries);
-    const out = o.roi && s.thumb ? await applyRoiStage(both.withClean, s.feat.aspect, s.thumb, {}) : (() => { const v = verdictOf(both.withClean); return { scores: both.withClean, verdict: v, verdictBeforeRoi: v, roiEval: null, roiScore: null, roiEvaluated: 0, roiCoverage: { evaluated: 0, total: 0 } }; })();
+    const srcImg = s.cropSrc || s.thumb;
+    const out = o.roi && srcImg ? await applyRoiStage(both.withClean, s.feat.aspect, srcImg, {}) : (() => { const v = verdictOf(both.withClean); return { scores: both.withClean, verdict: v, verdictBeforeRoi: v, roiEval: null, roiScore: null, roiEvaluated: 0, roiCoverage: { evaluated: 0, total: 0 } }; })();
     const vOff = verdictOf(both.withoutClean);
+    const vNoRoi = verdictOf(both.withClean);
     const top = out.verdict.top;
     rows.push({
       name: s.name, expect: s.expect || '',
       verdict: out.verdict.strongMatch ? 'strong' : out.verdict.candidateMatch ? 'candidate' : 'none',
+      verdictNoRoi: vNoRoi.strongMatch ? 'strong' : vNoRoi.candidateMatch ? 'candidate' : 'none',
       top: top ? fmtPart(top.part) : '없음', matches: top ? top.matches : 0,
       pointScore: top ? Number((top.pointScore || 0).toFixed(3)) : 0,
       gap: Number((out.verdict.matchGap || 0).toFixed(2)),
@@ -6595,7 +6606,7 @@ $('fileEvalSamples').onchange = async e => {
     rows.forEach(r => {
       L.push(`${r.name}`);
       L.push(`   1순위 ${r.top} · ${r.matches}점(정규화 ${r.pointScore}) · 차이 ${r.gap}${r.roi != null ? ` · 핵심영역 ${Math.round(r.roi * 100)}%` : ''}`);
-      L.push(`   판정 ${label(r.verdict)} (cleanFeat 미적용 시 ${label(r.verdictOff)})${r.filterMode === 'coarse' ? ' · 1차 필터 사용' : ''}`);
+      L.push(`   판정 ${label(r.verdict)} (ROI 미적용 ${label(r.verdictNoRoi)} · cleanFeat·ROI 미적용 ${label(r.verdictOff)})${r.filterMode === 'coarse' ? ' · 1차 필터 사용' : ''}`);
     });
     const strong = rows.filter(r => r.verdict === 'strong').length;
     const cand = rows.filter(r => r.verdict === 'candidate').length;
