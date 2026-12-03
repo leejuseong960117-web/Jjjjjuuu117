@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>v2.3.0 대량 성능 (코스 필터)</title>
+<style>
+  body{font:13px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:14px;background:#0f172a;color:#e2e8f0}
+  h1{font-size:16px;margin:0 0 6px}#log{font-size:11.5px;color:#94a3b8;white-space:pre-wrap;background:#111c33;padding:8px;border-radius:8px;max-height:260px;overflow:auto}
+  table{border-collapse:collapse;width:100%;margin-top:8px;font-size:12px}th,td{border:1px solid #334155;padding:4px 6px}th{background:#1e293b}
+</style>
+</head>
+<body>
+<h1>v2.3.0 대량 성능 — 1차 코스 필터 (구분 가능한 부품 데이터)</h1>
+<pre id="log"></pre><div id="out"></div>
+<script>
+localStorage.setItem('fixai_server_cfg_v20', 'LOCAL_ONLY');
+const logEl = document.getElementById('log'), outEl = document.getElementById('out');
+const log = s => { logEl.textContent += s + '\n'; logEl.scrollTop = 1e9; };
+async function dataUrl(f) { const r = await fetch(f + '?c=' + Date.now()); const b = await r.blob(); return await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); }); }
+function waitFor(fn, t = 25000) { return new Promise((res, rej) => { const t0 = Date.now(); (function tick() { let v = null; try { v = fn(); } catch {} if (v) return res(v); if (Date.now() - t0 > t) return rej(new Error('timeout')); setTimeout(tick, 120); })(); }); }
+function idbPut(key, val) { return new Promise((resolve, reject) => { const req = indexedDB.open('fixai_idb_v2', 1); req.onupgradeneeded = e => { const db = e.target.result; if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); if (!db.objectStoreNames.contains('img_cache')) db.createObjectStore('img_cache'); }; req.onsuccess = () => { const db = req.result; const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(val, key); tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => reject(tx.error); }; req.onerror = () => reject(req.error); }); }
+async function boot(entry) { const f = document.createElement('iframe'); f.style.cssText = 'width:430px;height:900px;border:0;position:fixed;left:-9999px;top:0'; document.body.append(f); await new Promise(r => { f.onload = r; f.src = entry + '?h=' + Date.now(); }); await waitFor(() => f.contentWindow && typeof f.contentWindow.runAutoIdentification === 'function'); await new Promise(r => setTimeout(r, 700)); return f; }
+function table(headers, rows) { const t = document.createElement('table'); t.innerHTML = '<tr>' + headers.map(h => `<th>${h}</th>`).join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join(''); outEl.append(t); }
+(async () => {
+  const R = window.__RESULT = { rows: [] };
+  try {
+    const scan = await dataUrl('img/scan_01_original.jpg');
+    const refImg = await dataUrl('img/ref_1_board.jpg');
+    const f0 = await boot('index.html');
+    const w0 = f0.contentWindow;
+    const baseFeat = await w0.extractFeatures(refImg, 260);
+    f0.remove();
+    const ROWS = [];
+    for (const n of [30, 50, 100, 200]) {
+      for (const kind of ['distinct', 'similar']) {
+        const parts = [];
+        for (let i = 0; i < n; i++) {
+          const feats = [];
+          const ang = (i % 16) * 0.04;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const grid = kind === 'distinct'
+            ? baseFeat.grid.map((_, k) => Math.floor(((i * 7919 + k * 104729) % 256)))
+            : baseFeat.grid.map((v, k) => Math.max(0, Math.min(255, v + ((i * 37 + k * 13) % 61) - 30)));
+          for (let j = 0; j < 5; j++) {
+            const pts = baseFeat.points.map(p => {
+              const x = p.x - 0.5, y = p.y - 0.5;
+              return { x: Math.min(0.98, Math.max(0.02, 0.5 + x * ca - y * sa + (i % 7) * 0.002)), y: Math.min(0.98, Math.max(0.02, 0.5 + x * sa + y * ca + (i % 5) * 0.002)), v: p.v };
+            });
+            feats.push({ v: 2, points: pts, grid, aspect: baseFeat.aspect, lapVar: 40, meanLuma: 120, photoId: `s_${i}_${j}`, rois: [] });
+          }
+          parts.push({ id: `p${kind}${i}`, model: i % 2 ? 'RK13' : '7PAN-8G', part: '부품 ' + i, number: '', manufacturer: '', boardShape: '', connectors: '', mountingHoles: '', compatible: '', notes: '', images: [refImg], thumbs: [refImg], features: feats, status: 'approved', updated_at: new Date().toISOString() });
+        }
+        await idbPut('parts', parts);
+        const f = await boot('index.html');
+        const w = f.contentWindow;
+        try { w.autoCrossCheckOcr = () => {}; } catch {}
+        const t0 = performance.now();
+        await w.runAutoIdentification(scan, false);
+        const ms = Math.round(performance.now() - t0);
+        let stage = null;
+        try { stage = JSON.parse(w.eval('JSON.stringify(lastScanStage)')); } catch {}
+        const doc = f.contentDocument;
+        const header = (doc.getElementById('resultHeader') || {}).textContent || '';
+        const body = (doc.getElementById('resultBody') || {}).innerText || '';
+        const mm = body.match(/특징점\s*(\d+)개/);
+        const heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null;
+        ROWS.push({ parts: n, kind, ms, stage, header: header.trim(), matches: mm ? Number(mm[1]) : null, heap });
+        log(`${n}부품 ${kind}: ${ms}ms / ${stage ? stage.mode + ' ' + stage.kept + '/' + stage.size : '-'} / ${header.trim()} / ${mm ? mm[1] : '-'}점 / heap ${heap}MB`);
+        f.remove();
+      }
+    }
+    R.rows = ROWS;
+    table(['부품수', '데이터', '스캔(ms)', '방식', '비교/전체', '판정', '점수', 'Heap(MB)'],
+      ROWS.map(r => [r.parts, r.kind, r.ms, r.stage ? r.stage.mode : '-', r.stage ? `${r.stage.kept}/${r.stage.size}` : '-', r.header, r.matches ?? '-', r.heap]));
+    await idbPut('parts', []);
+    R.done = true;
+    document.title = '완료 성능';
+    log('완료');
+  } catch (e) { log('ERR ' + (e.stack || e)); R.error = String(e.stack || e); }
+})();
+</script>
+</body>
+</html>
