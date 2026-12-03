@@ -5622,7 +5622,7 @@ function renderDupBoardWarn(hit) {
   const b = document.createElement('b');
   b.textContent = '⚠️ 이미 등록된 부품과 매우 유사합니다';
   const t = document.createElement('div');
-  t.textContent = `"${name}" 과(와) 기판이 거의 같습니다. 같은 기판을 다른 이름으로 또 등록하면 스캔할 때 엉짱한 이름이 뜨거나 확정이 흔들립니다. 기존 부품에 사진을 추가해야 하는지 확인해 주세요.`;
+  t.textContent = `"${name}" 과(와) 기판이 거의 같습니다. 같은 기판을 다른 이름으로 또 등록하면 스캔할 때 엉뚱한 이름이 뜨거나 확정이 흔들립니다. 기존 부품에 사진을 추가해야 하는지 확인해 주세요.`;
   const acts = document.createElement('div'); acts.className = 'dup-actions';
   const openB = document.createElement('button');
   openB.type = 'button'; openB.className = 'btn btn-secondary';
@@ -5670,6 +5670,8 @@ function renderOcrSuggest(state) {
   note.textContent = '사진에서 읽은 값입니다. 다르면 직접 입력하세요.';
   box.append(btn, note);
   box.hidden = false;
+  // 추천이 생기면 상세 정보 칸을 펼쳐 칩이 바로 보이게 한다
+  try { const det = box.closest('details'); if (det) det.open = true; } catch {}
 }
 
 // 인쇄번호 후보 중 '입력칸에 추천할 만한' 것 하나를 고르는 순수 함수 (시험용으로 분리)
