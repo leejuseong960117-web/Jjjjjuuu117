@@ -4080,6 +4080,8 @@ async function runOcrOnPhoto(photoDataUrl, opts = {}) {
   await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
   const deadline = Date.now() + (opts.timeLimitMs || 14000);
   const crops = await buildOcrCrops(photoDataUrl);
+  // v2.3.7: 결과를 그리기 전에 쓰는 '빠른 대조'는 앞쪽 4크롭(상단 떠·기판, 0°/180°)만 본다
+  if (opts.maxCrops && crops.length > opts.maxCrops) crops.length = opts.maxCrops;
   let best = { text: '', score: -1, label: '' };
   const tried = [];
   for (const c of crops) {
@@ -4190,10 +4192,11 @@ async function ocrTwinResolve(photoDataUrl, scores) {
       im.src = photoDataUrl;
     });
     if (Math.max(dims[0], dims[1]) < 1400) return { rec: null, decision: null, skipped: 'low-res' };
-    const ocr = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 8000 });
+    const ocr = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 6000, maxCrops: 4 });
     const pool = partsDB.filter(p => p.status !== 'pending');
     const rec = reconcileOcrPrint(ocr.text, pool, scores[0] ? scores[0].part : null);
-    lastOcrRes = { key: photoDataUrl, rec: rec };
+    // 판독에 성공한 경우에만 캐시한다 — 실패를 캐시하면 뒤이은 전체 OCR을 건너뛰게 된다
+    if (rec.tokens && rec.tokens.length) lastOcrRes = { key: photoDataUrl, rec: rec };
     return { rec: rec, decision: ocrRankDecision(rec, scores, scores[0]) };
   } catch (err) {
     return { rec: null, decision: null, error: String(err && err.message || err) };
