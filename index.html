@@ -3945,10 +3945,10 @@ async function buildOcrCrops(photoDataUrl) {
     if (pcb && pcb.box && pcb.box.w * pcb.box.h >= 0.05 && pcb.box.w * pcb.box.h <= 0.999) board = pcb.box;
   } catch {}
   const crops = [];
-  // ① 기판 전체 (확대)
-  crops.push({ label: '기판 영역', box: board, maxSide: 1500 });
-  // ② 기판 상단 띠 — 인쇄번호 실크가 흔히 있는 위치
+  // ① 기판 상단 띠 — 인쇄번호 실크가 흔히 있는 위치 (가장 빠르고 적중률이 높아 먼저 시도)
   crops.push({ label: '기판 상단', box: { x: board.x, y: board.y, w: board.w, h: Math.max(0.10, board.h * 0.30) }, maxSide: 1500 });
+  // ② 기판 전체 (확대)
+  crops.push({ label: '기판 영역', box: board, maxSide: 1500 });
   // ③ 가장 큰 흰 라벨(스티커) — 제품 라벨/바코드
   try {
     const gw = 160, gh = Math.max(40, Math.round(160 * H0 / W0));
@@ -4023,7 +4023,7 @@ function findPrintTokens(text) {
 async function runOcrOnPhoto(photoDataUrl, opts = {}) {
   if (!navigator.onLine) throw new Error('오프라인 상태');
   await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-  const deadline = Date.now() + (opts.timeLimitMs || 20000);
+  const deadline = Date.now() + (opts.timeLimitMs || 14000);
   const crops = await buildOcrCrops(photoDataUrl);
   let best = { text: '', score: -1, label: '' };
   const tried = [];
@@ -4032,13 +4032,15 @@ async function runOcrOnPhoto(photoDataUrl, opts = {}) {
     const t0 = Date.now();
     try {
       const ocrPromise = window.Tesseract.recognize(c.canvas, 'eng');
-      const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), Math.min(9000, Math.max(2500, deadline - Date.now()))));
+      const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), Math.min(6000, Math.max(2500, deadline - Date.now()))));
       const res = await Promise.race([ocrPromise, timeoutPromise]);
       const text = (res && res.data && res.data.text) || '';
       const toks = findPrintTokens(text);
       const score = (toks.length ? toks[0].score * 10 + toks.length : 0) + Math.min(6, text.length / 120);
       tried.push({ label: c.label, deg: c.deg, ms: Date.now() - t0, score: Number(score.toFixed(1)), tokens: toks.slice(0, 2).map(t => t.raw) });
       if (score > best.score) best = { text, score, label: c.label + (c.deg ? ' 180°' : ''), tokens: toks };
+      // 인쇄번호 형태를 확실히 읽었으면 남은 크롭은 건너뛴다 (현장 대기 시간 단축)
+      if (toks.length && toks[0].score >= 3) break;
     } catch (e) { tried.push({ label: c.label, deg: c.deg, err: String(e && e.message || e) }); }
   }
   window.__fixaiOcrTried = tried;
