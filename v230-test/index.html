@@ -1974,29 +1974,30 @@ function compareFeats(a, b) {
     const back = new Int32Array(nB);
     for (let k = 0; k < nB; k++) {
       const qv = B[k].v;
-      let best = Infinity, idx = -1;
+      let bestSum = Infinity, idx = -1;
       for (let j = 0; j < nA; j++) {
         const pv = A[j].v;
-        let s = 0;
-        for (let i = 0; i < dim; i++) { const d = pv[i] - qv[i]; s += d * d; }
-        s /= dim;
-        if (s < best) { best = s; idx = j; }
+        let s = 0, d = 0;
+        for (; d < dim; d++) { const e = pv[d] - qv[d]; s += e * e; if (s >= bestSum) break; }
+        if (d === dim && s < bestSum) { bestSum = s; idx = j; }
       }
       back[k] = idx;
     }
     const pairs = [];
     for (let i = 0; i < nA; i++) {
       const p = A[i], pv = p.v;
-      let first = Infinity, second = Infinity, k1 = -1;
+      let firstSum = Infinity, secondSum = Infinity, k1 = -1;
       for (let k = 0; k < nB; k++) {
         const qv = B[k].v;
-        let s = 0;
-        for (let d = 0; d < dim; d++) { const e = pv[d] - qv[d]; s += e * e; }
-        s /= dim;
-        if (s < first) { second = first; first = s; k1 = k; }
-        else if (s < second) second = s;
+        let s = 0, d = 0;
+        for (; d < dim; d++) { const e = pv[d] - qv[d]; s += e * e; if (s >= secondSum) break; }
+        if (d < dim) continue;
+        if (s < firstSum) { secondSum = firstSum; firstSum = s; k1 = k; }
+        else if (s < secondSum) secondSum = s;
       }
-      if (k1 >= 0 && back[k1] === i && first < 0.56 && first < second * 0.84) pairs.push([p, B[k1]]);
+      if (k1 < 0) continue;
+      const first = firstSum / dim, second = secondSum / dim;
+      if (back[k1] === i && first < 0.56 && first < second * 0.84) pairs.push([p, B[k1]]);
     }
 
     if (a.v === 2 && b.v === 2 && pairs.length >= 4) {
