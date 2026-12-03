@@ -1153,7 +1153,21 @@ function isApprovedStaff() {
 function setAdminSession(active) {
   isAdmin = Boolean(active);
   if (isAdmin) resetAdminIdleTimer(); else clearTimeout(adminLockTimer);
+  clearScanResultForModeSwitch();
   updateAuthUI();
+}
+// v2.3.5: 관리자/직원 화면 모드가 바뀌면 이전 모드로 그린 스캔 결과를 지운다.
+//  (관리자 화면으로 그린 특징점 개수·핵심 영역 %·등록 기준 사진이 직원 화면에 남아 보이지 않도록)
+function clearScanResultForModeSwitch() {
+  const box = $('scanResult');
+  if (box) box.style.display = 'none';
+  const head = $('resultHeader');
+  if (head) { head.className = 'result-header'; head.textContent = ''; }
+  const body = $('resultBody');
+  if (body) body.replaceChildren();
+  const prev = $('scanPreview');
+  if (prev) { prev.style.display = 'none'; prev.removeAttribute('src'); }
+  scanTargetPhoto = null;
 }
 function updateAuthUI() {
   const badge = $('authBadge');
