@@ -3786,31 +3786,45 @@ function cleanOutSize(img, quad) {
   const k = Math.min(1, 1100 / Math.max(1, Math.max(outW, outH)));
   return { outW: Math.max(32, Math.round(outW * k)), outH: Math.max(32, Math.round(outH * k)) };
 }
-// 정리 결과 테두리에 기판색이 남아 있는지 확인한다 (잘림 사고 방지)
-function assessCropMargin(canvas) {
+// 정리할 영역 바깥 바로 옆이 기판색이면 → 기판 안쪽을 잘라내는 중이다 (잘림 사고 방지)function assessQuadClipping(img, quad) {
   try {
-    const W = canvas.width, H = canvas.height;
-    if (!W || !H) return { ratio: 0, risk: false };
-    const s = Math.min(1, 150 / Math.max(W, H));
-    const w = Math.max(12, Math.round(W * s)), h = Math.max(12, Math.round(H * s));
+    const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
+    const s = Math.min(1, 160 / Math.max(W0, H0));
+    const w = Math.max(16, Math.round(W0 * s)), h = Math.max(16, Math.round(H0 * s));
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(canvas, 0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
     const px = ctx.getImageData(0, 0, w, h).data;
-    const band = Math.max(1, Math.round(Math.min(w, h) * 0.07));
+    const P = quad.map(p => ({ x: p.x * w, y: p.y * h }));
+    const cx = P.reduce((a, b) => a + b.x, 0) / 4, cy = P.reduce((a, b) => a + b.y, 0) / 4;
+    let avgSide = 0;
+    for (let i = 0; i < 4; i++) { const n = P[(i + 1) % 4]; avgSide += Math.hypot(n.x - P[i].x, n.y - P[i].y); }
+    avgSide /= 4;
+    const offs = [0.02, 0.05, 0.09];
     let total = 0, board = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (x >= band && x < w - band && y >= band && y < h - band) continue;
-        const i = (y * w + x) * 4, r = px[i], g = px[i + 1], b = px[i + 2];
-        total++;
-        if ((g > r + 10 && g > b + 6 && g > 45) || (b > r + 16 && b > g + 8 && b > 45 && b < 210)) board++;
+    for (let i = 0; i < 4; i++) {
+      const p = P[i], q = P[(i + 1) % 4];
+      let nx = -(q.y - p.y), ny = (q.x - p.x);
+      const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+      if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      for (const t of offs) {
+        const d = avgSide * t;
+        for (let k = 1; k <= 8; k++) {
+          const f = k / 9;
+          const sx = Math.round(p.x + (q.x - p.x) * f + nx * d);
+          const sy = Math.round(p.y + (q.y - p.y) * f + ny * d);
+          if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+          const idx = (sy * w + sx) * 4, r = px[idx], g = px[idx + 1], b = px[idx + 2];
+          total++;
+          if ((g > r + 10 && g > b + 6 && g > 45) || (b > r + 16 && b > g + 8 && b > 45 && b < 210)) board++;
+        }
       }
     }
     c.width = 1; c.height = 1;
     const ratio = total ? board / total : 0;
-    return { ratio: Number(ratio.toFixed(3)), risk: ratio >= 0.30, band: Number((band / Math.min(w, h)).toFixed(3)) };
-  } catch { return { ratio: 0, risk: false }; }
+    return { ratio: Number(ratio.toFixed(3)), risk: total >= 24 && ratio >= 0.35, samples: total };
+  } catch { return { ratio: 0, risk: false, samples: 0 }; }
 }
 // 선택한 사진 한 장에 워프를 적용하고 ROI 좌표를 정리본 기준으로 옮긴다
 async function applyPhotoCleanup(photoId, quad, opts = {}) {
@@ -3824,13 +3838,13 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
   const { outW, outH } = cleanOutSize(img, q);
   const res = warpImageQuad(img, q, outW, outH, cleanSettings.bg, { cap: 1400 });
   if (!res) return { ok: false, reason: '보정 이미지를 만들지 못했습니다' };
-  // v2.3.1 안전장치: 결과 테두리에 기판색이 많이 남아 있으면 보드가 잘렸을 수 있어 자동 적용을 막는다
-  const clip = assessCropMargin(res.canvas);
+  // v2.3.1 안전장치: 자를 영역 바깥이 곧 기판이면(보드 안쪽을 잘라내는 중) 자동 적용을 막는다
+  const clip = opts.force ? { ratio: 0, risk: false } : assessQuadClipping(img, q);
   const cleanedSrc = res.canvas.toDataURL('image/jpeg', 0.85);
   const bytes = Math.round(cleanedSrc.length * 0.75);
   res.canvas.width = 1; res.canvas.height = 1;
   if (clip.risk && !opts.force) {
-    return { ok: false, reason: 'clip-risk', clip, message: `기판이 잘릴 수 있어 적용하지 않았습니다 (결과 테두리 기판 비율 ${Math.round(clip.ratio * 100)}%). 4점을 바깥으로 조금 넓혀 다시 시도하세요.` };
+    return { ok: false, reason: 'clip-risk', clip, message: `기판이 잘릴 수 있어 적용하지 않았습니다 (영역 바깥 기판색 ${Math.round(clip.ratio * 100)}%). 4점을 바깥으로 조금 넓혀 다시 시도하세요.` };
   }
   // v2.3.0: 정리본의 특징점도 함께 보관 → AI 분석 시 원본과 병행 활용
   let cleanFeat = null;
@@ -4038,6 +4052,7 @@ function bindCleanManual() {
   const startAt = (i, e) => {
     if (e.button != null && e.button !== 0 && e.pointerType !== 'touch') return;
     drag = { i };
+    try { if (e.currentTarget && e.currentTarget.focus) e.currentTarget.focus({ preventScroll: true }); } catch {}
     try { if (e.currentTarget && e.currentTarget.setPointerCapture && e.pointerId != null) e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     if (e.cancelable) e.preventDefault();
     $('cleanWarn').hidden = true;
