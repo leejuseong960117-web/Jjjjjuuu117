@@ -380,6 +380,33 @@
   .ocr-suggest{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 0}
   .ocr-suggest .ocr-note{font-size:11.5px;color:var(--muted)}
   .ocr-suggest .ocr-chip{border:1px solid var(--primary);background:#EAF3FF;color:var(--primary);font-weight:700;font-size:12.5px;padding:7px 10px;min-height:34px;border-radius:999px}
+  .thumb-print-badge{position:absolute;left:9px;top:24px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;border-radius:999px;font-size:9.5px;font-weight:800;padding:1px 5px;z-index:1}
+  /* v2.3.9: 등록 사진 상태·중복 사진 */
+  .thumb-mix-badge{position:absolute;left:6px;top:6px;border-radius:999px;font-size:9.5px;font-weight:800;padding:1px 6px;z-index:2;border:1px solid}
+  .thumb-mix-badge.check{background:#fff7e0;color:#8a5a00;border-color:#e6b23a}
+  .thumb-mix-badge.ins{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
+  .photo-mix{margin:8px 0 0;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;color:#0f172a;font-size:12px;line-height:1.5}
+  .photo-mix b{display:block;margin-bottom:2px;font-size:12.5px}
+  .photo-mix .mix-row{font-size:11.5px;color:#7c2d12;margin-top:3px}
+  .photo-mix .mix-note{font-size:11px;color:var(--muted);margin-top:4px}
+  .dup-photo{margin:8px 0 0;padding:9px 11px;border:1px solid #93c5fd;border-radius:10px;background:#eff6ff;color:#1e3a8a;font-size:12px;line-height:1.5}
+  .dup-photo b{display:block;margin-bottom:3px;font-size:12.5px}
+  .dup-photo .dup-photo-row{margin-top:6px;padding-top:6px;border-top:1px dashed #bfdbfe}
+  .dup-photo .dup-actions{display:flex;gap:6px;margin-top:5px;flex-wrap:wrap}
+  .dup-photo button{font-size:11.5px;padding:5px 9px;min-height:30px}
+  .compat-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
+  .compat-chips .chip{font-size:12px;padding:6px 10px;min-height:32px}
+  .compat-chips .chip.on{background:var(--primary-soft);border-color:#bfdbfe;color:var(--primary);font-weight:800}
+  .quality-item{padding:9px 11px;border:1px solid var(--border);border-radius:10px;margin-top:8px;background:#fff;font-size:12.5px;line-height:1.5}
+  .quality-item h4{margin:0 0 4px;font-size:13px}
+  .quality-item .q-sub{font-size:11.5px;color:var(--muted)}
+  .quality-item .q-rows{margin-top:6px;font-size:11.5px;color:#334155;max-height:200px;overflow-y:auto}
+  .quality-item .q-row{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed #e2e8f0}
+  .quality-item .q-row button{font-size:11px;padding:3px 8px;min-height:26px;border-radius:8px}
+  .quality-item.ok{border-color:#a7f3d0;background:#f0fdf4}
+  .quality-item.warn{border-color:#fde68a;background:#fffbeb}
+  .roi-box.is-print{border:2px dashed #b45309;background:rgba(251,191,36,.12)}
+  .roi-box.is-print .roi-tag{background:#b45309;color:#fff}
   .thumb-ctrl2{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:3px}
   .thumb-ctrl2 button{min-height:27px;height:27px;padding:0 2px;font-size:10.5px;border-radius:7px;border:1px solid #e2e8f0;background:#fff;color:#475569;font-weight:800}
   .thumb-ctrl2 button.on{background:var(--primary-soft);border-color:#bfdbfe;color:var(--primary)}
@@ -565,6 +592,8 @@
       </div>
       <p class="clean-status" id="cleanSummary">기판을 자동으로 찾아 정면으로 펴고 배경을 지웁니다. 사진 카드의 ✨ 버튼을 누르면 원본과 비교한 뒤 한 장씩 적용할 수 있고, ↩ 버튼으로 원본을 되살립니다.</p>
       <div class="dup-warn" id="dupBoardWarn" role="status" hidden></div>
+      <div class="photo-mix" id="photoMixSummary" role="status" hidden></div>
+      <div class="dup-photo" id="dupPhotoPanel" role="status" hidden></div>
 
       <label for="regModel">제품 모델 <span class="req">*</span></label>
       <div id="quickModelChips" class="chips">
@@ -606,8 +635,10 @@
           <label for="regHoles">피스 고정 구멍 위치</label>
           <input id="regHoles" placeholder="예: 모서리 4곳 + 중앙 1곳">
 
-          <label for="regCompat">호환 제품 모델</label>
+          <label for="regCompat">호환 제품 모델 <span class="muted" style="font-weight:600;font-size:11.5px">(이 부품을 쓰는 다른 제품)</span></label>
           <input id="regCompat" placeholder="예: 7PAN-8G, RK13">
+          <div id="compatChips" class="compat-chips"></div>
+          <p class="muted" style="font-size:11.5px;margin:4px 0 0">쉼표로 구분해 입력하거나 아래 모델을 탭해 추가/제외합니다. 같은 물리 부품을 모델마다 따로 등록하지 말고, 여러 모델은 여기에 함께 적어 주세요.</p>
 
           <label for="regNotes">특이사항 및 AS 진단 메모</label>
           <textarea id="regNotes" placeholder="고장 증상, 점검 포인트, 교체 시 주의사항"></textarea>
@@ -622,7 +653,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.8</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.9</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -727,6 +758,15 @@
         <input type="file" id="fileEvalSamples" accept="image/*" multiple hidden>
         <p class="muted" id="evalStatus" style="font-size:12px;margin:6px 0 0"></p>
         <pre id="evalOut" hidden style="width:100%;max-height:320px;overflow:auto;margin-top:8px;font:11.5px/1.5 ui-monospace,Menlo,monospace;border:1px solid var(--border);border-radius:10px;padding:8px;background:#f8fafc;color:#0f172a;white-space:pre-wrap"></pre>
+
+        <h3 style="margin-top:20px">데이터 품질 진단 (관리자 전용)</h3>
+        <p class="muted" style="font-size:12px">등록된 부품·사진을 점검해 <b>고칠 후보만</b> 알려 줍니다. 자동으로 고치거나 지우지 않으며, 사진은 서버로 보내지 않고 기기 안에서만 비교합니다.</p>
+        <div class="grid-2">
+          <button type="button" class="btn btn-secondary" id="btnQualityScan">🔎 데이터 품질 점검</button>
+          <button type="button" class="btn btn-ghost" id="btnQualityCopy">📋 결과 복사</button>
+        </div>
+        <p class="muted" id="qualityStatus" style="font-size:12px;margin:6px 0 0"></p>
+        <div id="qualityReport"></div>
 
         <h3 style="margin-top:20px">삭제 부품 복구 (휴지통)</h3>
         <div id="trashSummary" class="muted">삭제된 부품 0개</div>
@@ -881,7 +921,10 @@
           <button type="button" class="btn btn-secondary" id="roiResetAll">전체 초기화</button>
         </div>
       </div>
-      <div id="roiAlwaysActions" style="display:grid;margin-top:8px">
+      <div id="roiAlwaysActions" style="display:grid;gap:6px;margin-top:8px">
+        <button type="button" class="btn btn-ghost" id="roiSetPrint" style="min-height:40px;font-size:13px">🔤 선택 영역을 인쇄번호 영역으로</button>
+        <button type="button" class="btn btn-ghost" id="roiClearPrint" style="min-height:36px;font-size:12.5px;display:none">인쇄번호 영역 해제</button>
+        <p class="muted" id="roiPrintNote" style="font-size:11.5px;margin:0;line-height:1.5">인쇄번호(PCS 실크) 위치를 한 번 정해 두면, 등록·스캔 때 OCR이 그 영역을 먼저 봅니다. 선택 사항입니다.</p>
         <button type="button" class="btn btn-secondary" id="roiClearAll" style="min-height:40px;font-size:13px">🗑️ 이 사진의 영역 전체 초기화</button>
       </div>
       <p class="roi-hint">이동·확대 모드: 두 손가락 핀치 또는 ➖/➕ 버튼으로 확대, 한 손가락으로 이동합니다.</p>
@@ -1736,6 +1779,7 @@ function draftMetaPayload() {
     connectors: $('regConnectors').value, holes: $('regHoles').value,
     compat: $('regCompat').value, notes: $('regNotes').value,
     photoIds: addPhotoIds.slice(), roisByPhotoId: addRoisByPhotoId,
+    printRois: addPrintRoiByPhotoId,
     selectedPhotoId: regSelectedPhotoId, editId,
     itemId: draftItemId, baseUpdatedAt: editBaseUpdatedAt,
     photoCount: addPhotos.length, cleaned, savedAt: Date.now()
@@ -1796,6 +1840,12 @@ async function restoreDraft() {
     addPhotos = photos;
     addPhotoIds = ids.length === photos.length ? ids : photos.map(() => newPhotoId());
     addRoisByPhotoId = storedRois;
+    if (d.printRois && typeof d.printRois === 'object') {
+      Object.keys(d.printRois).forEach(k => {
+        const r = d.printRois[k];
+        if (ids.includes(k) && r && Number(r.w) > 0 && Number(r.h) > 0) addPrintRoiByPhotoId[k] = { x: Number(r.x) || 0, y: Number(r.y) || 0, w: Number(r.w) || 0, h: Number(r.h) || 0 };
+      });
+    }
     syncPhotoMetaArrays();
     Object.keys(addRoisByPhotoId).forEach(k => {
       if (Array.isArray(addRoisByPhotoId[k])) addRoisByPhotoId[k] = addRoisByPhotoId[k].map((r, i) => normRoi(r, i));
@@ -1828,6 +1878,10 @@ function resetAddForm() {
   editId = null; addPhotos = []; addPhotoIds = []; addRoisByPhotoId = Object.create(null); regSelectedPhotoId = null;
   draftItemId = null; editBaseUpdatedAt = null;
   addPhotoHashes.clear();
+  Object.keys(draftFeatByPid).forEach(k => delete draftFeatByPid[k]);
+  Object.keys(draftPhotoMix).forEach(k => delete draftPhotoMix[k]);
+  Object.keys(draftDupByPid).forEach(k => delete draftDupByPid[k]);
+  Object.keys(addPrintRoiByPhotoId).forEach(k => delete addPrintRoiByPhotoId[k]);
   Object.keys(cleanedByPhotoId).forEach(k => delete cleanedByPhotoId[k]);
   Object.keys(photoOriginalCache).forEach(k => delete photoOriginalCache[k]);
   Object.keys(existingFeatureByPid).forEach(k => delete existingFeatureByPid[k]);
@@ -1837,6 +1891,7 @@ function resetAddForm() {
   ['regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).value = '');
   // v2.3.8: 이전 초안의 경고·추천이 남지 않도록 초기화
   try { renderDupBoardWarn(null); renderOcrSuggest(null); ocrSuggestSeq++; } catch {}
+  try { renderPhotoMixSummary(); renderDupPhotoPanel(); renderCompatChips(); } catch {}
   renderRegThumbs();
 }
 
@@ -1850,6 +1905,10 @@ function loadPartIntoEditor(p) {
   Object.keys(cleanedByPhotoId).forEach(k => delete cleanedByPhotoId[k]);
   Object.keys(photoOriginalCache).forEach(k => delete photoOriginalCache[k]);
   Object.keys(existingFeatureByPid).forEach(k => delete existingFeatureByPid[k]);
+  Object.keys(draftFeatByPid).forEach(k => delete draftFeatByPid[k]);
+  Object.keys(draftPhotoMix).forEach(k => delete draftPhotoMix[k]);
+  Object.keys(draftDupByPid).forEach(k => delete draftDupByPid[k]);
+  Object.keys(addPrintRoiByPhotoId).forEach(k => delete addPrintRoiByPhotoId[k]);
   const photos = [], ids = [];
   const n = Math.max(srcList.length, (p.features || []).length);
   for (let i = 0; i < n; i++) {
@@ -1860,7 +1919,10 @@ function loadPartIntoEditor(p) {
     photos.push(src);
     ids.push(pid);
     addRoisByPhotoId[pid] = ((f && f.rois) || []).map((r, k) => normRoi(r, k));
-    if (f) existingFeatureByPid[pid] = f;
+    if (f && f.printRoi && f.printRoi.w > 0 && f.printRoi.h > 0) {
+      addPrintRoiByPhotoId[pid] = { x: Number(f.printRoi.x) || 0, y: Number(f.printRoi.y) || 0, w: Number(f.printRoi.w) || 0, h: Number(f.printRoi.h) || 0 };
+    }
+    if (f) { existingFeatureByPid[pid] = f; if (!draftFeatByPid[pid]) draftFeatByPid[pid] = f; }
     if (f && f.correct && (f.correct.mode || f.correct.quad)) {
       // ver 2 = 원본이 공용 저장소에 있음(정리본 재생성 가능), 그 외는 v2.3.0 등록본
       const legacy = f.correct.ver !== 2;
@@ -1895,6 +1957,7 @@ function switchTab(tabId) {
   if (tabId !== 'scan') stopLiveCamera();
   if (tabId === 'list') renderPartList();
   if (tabId === 'settings') updateStorageSummary();
+  if (tabId === 'add') { try { renderCompatChips(); renderPhotoMixSummary(); renderDupPhotoPanel(); } catch {} }
 }
 
 // --- Lightbox ---
@@ -2015,6 +2078,167 @@ function roisOf(part, idx) {
 }
 function totalRoiCount(part) {
   return (part?.features || []).reduce((s, f) => s + ((f && Array.isArray(f.rois)) ? f.rois.length : 0), 0);
+}
+
+// ===== v2.3.9 §1: 복수 호환 제품 모델 (DB 스키마 변경 없음) =====
+// parts.compatible 은 원래 자유 텍스트("7PAN-8G, RK13") 한 칸이다. 이 칸을 그대로 쓰되,
+// 쉼표·가운뎃점·슬래시로 나눠 '모델 목록'으로 읽어 화면에서만 구조화한다.
+//  → SQL ALTER·마이그레이션 없이 구버전 앱·다른 기기와 같은 값을 공유한다(기존 데이터 손상 없음).
+const COMPAT_SPLIT = /[,;/·|\n]+/;
+function compatModelsOf(p) {
+  if (!p) return [];
+  let raw = (p.compatibleModels != null) ? p.compatibleModels : p.compatible;
+  let list = [];
+  if (Array.isArray(raw)) list = raw;
+  else {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return [];
+    if (s.startsWith('[')) { try { const j = JSON.parse(s); if (Array.isArray(j)) list = j; } catch {} }
+    if (!list.length) list = s.split(COMPAT_SPLIT);
+  }
+  const out = [];
+  for (const v of list) {
+    const t = String(v == null ? '' : v).trim();
+    if (!t) continue;
+    if (out.some(x => x.toLowerCase() === t.toLowerCase())) continue;
+    out.push(t);
+  }
+  return out;
+}
+function compatTextOf(list) {
+  const out = [];
+  for (const v of (Array.isArray(list) ? list : [])) {
+    const t = String(v == null ? '' : v).trim();
+    if (t && !out.some(x => x.toLowerCase() === t.toLowerCase())) out.push(t);
+  }
+  return out.join(', ');
+}
+// 물리 부품에 연결된 제품 모델 전체 (대표 모델 + 호환 모델, 중복 제거)
+function partModelList(p) {
+  const out = [];
+  const push = m => {
+    const t = String(m == null ? '' : m).trim();
+    if (!t) return;
+    if (out.some(x => x.toLowerCase() === t.toLowerCase())) return;
+    out.push(t);
+  };
+  push(p && p.model);
+  for (const m of compatModelsOf(p)) push(m);
+  return out;
+}
+// 대표 모델을 뺀 '다른 제품 모델' 목록 — 스캔 결과에서 모델을 임의 확정하지 않고 함께 안내하는 데 쓴다
+function partOtherModels(p) {
+  const primary = String((p && p.model) || '').trim().toLowerCase();
+  return partModelList(p).filter(m => m.toLowerCase() !== primary);
+}
+// 편집 중인 입력값에 모델 하나를 추가 (이미 있으면 false)
+function addModelToList(list, model) {
+  const t = String(model == null ? '' : model).trim();
+  if (!t) return false;
+  if ((list || []).some(x => String(x).trim().toLowerCase() === t.toLowerCase())) return false;
+  list.push(t);
+  return true;
+}
+
+// ===== v2.3.9 §3: 사진 지문 — SHA-256(동일 파일) + dHash(지각 해시) =====
+// crypto.subtle 은 http(localhost 외)·구형 브라우저에서 없을 수 있어 순수 JS 구현을 함께 둔다.
+const SHA256_KV = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+function sha256HexBytes(bytes) {
+  const rotr = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0;
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const len = bytes.length;
+  const total = Math.ceil((len + 9) / 64) * 64;
+  const buf = new Uint8Array(total);
+  buf.set(bytes);
+  buf[len] = 0x80;
+  const bitHi = Math.floor(len / 536870912), bitLo = (len * 8) >>> 0;   // 64bit 길이(상위 32bit)
+  buf[total - 8] = (bitHi >>> 24) & 255; buf[total - 7] = (bitHi >>> 16) & 255;
+  buf[total - 6] = (bitHi >>> 8) & 255; buf[total - 5] = bitHi & 255;
+  buf[total - 4] = (bitLo >>> 24) & 255; buf[total - 3] = (bitLo >>> 16) & 255;
+  buf[total - 2] = (bitLo >>> 8) & 255; buf[total - 1] = bitLo & 255;
+  const w = new Uint32Array(64);
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = ((buf[off + i * 4] << 24) | (buf[off + i * 4 + 1] << 16) | (buf[off + i * 4 + 2] << 8) | buf[off + i * 4 + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;
+      const s1 = (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+      const ch = ((e & f) ^ ((~e >>> 0) & g)) >>> 0;
+      const t1 = (h + S1 + ch + SHA256_KV[i] + w[i]) >>> 0;
+      const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map(x => x.toString(16).padStart(8, '0')).join('');
+}
+function sha256HexText(str) {
+  const s = String(str == null ? '' : str);
+  const bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i) & 255;   // dataURL은 ASCII
+  return sha256HexBytes(bytes);
+}
+// dHash(9×8 차분 해시, 64bit hex) — 해상도·압축이 달라도 같은 사진이면 가깝다
+async function photoDhash(src) {
+  try {
+    const img = await loadImageEl(src);
+    if (!img) return '';
+    const c = document.createElement('canvas'); c.width = 9; c.height = 8;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, 9, 8);
+    ctx.drawImage(img, 0, 0, 9, 8);
+    const d = ctx.getImageData(0, 0, 9, 8).data;
+    let bits = '';
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const i = (y * 9 + x) * 4, j = (y * 9 + x + 1) * 4;
+        const l1 = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const l2 = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+        bits += (l1 < l2) ? '1' : '0';
+      }
+    }
+    let hex = '';
+    for (let i = 0; i < 64; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+    return hex;
+  } catch { return ''; }
+}
+async function photoFingerprint(src) {
+  if (!src || typeof src !== 'string') return null;
+  const sha = sha256HexText(src).slice(0, 32);   // 128bit로 충분(DB 용량 절감)
+  const d = await photoDhash(src);
+  if (!sha && !d) return null;
+  return { sha, d };
+}
+function fingerprintOfFeature(f) {
+  return (f && f.ihash && typeof f.ihash === 'object' && (f.ihash.sha || f.ihash.d)) ? f.ihash : null;
+}
+function dhashDistance(a, b) {
+  const A = String(a || ''), B = String(b || '');
+  if (A.length !== 16 || B.length !== 16) return 99;
+  let n = 0;
+  for (let i = 0; i < 16; i++) {
+    let x = (parseInt(A[i], 16) ^ parseInt(B[i], 16)) & 15;
+    while (x) { n += x & 1; x >>= 1; }
+  }
+  return n;
 }
 
 // --- Visual Feature Extraction & Similarity (v2: Rotation/Scale/Brightness Invariant + 2D Similarity RANSAC) ---
@@ -2385,8 +2609,29 @@ function engRms(ps, fn) {
 // 질의(a)의 점을 1차 변환으로 등록(b) 쪽에 투영하고, 반경 R 안의 등록 점 중 기술자 MSE가 TH 이하인
 // 최선 점을 찾아 '맞은 점'으로 센다. 상호 최근접·비율 검사에서 떨어졌지만 기하적으로는 일치하는 점을 회수한다.
 // 좌표계는 compareFeats와 같은 등방(isotropic) 정규 좌표를 쓴다.
-function guidedMatchCount(a, b, T, R, TH) {
+// ===== v2.3.9: 유도 재대응의 다대일 중복 집계 방지 + 변환 기하 타당성 =====
+// 실측(2026-12-04, 게이트 통과 158쌍): 질의 점 하나가 여러 등록 점에 겹쳐도 각각 세던 방식은
+//  80/158쌍에서 1:1 제약보다 많게 셌고(중앙 +1, 최대 +13), 경계(1차 9~12점) 구간에서
+//  다른 기판 쌍이 13점까지 올라 확정 보강 조건에 닿을 수 있었다(역방향). 1:1로 세면 같은 조건의
+//  가림 표본은 19→17점으로 남고(기준 13점 유지), 다른 기판 경계 최대는 13→10점으로 내려간다.
+function guidedGeometryOk(T) {
+  if (!T) return false;
+  const Hm = transformToH3(T);
+  if (!Hm || Hm.length !== 9 || !Hm.every(v => Number.isFinite(v))) return false;
+  const a = Hm[0], b = Hm[1], c = Hm[3], d = Hm[4];
+  const s1 = a * a + b * b + c * c + d * d;
+  const det = a * d - b * c;
+  if (!(det > 0)) return false;                       // 반사·특이 변환 배제
+  const disc = Math.max(0, s1 * s1 - 4 * det * det);
+  const smax = Math.sqrt((s1 + Math.sqrt(disc)) / 2);
+  const smin = Math.sqrt(Math.max(1e-12, (s1 - Math.sqrt(disc)) / 2));
+  const ratio = smax / Math.max(1e-9, smin);           // 특이값 비율 = 비등방 왜곡 정도
+  return smax >= 0.35 && smax <= 2.8 && ratio <= 2.0;
+}
+
+function guidedMatchCount(a, b, T, R, TH, oneToOne) {
   if (!T || !a || !b) return 0;
+  if (oneToOne && !guidedGeometryOk(T)) return 0;   // 기하학적으로 비정상인 변환은 근거로 쓰지 않는다
   const aspA = Number(T.aspA) || Number(a.aspect) || 1;
   const aspB = Number(T.aspB) || Number(b.aspect) || 1;
   const toIso = (pt, asp) => asp >= 1 ? { x: pt.x, y: pt.y / asp } : { x: pt.x * asp, y: pt.y };
@@ -2404,12 +2649,11 @@ function guidedMatchCount(a, b, T, R, TH) {
     return { x: T.ca * p.x - T.sa * p.y + T.tx, y: T.sa * p.x + T.ca * p.y + T.ty };
   };
   const d2 = R * R;
-  let cnt = 0;
+  const cands = [];
   for (let i = 0; i < A.length; i++) {
     const p = toIso(A[i], aspA);
     const u = proj(p);
     if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
-    let best = Infinity;
     const va = A[i].v;
     for (let j = 0; j < Bq.length; j++) {
       const q = Bq[j], dx = q.x - u.x, dy = q.y - u.y;
@@ -2418,9 +2662,21 @@ function guidedMatchCount(a, b, T, R, TH) {
       let sum = 0;
       for (let k = 0; k < va.length; k++) { const e = va[k] - vb[k]; sum += e * e; }
       const mse = sum / va.length;
-      if (mse < best) best = mse;
+      if (mse <= TH) cands.push([mse, i, j]);
     }
-    if (best <= TH) cnt++;
+  }
+  if (!oneToOne) {
+    const seen = new Set();
+    for (const c of cands) seen.add(c[1]);
+    return seen.size;
+  }
+  // 1:1 제약: 기술자 오차가 작은 순서로 질의 점·등록 점을 하나씩만 배정한다(결정적).
+  cands.sort((x, y) => (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2]));
+  const usedA = new Set(), usedB = new Set();
+  let cnt = 0;
+  for (const c of cands) {
+    if (usedA.has(c[1]) || usedB.has(c[2])) continue;
+    usedA.add(c[1]); usedB.add(c[2]); cnt++;
   }
   return cnt;
 }
@@ -2570,7 +2826,7 @@ function compareFeats(a, b) {
       // (1,431쌍 실측: 같은 조건이면 같은 보드 10→16처럼 오르지만, 서로 다른 보드도 5→11~20까지 올라
       //  판정 기준값에 직접 넣으면 오수용이 늘었다. 그래서 '확정 보강' 단계에서만 쓴다.)
       if (transform && matches >= 5 && spread >= 0.15 && (transform.rms == null || transform.rms <= 0.022)) {
-        guidedMatches = guidedMatchCount(a, b, transform, 0.03, 0.25);
+        guidedMatches = guidedMatchCount(a, b, transform, 0.03, 0.25, true);
       }
     } else {
       for (const [p, q] of pairs) {
@@ -2757,13 +3013,19 @@ function applyRoiVerdict(v, roiEval, qualityOk) {
 //  · guided >= 13 이고, 1차보다 4점 이상 더 많은 근거를 보탰다
 //  · 핵심 영역(ROI)이 평가됐다면 불일치로 반대하지 않는다(0.5 이상) — ROI가 '다른 부품'이라고 하면 올리지 않는다
 // 확정→유사 강등, 순위 교체, 판정 임계값에는 관여하지 않는다.
+// ===== v2.3.9: 기하 유도 재대응으로 '확정'을 보강하는 조건 (1:1 계수 기준으로 재산정) =====
+// v2.3.8의 조건(4점 이상 차이)은 다대일 계수(16점)를 전제로 정한 값입니다.
+// 1:1로 세면 같은 가람 표면은 13점, 다른 기판 경계(1차 9~12점) 최대는 10점입니다(2026-12-04 실측).
+//  · 1,431쌍: 다른 기판의 경계 구간 최대 유도 = 10점(다대일 13점) → 13점 기준은 그대로 안전
+//  · PCB 크롭 경로 27장 164쌍: 다른 기판은 '경계 구간 + 유도>=13'에 **0건**, 같은 기판 가람 표본만 해당
+// 그래서 차이 조건만 4점→3점으로 낮추고, 임계값(13점)은 유지합니다.
 function guidedConfirmOk(cand, roiScore) {
   if (!cand) return false;
   const g = Number(cand.guided) || 0;
   const m = Number(cand.matches) || 0;
   if (g < 13) return false;
   if (m < IDENT.minSimilarMatches || m > 12) return false;
-  if (g - m < 4) return false;
+  if (g - m < 3) return false;
   if (roiScore != null && roiScore < IDENT.roiCorroborate) return false;
   return true;
 }
@@ -3113,10 +3375,11 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       guidedConfirm = true;
     }
     const guidedNoteHtml = guidedConfirm
-      ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#eef6ff;border:1px solid #cfe3ff;border-radius:10px">🧩 일부가 가려지거나 기울어 1차 일치가 ${top.matches}점이었습니다. 남은 점들의 기하 대응으로 근거를 보강해 확정했습니다${top.guided ? ` (유도 일치 ${top.guided}점)` : ''}.</div>`
+      ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#eef6ff;border:1px solid #cfe3ff;border-radius:10px">🧩 1차 일치가 ${top.matches}점이었고, 남은 점들의 위치 관계(1:1 대응)로 근거를 보강해 확정했습니다${top.guided ? ` (유도 일치 ${top.guided}점)` : ''}.</div>`
       : '';
+    // v2.3.9: 화면은 '가림·스티커' 여부를 판별하지 않는다 → 원인을 단정하지 않는 문구로 바꿈
     const guidedNoteStaffHtml = guidedConfirm
-      ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#eef6ff;border:1px solid #cfe3ff;border-radius:10px">🧩 번호표·스티커에 일부가 가려졌거나 기울어도, 남은 부분의 일치로 확인했습니다.</div>`
+      ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#eef6ff;border:1px solid #cfe3ff;border-radius:10px">🧩 보이는 부분이 적어도 남은 부분의 일치로 확인했습니다. 번호표·스티커가 보이면 인쇄번호도 함께 대조해 주세요.</div>`
       : '';
     // v2.3.7: 인쇄번호 대조 결과를 확정/유사 안내에 반영 (근거: rec.exact / rec.revision 만)
     if (ocrFix && ocrFix.decision) {
@@ -3195,12 +3458,18 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       // ===== v2.3.5: 일반 직원 결과 화면 =====
       // 판정과 업무 정보(모델·부품·세부 사양)만 표시한다. 특징점·ROI·후보 점수 같은 내부 수치는 넣지 않고,
       // 등록 기준 사진은 기본으로 숨긴 뒤 '대표 사진 보기'를 눌렀을 때 1장만 보여준다. (식별 엔진·판정은 위에서 이미 끝났다)
+      const otherModels = partOtherModels(top.part);
+      const staffHeroTitle = otherModels.length ? esc(top.part.part) : `${esc(top.part.model)} · ${esc(top.part.part)}`;
       const staffSpecRows = [
-        ['제품 모델', top.part.model], ['부품명', top.part.part],
+        ['제품 모델', otherModels.length ? partModelList(top.part).join(' / ') : top.part.model], ['부품명', top.part.part],
         ['인쇄번호', top.part.number], ['제조사', top.part.manufacturer],
         ['기판 외형·색상', top.part.boardShape], ['단자·커넥터', top.part.connectors],
-        ['호환 모델', top.part.compatible], ['특이사항', top.part.notes]
+        ['특이사항', top.part.notes]
       ].filter(([, v]) => v);
+      // v2.3.9: 호환 모델이 여러 개면 특정 모델로 확정하지 않고 목록을 함께 안내한다
+      const staffModelNote = otherModels.length
+        ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:10px">이 부품은 <b>${esc(partModelList(top.part).join(' · '))}</b> 여러 제품에 쓰입니다. 제품 모델은 실물 제품명으로 확인하세요.</div>`
+        : '';
       const staffSpecsHtml = `<div class="staff-specs">${staffSpecRows.map(([k, v]) => `<div class="dl"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
       const staffRefHtml = topRefImg
         ? `<button type="button" class="btn btn-ghost" id="staffRefBtn" style="width:100%;min-height:42px;font-size:13.5px">🖼️ 대표 사진 보기</button><div class="staff-ref-wrap" id="staffRefWrap" hidden><img alt="등록된 대표 사진"><span>등록된 기준 사진 (참고용)</span></div>`
@@ -3210,8 +3479,9 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         rHeader.className = 'result-header ok';
         rHeader.textContent = '확정 식별';
         staffHtml = `
-          <div class="staff-hero ok"><div class="staff-verdict">✓ 확정 식별</div><div class="staff-part">${esc(top.part.model)} · ${esc(top.part.part)}</div></div>
+          <div class="staff-hero ok"><div class="staff-verdict">✓ 확정 식별</div><div class="staff-part">${staffHeroTitle}</div></div>
           ${staffSpecsHtml}
+          ${staffModelNote}
           ${guidedNoteStaffHtml}
           <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
           ${qHtml}${staffRefHtml}`;
@@ -3219,8 +3489,9 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         rHeader.className = 'result-header warn';
         rHeader.textContent = '유사 부품 — 추가 확인 필요';
         staffHtml = `
-          <div class="staff-hero warn"><div class="staff-verdict">유사 부품 · 확인 필요</div><div class="staff-part">1순위 ${esc(top.part.model)} · ${esc(top.part.part)}</div></div>
+          <div class="staff-hero warn"><div class="staff-verdict">유사 부품 · 확인 필요</div><div class="staff-part">1순위 ${staffHeroTitle}</div></div>
           ${staffSpecsHtml}
+          ${staffModelNote}
           ${closeSecond ? `<div class="result-meta" style="padding:10px;background:var(--warn-soft);border:1px solid #fde68a;border-radius:10px"><b>2순위 후보:</b> ${esc(second.part.model)} · ${esc(second.part.part)}<br>두 기판이 비슷합니다. 인쇄번호와 단자를 실물과 대조해 주세요.</div>` : ''}
           <div class="result-meta" style="margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:10px">📷 단자·커넥터와 인쇄번호가 잘 보이게 가까이 다시 촬영하면 더 정확하게 판별합니다.</div>
           <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
@@ -3259,6 +3530,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       rHeader.className = 'result-header ok'; rHeader.textContent = '1. 확정 식별';
       rBody.innerHTML = `
         <div class="result-part-title">${esc(top.part.model)} · ${esc(top.part.part)}</div>
+        ${partOtherModels(top.part).length ? `<div class="result-meta">사용 제품 모델: <b>${esc(partModelList(top.part).join(' · '))}</b> (하나의 물리 부품을 여러 모델에 연결)</div>` : ''}
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
         <div class="result-meta" style="color:var(--ok)">판정 근거: 회전·크기 보정 특징점 ${top.matches}개 기하학 일치${top.pcbUsed ? ' (PCB 영역 크롭 병행 비교)' : ''}</div>
@@ -3272,6 +3544,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       rHeader.textContent = '2. 유사 부품 발견 — 추가 확인 필요';
       rBody.innerHTML = `
         <div class="result-part-title">1순위: ${esc(top.part.model)} · ${esc(top.part.part)}</div>
+        ${partOtherModels(top.part).length ? `<div class="result-meta">사용 제품 모델: <b>${esc(partModelList(top.part).join(' · '))}</b></div>` : ''}
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
         <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 · 공간 일치 ${top.quadCover != null ? `${top.quadCover}/4분면` : '-'} (단자·커넥터 부위 근접 촬영 권장)</div>
@@ -3389,6 +3662,11 @@ function captureLiveFrame() {
 }
 
 const addPhotoHashes = new Set();
+// ===== v2.3.9: 등록 사진 무결성 보조 상태 =====
+const draftFeatByPid = Object.create(null);     // 추가 시 추출한 특징점 재사용(중복 추출 방지)
+const draftPhotoMix = Object.create(null);      // photoId → { state:'ok'|'check'|'insufficient', reason, refName }
+const draftDupByPid = Object.create(null);      // photoId → { kind:'exact'|'near', partId, partName, idx, dist }
+const addPrintRoiByPhotoId = Object.create(null); // photoId → {x,y,w,h} 인쇄번호 전용 영역(선택)
 
 function cropNormalizedRegion(dataUrl, r) {
   return new Promise((resolve, reject) => {
@@ -3849,7 +4127,7 @@ function roiEvidenceHtml(ev) {
   }
   if (!ev.results.length) return '';
   const pct = ev.score != null ? Math.round(ev.score * 100) : 0;
-  const items = ev.results.map(x => `${esc(x.label)}${x.skipped ? '(가림·범위밖)' : ` ${x.matches}점·중요도${x.weight}`}`).join(' · ');
+  const items = ev.results.map(x => `${esc(x.label)}${x.skipped ? '(비교 제외)' : ` ${x.matches}점·중요도${x.weight}`}`).join(' · ');
   if (ev.quality && !ev.quality.ok) {
     return `<div class="result-meta" style="color:var(--muted)">🎯 핵심 영역 비교 ${pct}% — 변환 정확도가 낮아(인라이어 ${ev.quality.inliers}개·오차 ${ev.quality.rms == null ? '-' : ev.quality.rms}) 판정에서 제외했습니다. 인쇄번호로 확인해 주세요.</div>`;
   }
@@ -4079,7 +4357,42 @@ function engGrayCrop(img, box, maxSide, boost) {
   const gray = boost === false ? g : engClahe(g, tw, th);
   return { canvas: engCanvasFromGray(gray, tw, th), w: tw, h: th };
 }
-async function buildOcrCrops(photoDataUrl) {
+// v2.3.9 §6: 등록 사진에 지정된 인쇄번호 영역을 스캔 사진 좌표로 옮긴다(변환 품질이 좋을 때만)
+function partHasPrintRoi(p) {
+  if (!p || !Array.isArray(p.features)) return false;
+  return p.features.some(f => f && f.printRoi && Number(f.printRoi.w) > 0.005 && Number(f.printRoi.h) > 0.005);
+}
+async function scanPrintRoiOf(part, scanFeat, scanAspect) {
+  if (!part || !scanFeat || !Array.isArray(part.features)) return null;
+  let best = null;
+  for (const f of part.features) {
+    if (!f || !f.printRoi || !(Number(f.printRoi.w) > 0.005) || !(Number(f.printRoi.h) > 0.005)) continue;
+    if (!Array.isArray(f.points) || !f.points.length) continue;
+    let s = null;
+    try { s = compareFeats(scanFeat, f); } catch { continue; }
+    if (!s || !s.transform) continue;
+    if (!transformQuality(s.transform).ok) continue;
+    if (!best || s.matches > best.matches) best = { matches: s.matches, T: s.transform, roi: f.printRoi };
+  }
+  if (!best) return null;
+  const box = projectRoiBox(best.roi, best.T, scanAspect || 1);
+  if (!box || !box.centerInside || box.w < 0.02 || box.h < 0.02) return null;
+  return box;
+}
+
+// v2.3.9 §6: 인쇄번호 영역 크롭 상자(정규화 좌표) — 순수 함수(단위 시험 대상)
+function printRoiCropBox(printRoi, pad) {
+  const p = Number(pad == null ? 0.015 : pad);
+  const w0 = Number(printRoi && printRoi.w), h0 = Number(printRoi && printRoi.h);
+  if (!(w0 > 0.005) || !(h0 > 0.005)) return null;
+  let x = Number(printRoi.x) || 0, y = Number(printRoi.y) || 0;
+  x = Math.max(0, Math.min(1 - 0.01, x)); y = Math.max(0, Math.min(1 - 0.01, y));
+  const x0 = Math.max(0, x - p), y0 = Math.max(0, y - p);
+  const w = Math.min(1 - x0, w0 + (x - x0) + Math.min(p, Math.max(0, 1 - (x + w0))));
+  const h = Math.min(1 - y0, h0 + (y - y0) + Math.min(p, Math.max(0, 1 - (y + h0))));
+  return { x: Number(x0.toFixed(4)), y: Number(y0.toFixed(4)), w: Number(Math.max(0.01, w).toFixed(4)), h: Number(Math.max(0.01, h).toFixed(4)) };
+}
+async function buildOcrCrops(photoDataUrl, opts = {}) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('이미지 로드 실패')); i.src = photoDataUrl; });
   const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
   let board = { x: 0, y: 0, w: 1, h: 1 };
@@ -4088,6 +4401,9 @@ async function buildOcrCrops(photoDataUrl) {
     if (pcb && pcb.box && pcb.box.w * pcb.box.h >= 0.05 && pcb.box.w * pcb.box.h <= 0.999) board = pcb.box;
   } catch {}
   const crops = [];
+  // v2.3.9 §6: 관리자가 지정한 인쇄번호 영역이 있으면 가장 먼저 본다 (해상도·적중률이 가장 높음)
+  const prBox = (opts && opts.printRoi) ? printRoiCropBox(opts.printRoi, 0.015) : null;
+  if (prBox) crops.push({ label: '인쇄번호 영역', box: prBox, maxSide: 1800 });
   // ① 기판 상단 띠 — 인쇄번호 실크가 흔히 있는 위치 (가장 빠르고 적중률이 높아 먼저 시도)
   crops.push({ label: '기판 상단', box: { x: board.x, y: board.y, w: board.w, h: Math.max(0.10, board.h * 0.30) }, maxSide: 1500 });
   // ② 기판 전체 (확대)
@@ -4182,7 +4498,7 @@ async function runOcrOnPhoto(photoDataUrl, opts = {}) {
   if (!navigator.onLine) throw new Error('오프라인 상태');
   await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
   const deadline = Date.now() + (opts.timeLimitMs || 14000);
-  const crops = await buildOcrCrops(photoDataUrl);
+  const crops = await buildOcrCrops(photoDataUrl, opts);
   // v2.3.7: 결과를 그리기 전에 쓰는 '빠른 대조'는 앞쪽 4크롭(상단 떠·기판, 0°/180°)만 본다
   if (opts.maxCrops && crops.length > opts.maxCrops) crops.length = opts.maxCrops;
   let best = { text: '', score: -1, label: '' };
@@ -4318,7 +4634,15 @@ async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasSt
     if (pre && pre.rec) { rec = pre.rec; preNote = (pre.decision && pre.decision.note) || ''; }
     else if (lastOcrRes && lastOcrRes.key === photoDataUrl && lastOcrRes.rec) { rec = lastOcrRes.rec; preNote = 'cached'; }
     if (!rec) {
-      const out = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 18000 });
+      // v2.3.9: 1순위 부품에 인쇄번호 영역이 지정되어 있으면 그 영역을 먼저 본다
+      let printRoi = null;
+      try {
+        if (topPart && partHasPrintRoi(topPart)) {
+          const tf = await extractFeatures(photoDataUrl, 260);
+          printRoi = await scanPrintRoiOf(topPart, tf, tf.aspect);
+        }
+      } catch {}
+      const out = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 18000, printRoi });
       const pool = [...candidates, ...partsDB.filter(p => p.status !== 'pending' && !candidates.includes(p))];
       rec = reconcileOcrPrint(out.text, pool, topPart);
     }
@@ -4519,6 +4843,20 @@ function renderRoiBoxes() {
   layer.replaceChildren();
   const list = regRoiList(roiState.photoId);
   list.forEach(r => layer.append(roiBoxEl(r)));
+  // v2.3.9: 인쇄번호 전용 영역(점선) — 일반 핵심 영역과 구분해 표시만 한다
+  const pr = addPrintRoiByPhotoId[roiState.photoId];
+  if (pr && pr.w > 0 && pr.h > 0) {
+    const box = document.createElement('div');
+    box.className = 'roi-box is-print';
+    box.style.left = `${pr.x * 100}%`; box.style.top = `${pr.y * 100}%`;
+    box.style.width = `${pr.w * 100}%`; box.style.height = `${pr.h * 100}%`;
+    box.style.pointerEvents = 'none';
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = '🔤 인쇄번호 영역';
+    box.append(tag);
+    layer.append(box);
+  }
   const n = list.length;
   const idx = addPhotoIds.indexOf(roiState.photoId);
   $('roiHeadCount').textContent = `사진 ${idx + 1} / ${addPhotoIds.length} · 영역 ${n}개${cleanedByPhotoId[roiState.photoId] ? ' · 원본 기준' : ''}`;
@@ -4745,6 +5083,29 @@ function roiBindHandlers() {
     };
     $('roiClearAll').onclick = clearAllForPhoto;
     $('roiResetAll').onclick = clearAllForPhoto;
+    // v2.3.9 §6: 인쇄번호 전용 영역 지정/해제
+    const printNote = $('roiPrintNote'), printClear = $('roiClearPrint');
+    const syncPrintUi = () => {
+      const pr = addPrintRoiByPhotoId[roiState.photoId];
+      if (printClear) printClear.style.display = pr ? '' : 'none';
+      if (printNote) printNote.textContent = pr
+        ? `인쇄번호 영역이 지정되어 있습니다 (${Math.round(pr.w * 100)}% × ${Math.round(pr.h * 100)}%). 사진에서 번호가 잘 보이는 영역을 고른 뒤 다시 누르면 바뀝니다.`
+        : '인쇄번호(PCS 실크) 위치를 한 번 정해 두면 등록·스캔 때 OCR이 그 영역을 먼저 봅니다. 선택 사항입니다.';
+    };
+    syncPrintUi();
+    $('roiSetPrint').onclick = () => {
+      const list = regRoiList(roiState.photoId);
+      const r = list.find(x => x.id === roiState.selId) || (list.length === 1 ? list[0] : null);
+      if (!r) return toast('먼저 인쇄번호 위치를 영역으로 지정해 주세요 (영역을 탭해 선택)');
+      addPrintRoiByPhotoId[roiState.photoId] = { x: r.x, y: r.y, w: r.w, h: r.h };
+      renderRoiBoxes(); refreshThumbBadge(roiState.photoId); try { renderRegThumbs(); } catch {} saveDraft(); syncPrintUi();
+      toast(`"${r.label}" 영역을 인쇄번호 영역으로 지정했습니다 (OCR이 우선 확인)`);
+    };
+    if (printClear) printClear.onclick = () => {
+      delete addPrintRoiByPhotoId[roiState.photoId];
+      renderRoiBoxes(); refreshThumbBadge(roiState.photoId); saveDraft(); syncPrintUi();
+      toast('인쇄번호 영역을 해제했습니다');
+    };
   }
 }
 
@@ -5436,6 +5797,21 @@ function renderRegThumbs() {
     badge.className = 'thumb-roi-badge' + (n ? '' : ' none');
     badge.textContent = `🎯 ${n}개`;
     top.append(idxEl, badge);
+    // v2.3.9: 사진별 상태 배지(정상은 표시하지 않음) + 인쇄번호 영역 표시
+    const mix = draftPhotoMix[id];
+    if (mix && mix.state && mix.state !== 'ok') {
+      const mb = document.createElement('span');
+      mb.className = 'thumb-mix-badge ' + (mix.state === 'check' ? 'check' : 'ins');
+      mb.textContent = mix.state === 'check' ? '⚠️ 확인 필요' : '❔ 비교 불충분';
+      mb.title = mix.reason || '';
+      card.append(mb);
+    }
+    if (addPrintRoiByPhotoId[id]) {
+      const pb = document.createElement('span');
+      pb.className = 'thumb-print-badge';
+      pb.textContent = '🔤 인쇄번호 영역';
+      card.append(pb);
+    }
 
     const img = document.createElement('img');
     img.alt = `부품 사진 ${idx + 1}`;
@@ -5517,6 +5893,10 @@ function removePhotoAt(idx) {
     delete addRoisByPhotoId[id];
     delete cleanedByPhotoId[id];
     delete existingFeatureByPid[id];
+    delete draftFeatByPid[id];
+    delete draftPhotoMix[id];
+    delete draftDupByPid[id];
+    delete addPrintRoiByPhotoId[id];
     idbSet('kv', 'orig:' + id, null).catch(() => {});
   }
   if (regSelectedPhotoId === id) regSelectedPhotoId = addPhotoIds[0] || null;
@@ -5554,12 +5934,30 @@ async function handleAddPhotoFiles(files) {
       addPhotos.push(dataUrl);
       addPhotoIds.push(pid);
       addRoisByPhotoId[pid] = [];
+      draftFeatByPid[pid] = feat;
+      // v2.3.9: 같은 사진 중복 검출 (SHA-256 동일 파일 + dHash 지각 해시)
+      try {
+        const fp = await photoFingerprint(dataUrl);
+        if (fp) {
+          const hits = findPhotoDuplicates(fp, { excludePid: pid });
+          const best = hits.exact[0] || hits.near[0] || null;
+          if (best) {
+            draftDupByPid[pid] = {
+              kind: hits.exact.length ? 'exact' : 'near',
+              partId: best.part.id, partName: `${best.part.model || '미분류'} · ${best.part.part || ''}`, idx: best.idx, dist: best.dist
+            };
+          }
+        }
+      } catch {}
       regSelectedPhotoId = pid;
       added++;
       if (!firstAdded) firstAdded = { src: dataUrl, feat: feat };
     } catch (err) { toast('사진 처리 실패: ' + err.message); }
   }
   renderRegThumbs(); await persistDraftPhotos(); saveDraft();
+  try { renderDupPhotoPanel(); } catch {}
+  // v2.3.9: 사진별 상태(정상/확인 필요/비교 불충분)는 비동기로 계산해 화면을 막지 않는다
+  try { assessDraftPhotoMix().catch(() => {}); } catch {}
   if (limited > 0) toast(`사진은 최대 15장입니다 — ${limited}장은 추가하지 못했습니다`);
   else if (added > 0) toast(`사진 ${addPhotos.length}장 준비됨`);
   else if (dup > 0) toast('이미 추가된 사진과 같은 파일입니다');
@@ -5572,6 +5970,335 @@ async function handleAddPhotoFiles(files) {
     } catch {}
     try { suggestPrintNumber(firstAdded.src); } catch {}
   }
+}
+
+// ===== v2.3.9 §2: 등록 사진 확입 방지 — 사진별 상태(정상/확인 필요/비교 불충분) =====
+// 원칙: 자동 삭제·자동 이동 없음. 판단만 표시하고 관리자가 직접 고른다.
+//  · 다른 부품과 매우 유사(≥22점, v2.3.8 실측으로 정한 값) → 확인 필요(혼입 의심)
+//  · 같은 부품의 기존 사진과 전혀 맞지 않음(<9점, 실측: 다른 기판 최대 8점) → 확인 필요
+//  · 호밍·저조도·부분 촬영처럼 비교 자체가 어려우면 "비교 불충분"으로 따로 표시(오탬 방지)
+const MIX_OTHER_MIN_MATCHES = 22;
+const MIX_OWN_MIN_MATCHES = 9;
+const MIX_INSUFFICIENT_POINTS = 18;
+let mixSeq = 0;
+
+function mixInsufficientReason(f) {
+  if (!f || !Array.isArray(f.points) || !f.points.length) return '특징점을 찾지 못했습니다';
+  if (f.meanLuma < 26) return '사진이 너무 어둡습니다';
+  if (f.meanLuma > 235) return '빛 반사가 너무 강합니다';
+  if (f.lapVar < 35) return '사진이 흐릿합니다';
+  if (f.points.length < MIX_INSUFFICIENT_POINTS) return '기판이 작게 잠혀 비교할 점이 부족합니다';
+  return '';
+}
+
+// 새 사진과 다른 부품(승인됨)의 가장 유사한 사진을 찾는다 (중복 기판 경고와 같은 계산 경로)
+async function bestOtherPartMatch(feat, excludeId) {
+  if (!feat || !Array.isArray(feat.points) || !feat.points.length) return null;
+  const pool = [];
+  for (const p of partsDB) {
+    if (p.status === 'pending') continue;
+    if (excludeId && p.id === excludeId) continue;
+    const fs = p.features || [];
+    const n = Math.max(fs.length, (p.images || []).length);
+    for (let i = 0; i < n; i++) {
+      const f = fs[i];
+      if (f && f.v === 2 && Array.isArray(f.points) && f.points.length) pool.push({ p, idx: i, f });
+    }
+  }
+  if (!pool.length) return null;
+  let entries = pool;
+  try {
+    const st = coarseSelectEntries(feat, pool);
+    if (st && st.entries && st.entries.length) entries = st.entries;
+  } catch {}
+  if (entries.length > DUP_BOARD_MAX_ENTRIES) {
+    const tSig = gridSignature(feat);
+    entries = entries.map(e => ({ e, cs: tSig ? coarseScore(tSig, e.f) : 0 }))
+      .sort((a, b) => b.cs - a.cs).slice(0, DUP_BOARD_MAX_ENTRIES).map(x => x.e);
+  }
+  let best = null;
+  for (const e of entries) {
+    let s = null;
+    try { s = compareFeats(feat, e.f); } catch { continue; }
+    if (!s) continue;
+    if (!best || s.matches > best.matches) best = { part: e.p, idx: e.idx, matches: s.matches, pointScore: s.pointScore, spread: s.spread, quadCover: s.quadCover, s };
+  }
+  return best;
+}
+
+// 같은 부품의 '기존 사진'들과 비교해 가장 높은 일치점을 돌려준다
+function bestOwnPhotoMatch(feat, ownPart, excludePid) {
+  if (!feat || !ownPart || !Array.isArray(ownPart.features)) return null;
+  let best = null;
+  for (let i = 0; i < ownPart.features.length; i++) {
+    const f = ownPart.features[i];
+    if (!f || !Array.isArray(f.points) || !f.points.length) continue;
+    if (excludePid && f.photoId === excludePid) continue;
+    let s = null;
+    try { s = compareFeats(feat, f); } catch { continue; }
+    if (!s) continue;
+    if (!best || s.matches > best.matches) best = { idx: i, matches: s.matches, s };
+  }
+  return best;
+}
+
+// 현재 초안의 사진마다 상태를 계산해 draftPhotoMix에 적는다 (저장을 막지 않는다)
+async function assessDraftPhotoMix() {
+  const seq = ++mixSeq;
+  const ownPart = editId ? partsDB.find(p => p.id === editId) : null;
+  const out = Object.create(null);
+  for (let i = 0; i < addPhotoIds.length; i++) {
+    const pid = addPhotoIds[i];
+    const src = addPhotos[i];
+    if (!pid || !src) continue;
+    let feat = draftFeatByPid[pid] || existingFeatureByPid[pid] || null;
+    if (!feat || !Array.isArray(feat.points) || !feat.points.length) {
+      try {
+        const s = src.startsWith('data:') ? src : await resolveImageSrc(src);
+        if (s) { feat = await extractFeatures(s, 260); draftFeatByPid[pid] = feat; }
+      } catch {}
+    }
+    if (seq !== mixSeq) return;   // 더 새 계산이 시작됨
+    const bad = mixInsufficientReason(feat);
+    if (bad) { out[pid] = { state: 'insufficient', reason: bad }; continue; }
+    // ① 다른 부품과 매우 유사한가
+    let other = null;
+    try { other = await bestOtherPartMatch(feat, editId || null); } catch {}
+    if (seq !== mixSeq) return;
+    if (other && other.matches >= MIX_OTHER_MIN_MATCHES && structuralEvidenceOk({ matches: other.matches, spread: other.spread, quadCover: other.quadCover })) {
+      out[pid] = { state: 'check', reason: `다른 부품(${other.part.model || '미분류'} · ${other.part.part || ''})의 기판과 매우 유사함 (${other.matches}점)`, partId: other.part.id, kind: 'other' };
+      continue;
+    }
+    // ② 같은 부품의 기존 사진과 맞지 않는가
+    const own = bestOwnPhotoMatch(feat, ownPart, pid);
+    if (own && own.matches < MIX_OWN_MIN_MATCHES) {
+      out[pid] = { state: 'check', reason: `이 부품의 기존 사진과 거의 맞지 않습니다 (최대 ${own.matches}점) — 다른 기판 사진이 섮였는지 확인하세요`, kind: 'own' };
+      continue;
+    }
+    out[pid] = { state: 'ok', reason: own ? `이 부품의 기존 사진과 ${own.matches}점 일치` : (other ? `다른 부품과 구분됨(최대 ${other.matches}점)` : '비교할 다른 사진 없음') };
+  }
+  if (seq !== mixSeq) return;
+  Object.keys(draftPhotoMix).forEach(k => delete draftPhotoMix[k]);
+  Object.assign(draftPhotoMix, out);
+  try { renderRegThumbs(); renderPhotoMixSummary(); } catch {}
+}
+
+function photoMixLabel(st) {
+  if (st === 'check') return '⚠️ 확인 필요';
+  if (st === 'insufficient') return '❔ 비교 불충분';
+  return '✓ 정상';
+}
+
+// ===== v2.3.9 §1: 호환 모델 칩 (등록 화면) =====
+function knownModelNames() {
+  const out = ['7PAN-8G', 'RK13', 'RK15'];
+  for (const p of partsDB) {
+    const m = String(p.model || '').trim();
+    if (m && !out.some(x => x.toLowerCase() === m.toLowerCase())) out.push(m);
+    for (const c of compatModelsOf(p)) if (!out.some(x => x.toLowerCase() === c.toLowerCase())) out.push(c);
+  }
+  return out;
+}
+function renderCompatChips() {
+  const box = $('compatChips');
+  if (!box) return;
+  const modelEl = $('regModel');
+  const primary = String(modelEl ? modelEl.value : '').trim().toLowerCase();
+  const cur = compatModelsOf({ compatible: ($('regCompat') ? $('regCompat').value : '') });
+  box.replaceChildren();
+  const models = knownModelNames().filter(m => m.toLowerCase() !== primary);
+  for (const m of cur) if (!models.some(x => x.toLowerCase() === m.toLowerCase())) models.push(m);
+  if (!models.length) { box.hidden = true; return; }
+  for (const m of models.slice(0, 12)) {
+    const on = cur.some(x => x.toLowerCase() === m.toLowerCase());
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (on ? ' on' : '');
+    b.textContent = (on ? '✓ ' : '+ ') + m;
+    b.onclick = () => toggleCompatModel(m);
+    box.append(b);
+  }
+  box.hidden = false;
+}
+function toggleCompatModel(m) {
+  const el = $('regCompat');
+  if (!el) return;
+  const cur = compatModelsOf({ compatible: el.value });
+  const i = cur.findIndex(x => x.toLowerCase() === String(m).toLowerCase());
+  if (i >= 0) cur.splice(i, 1); else cur.push(m);
+  el.value = compatTextOf(cur);
+  renderCompatChips();
+  try { saveDraft(); } catch {}
+}
+
+function renderPhotoMixSummary() {
+  const box = $('photoMixSummary');
+  if (!box) return;
+  const ids = addPhotoIds.filter(Boolean);
+  if (!ids.length) { box.hidden = true; box.replaceChildren(); return; }
+  const states = ids.map(id => (draftPhotoMix[id] || {}).state || 'unknown');
+  const nCheck = states.filter(s => s === 'check').length;
+  const nIns = states.filter(s => s === 'insufficient').length;
+  const nOk = states.filter(s => s === 'ok').length;
+  box.replaceChildren();
+  const head = document.createElement('b');
+  head.textContent = `사진 상태: 정상 ${nOk} · 확인 필요 ${nCheck} · 비교 불충분 ${nIns}`;
+  box.append(head);
+  if (nCheck) {
+    const ul = document.createElement('div');
+    ids.forEach((id, i) => {
+      const st = draftPhotoMix[id];
+      if (!st || st.state !== 'check') return;
+      const row = document.createElement('div');
+      row.className = 'mix-row';
+      row.textContent = `사진 ${i + 1}: ${st.reason}`;
+      box.append(row);
+    });
+    const note = document.createElement('div');
+    note.className = 'mix-note';
+    note.textContent = '자동으로 삭제·이동하지 않았습니다. 사진을 비교해 확인한 뒤 직접 정리해 주세요.';
+    box.append(note);
+  }
+  if (nIns) {
+    const ids2 = ids.filter(id => (draftPhotoMix[id] || {}).state === 'insufficient');
+    const row = document.createElement('div');
+    row.className = 'mix-note';
+    row.textContent = '비교 불충분: ' + ids2.map(id => `사진 ${ids.indexOf(id) + 1}(${draftPhotoMix[id].reason})`).join(', ') + ' — 이 사진들은 판단하지 않았습니다(정상 촬영 예외일 수 있음).';
+    box.append(row);
+  }
+  box.hidden = false;
+}
+
+// ===== v2.3.9 §3: 동일 사진 중복 검출 (SHA-256 + dHash) =====
+// 실측(2026-12-04, 실제 촬영본 6변형): 같은 사진의 재압축·축소·밝기 변화 = dHash 0~3점
+//  서로 다른 기판 = 21점 이상. 크롭·회전은 일부러 잡지 않는다(다른 사진이므로).
+const DUP_PHOTO_DHASH_MAX = 6;
+
+function findPhotoDuplicates(fp, opts = {}) {
+  const out = { exact: [], near: [] };
+  if (!fp) return out;
+  const excludePid = opts.excludePid || null;
+  const poolParts = Array.isArray(opts.parts) ? opts.parts : partsDB;
+  for (const p of poolParts) {
+    if (!p || p.status === 'pending') continue;
+    if (opts.excludePartId && p.id === opts.excludePartId) continue;
+    const fs = p.features || [];
+    for (let i = 0; i < fs.length; i++) {
+      const f = fs[i];
+      if (!f) continue;
+      if (excludePid && f.photoId === excludePid) continue;
+      const h = fingerprintOfFeature(f);
+      if (!h) continue;
+      if (fp.sha && h.sha && fp.sha === h.sha) { out.exact.push({ part: p, idx: i, dist: 0 }); continue; }
+      if (fp.d && h.d) {
+        const d = dhashDistance(fp.d, h.d);
+        if (d <= DUP_PHOTO_DHASH_MAX) out.near.push({ part: p, idx: i, dist: d });
+      }
+    }
+  }
+  out.exact.sort((a, b) => a.dist - b.dist);
+  out.near.sort((a, b) => a.dist - b.dist);
+  return out;
+}
+
+function renderDupPhotoPanel() {
+  const box = $('dupPhotoPanel');
+  if (!box) return;
+  const items = addPhotoIds.map((id, i) => ({ id, i, hit: draftDupByPid[id] })).filter(x => x.hit);
+  box.replaceChildren();
+  if (!items.length) { box.hidden = true; return; }
+  const head = document.createElement('b');
+  head.textContent = '🔁 이미 등록된 사진과 같은 사진이 있습니다';
+  box.append(head);
+  items.forEach(({ id, i, hit }) => {
+    const name = `${hit.partName || ''}`.trim();
+    const row = document.createElement('div');
+    row.className = 'dup-photo-row';
+    const t = document.createElement('div');
+    t.className = 'mix-row';
+    t.textContent = hit.kind === 'exact'
+      ? `사진 ${i + 1}: "${name}"에 이미 등록된 것과 같은 파일입니다`
+      : `사진 ${i + 1}: "${name}"의 등록 사진과 거의 같습니다 (dHash 차이 ${hit.dist}비트)`;
+    const acts = document.createElement('div');
+    acts.className = 'dup-actions';
+    const bMove = document.createElement('button');
+    bMove.type = 'button'; bMove.className = 'btn btn-secondary';
+    bMove.textContent = '기존 부품에 이 사진 추가';
+    bMove.onclick = () => moveDraftPhotoToExisting(hit.partId, i);
+    const bOpen = document.createElement('button');
+    bOpen.type = 'button'; bOpen.className = 'btn btn-ghost';
+    bOpen.textContent = '기존 부품 열기';
+    bOpen.onclick = () => { listNav.level = 'detail'; listNav.partId = hit.partId; listNav.from = 'parts'; switchTab('list'); };
+    const bKeep = document.createElement('button');
+    bKeep.type = 'button'; bKeep.className = 'btn btn-ghost';
+    bKeep.textContent = '그대로 두기';
+    bKeep.onclick = () => { delete draftDupByPid[id]; renderDupPhotoPanel(); };
+    acts.append(bMove, bOpen, bKeep);
+    row.append(t, acts);
+    box.append(row);
+  });
+  const note = document.createElement('div');
+  note.className = 'mix-note';
+  note.textContent = '이동하면 원본·핵심 영역·특징점·정리 정보가 그대로 보존됩니다. 자동으로 옮기지 않습니다.';
+  box.append(note);
+  box.hidden = false;
+}
+
+// 초안 사진 1장을 기존 부품으로 옴긴다 (원본·ROI·특징점·cleanFeat·photoId·correct 보존)
+async function moveDraftPhotoToExisting(targetId, photoIdx) {
+  if (!isAdmin) return toast('관리자만 사진을 이동할 수 있습니다');
+  const target = partsDB.find(p => p.id === targetId);
+  if (!target) return toast('대상 부품을 찾지 못했습니다');
+  const pid = addPhotoIds[photoIdx];
+  const src = addPhotos[photoIdx];
+  if (!pid || !src) return;
+  if (isServerMode() && !navigator.onLine) return toast('공용 서버 이동은 인터넷 연결이 필요합니다');
+  const ok = await confirmAction('사진 이동', `사진 ${photoIdx + 1}을(를) "${target.model} · ${target.part}" 부품에 추가하고 이 초안에서는 빼겠습니까?`, '이동', false);
+  if (!ok) return;
+  toast('사진을 옮기는 중...');
+  const prevMeta = existingFeatureByPid[pid] || draftFeatByPid[pid] || null;
+  let media;
+  try {
+    media = await buildPartMediaPayload(target.id, [src], null, {
+      pids: [pid],
+      roisById: addRoisByPhotoId,
+      cleanById: cleanedByPhotoId,
+      prevByPid: { [pid]: prevMeta },
+      printRoiById: addPrintRoiByPhotoId
+    });
+  } catch (err) { return toast('사진 이동 준비 실패: ' + err.message); }
+  ensurePartPhotoMeta(target);
+  const nowIso = new Date().toISOString();
+  const newImages = (target.images || []).concat(media.finalImages || []);
+  const newThumbs = (target.thumbs || []).concat(media.finalThumbs || []);
+  const newFeatures = (target.features || []).concat(media.finalFeatures || []);
+  newFeatures.forEach((f, i) => { if (!f.photoId) f.photoId = newPhotoId() + '_' + i; });
+  if (newFeatures[0]) newFeatures[0].photoIds = newFeatures.map(f => f.photoId);
+  const payload = {
+    images: newImages, thumbs: newThumbs, features: newFeatures,
+    image_bytes: Number(target.image_bytes || 0) + Number(media.totalBytes || 0),
+    updated_by: sbSession && sbSession.user ? sbSession.user.id : null,
+    updated_at: nowIso
+  };
+  if (isServerMode()) {
+    try {
+      const cond = target.updated_at ? `&updated_at=eq.${encodeURIComponent(target.updated_at)}` : '';
+      const rows = await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(target.id)}${cond}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify(payload)
+      });
+      if (Array.isArray(rows) && rows.length === 0) return toast('이동하지 않았습니다 — 다른 기기에서 먼저 수정된 부품입니다. 목록에서 최신 내용을 확인해 주세요');
+      await logAudit(target.id, 'UPDATE', `사진 이동 추가 (${pid})`);
+    } catch (err) { return toast('사진 이동 실패: ' + err.message); }
+  }
+  target.images = newImages; target.thumbs = newThumbs; target.features = newFeatures;
+  target.image_bytes = payload.image_bytes; target.updated_at = nowIso;
+  // 초안에서 제거 (이동이 끝난 뒤에만)
+  removePhotoAt(photoIdx);
+  delete draftDupByPid[pid];
+  try { renderDupPhotoPanel(); renderPhotoMixSummary(); } catch {}
+  await saveDB();
+  toast(`사진을 "${target.model} · ${target.part}" 부품으로 옮겼습니다 (원본·핵심 영역·특징점 유지)`);
 }
 
 // ===== v2.3.8: (1) 중복/유사 기판 사전 경고 =====
@@ -5631,6 +6358,19 @@ function renderDupBoardWarn(hit) {
     listNav.level = 'detail'; listNav.partId = hit.part.id; listNav.from = 'parts';
     switchTab('list');
   };
+  // v2.3.9: 대표 모델만 다른 경우 — 새 부품으로 또 만들지 않고 기존 부품의 호환 모델로 붙인다
+  const curModel = String($('regModel') ? $('regModel').value : '').trim();
+  const sameModel = curModel && String(hit.part.model || '').trim().toLowerCase() === curModel.toLowerCase();
+  if (curModel && !sameModel && !partModelList(hit.part).some(m => m.toLowerCase() === curModel.toLowerCase())) {
+    const bCompat = document.createElement('button');
+    bCompat.type = 'button'; bCompat.className = 'btn btn-secondary';
+    bCompat.textContent = `"${curModel}" 을 호환 모델로 추가`;
+    bCompat.onclick = async () => {
+      await addCompatModelToPart(hit.part.id, curModel);
+      renderDupBoardWarn(null);
+    };
+    acts.append(bCompat);
+  }
   const keepB = document.createElement('button');
   keepB.type = 'button'; keepB.className = 'btn btn-ghost';
   keepB.textContent = '다른 부품으로 계속 등록';
@@ -5638,6 +6378,36 @@ function renderDupBoardWarn(hit) {
   acts.append(openB, keepB);
   box.append(b, t, acts);
   box.hidden = false;
+}
+
+// v2.3.9 §1: 기존 부품에 호환 모델만 추가 (새 부품 생성 없이) — 대표 모델·부품명은 그대로
+async function addCompatModelToPart(partId, model) {
+  if (!isAdmin) return toast('관리자만 수정할 수 있습니다');
+  const target = partsDB.find(p => p.id === partId);
+  const m = String(model || '').trim();
+  if (!target || !m) return toast('대상 부품 또는 모델명이 없습니다');
+  if (String(target.model || '').trim().toLowerCase() === m.toLowerCase()) return toast('대표 모델과 같은 모델입니다');
+  const list = compatModelsOf(target);
+  if (!addModelToList(list, m)) return toast('이미 호환 모델로 등록되어 있습니다');
+  const text = compatTextOf(list);
+  const nowIso = new Date().toISOString();
+  if (isServerMode()) {
+    if (!navigator.onLine) return toast('공용 서버 저장은 인터넷 연결이 필요합니다');
+    try {
+      const cond = target.updated_at ? `&updated_at=eq.${encodeURIComponent(target.updated_at)}` : '';
+      const rows = await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(partId)}${cond}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ compatible: text, updated_at: nowIso, updated_by: sbSession && sbSession.user ? sbSession.user.id : null })
+      });
+      if (Array.isArray(rows) && rows.length === 0) return toast('저장하지 않았습니다 — 다른 기기에서 먼저 수정된 부품입니다');
+      await logAudit(partId, 'UPDATE', `호환 모델 추가 ${m}`);
+    } catch (err) { return toast('호환 모델 저장 실패: ' + err.message); }
+  }
+  target.compatible = text;
+  target.updated_at = nowIso;
+  try { await saveDB(); } catch {}
+  toast(`"${m}" 을(를) ${target.model || ''} · ${target.part || ''} 의 호환 모델로 추가했습니다`);
+  try { renderCompatChips(); } catch {}
 }
 
 // ===== v2.3.8: (2) 인쇄번호 OCR 자동 추천 =====
@@ -5688,7 +6458,10 @@ async function suggestPrintNumber(photoSrc) {
   const seq = ++ocrSuggestSeq;
   renderOcrSuggest({ loading: true });
   try {
-    const res = await runOcrOnPhoto(photoSrc, { maxCrops: 2, timeLimitMs: 7000 });
+    // v2.3.9: 그 사진에 인쇄번호 영역이 지정되어 있으면 그 영역만 먼저 읽는다
+    const pid = addPhotoIds.find(id => regPhotoSrcById(id) === photoSrc);
+    const printRoi = pid ? addPrintRoiByPhotoId[pid] : null;
+    const res = await runOcrOnPhoto(photoSrc, { maxCrops: printRoi ? 1 : 2, timeLimitMs: 7000, printRoi });
     if (seq !== ocrSuggestSeq) return;
     if ($('regNumber') && $('regNumber').value.trim()) { renderOcrSuggest(null); return; }
     const toks = (res && Array.isArray(res.tokens) && res.tokens.length) ? res.tokens : findPrintTokens((res && res.text) || '');
@@ -5730,7 +6503,7 @@ function partMetaLine(p) {
 function detailMetaRows(p) {
   const rows = [
     ['인쇄번호', p.number], ['제조사', p.manufacturer], ['기판 외형·색상', p.boardShape],
-    ['단자·커넥터', p.connectors], ['피스 구멍', p.mountingHoles], ['호환 모델', p.compatible],
+    ['단자·커넥터', p.connectors], ['피스 구멍', p.mountingHoles], ['호환 모델', partOtherModels(p).join(', ') || p.compatible],
     ['특이사항·AS 메모', p.notes]
   ].filter(([, v]) => v);
   return rows;
@@ -6444,11 +7217,287 @@ $('btnClearServerCfg').onclick = async () => {
 function diagLogPayload() {
   const log = Array.isArray(window.__fixaiScanLog) ? window.__fixaiScanLog.slice(-30) : [];
   return JSON.stringify({
-    app: 'FIX AI', version: 'v2.3.2', exportedAt: new Date().toISOString(),
+    app: 'FIX AI', version: 'v2.3.9', exportedAt: new Date().toISOString(),
     mode: isServerMode() ? 'server' : 'local', online: navigator.onLine,
     admin: isAdmin, ua: navigator.userAgent, scans: log
   }, null, 2);
 }
+
+// ===== v2.3.9 §4: 관리자 데이터 품질 진단 (자동 수정 금지 · 확인·수동 조치) =====
+// 점검 항목: ①중복 의심 부품 ②다른 기판 혼입 의심 사진 ③동일 사진 중복 ④인쇄번호 미등록
+//            ⑥상호 구분이 어려운 유사 기판 ⑦식별 실패·오식별 의심  (+⑤사진 부족)
+// 모든 판정은 '후보 알림'이며 아무것도 지우거나 고치지 않는다.
+const qualityFpCache = new WeakMap();
+
+function qualityPartName(p) { return `${p.model || '미분류'} · ${p.part || ''}`.trim(); }
+
+async function qualityFingerprints(parts, budgetMs) {
+  // 저장된 지문을 우선 쓰고, 없으면 썸네일에서 계산한다(기기 안에서만, 전송 없음)
+  const t0 = performance.now();
+  let computed = 0, missing = 0, budgetHit = false;
+  for (const p of parts) {
+    const fs = Array.isArray(p.features) ? p.features : [];
+    for (let i = 0; i < fs.length; i++) {
+      const f = fs[i];
+      if (!f) continue;
+      let h = fingerprintOfFeature(f) || qualityFpCache.get(f) || null;
+      if (h) { qualityFpCache.set(f, h); continue; }
+      if (performance.now() - t0 > budgetMs) { budgetHit = true; missing++; continue; }
+      const src = (p.thumbs && p.thumbs[i]) || ((p.images && p.images[i]) || '');
+      if (!src) { missing++; continue; }
+      try {
+        h = await photoFingerprint(src);
+        if (h) { f.ihash = h; qualityFpCache.set(f, h); computed++; } else missing++;
+      } catch { missing++; }
+    }
+  }
+  return { computed, missing, budgetHit, ms: Math.round(performance.now() - t0) };
+}
+
+function qualityPairCandidates(parts, minCoarse) {
+  // 부품 쌍을 1차 grid 서명으로 줄인다 (전체 쌍 O(n²) 비교 방지)
+  const sigs = [];
+  for (const p of parts) {
+    const fs = Array.isArray(p.features) ? p.features : [];
+    for (let i = 0; i < fs.length; i++) {
+      const s = fs[i] ? gridSignature(fs[i]) : null;
+      if (s) sigs.push({ p, idx: i, sig: s });
+    }
+  }
+  const byPart = new Map();
+  for (const e of sigs) {
+    if (!byPart.has(e.p.id)) byPart.set(e.p.id, []);
+    byPart.get(e.p.id).push(e);
+  }
+  const out = [];
+  const list = [...byPart.values()];
+  for (let a = 0; a < list.length; a++) {
+    for (let b = a + 1; b < list.length; b++) {
+      let best = -1, bi = -1, bj = -1;
+      for (const x of list[a]) {
+        const tSig = x.sig;
+        for (const y of list[b]) {
+          let m = -1;
+          for (let r = 0; r < 4; r++) {
+            const idx = GRID_ROT[r];
+            let dot = 0;
+            for (let k = 0; k < 48; k++) dot += tSig[k] * y.sig[idx[k]];
+            if (dot > m) m = dot;
+          }
+          if (m > best) { best = m; bi = x.idx; bj = y.idx; }
+        }
+      }
+      if (best >= minCoarse) out.push({ a: list[a][0].p, b: list[b][0].p, coarse: Number(best.toFixed(3)), ai: bi, bj });
+    }
+  }
+  out.sort((x, y) => y.coarse - x.coarse);
+  return out;
+}
+
+async function runDataQualityScan() {
+  const btn = $('btnQualityScan'), status = $('qualityStatus'), box = $('qualityReport');
+  if (btn) btn.disabled = true;
+  const setStatus = t => { if (status) status.textContent = t; };
+  try {
+    const t0 = performance.now();
+    setStatus('점검 중… (등록 부품·사진 지문 확인)');
+    await new Promise(r => setTimeout(r, 0));
+    const parts = partsDB.filter(p => p.status !== 'pending');
+    const res = {
+      at: new Date().toISOString(), parts: parts.length, photos: 0,
+      noNumber: [], fewPhotos: [], samePhotos: [], dupParts: [], similarPairs: [], mixedPhotos: [], scanIssues: [],
+      fp: null, ms: 0
+    };
+    for (const p of parts) res.photos += Math.max((p.images || []).length, (p.features || []).length);
+
+    // ④ 인쇄번호 미등록 / ⑤ 사진 부족
+    for (const p of parts) {
+      if (!String(p.number || '').trim()) res.noNumber.push(p);
+      const n = (p.images || []).length;
+      if (n < 2) res.fewPhotos.push({ p, n });
+    }
+
+    // ③ 동일 사진 중복 (SHA-256 동일 파일 + dHash 근접)
+    setStatus('점검 중… (동일 사진 중복)');
+    res.fp = await qualityFingerprints(parts, 8000);
+    const seen = [];
+    for (const p of parts) {
+      const fs = Array.isArray(p.features) ? p.features : [];
+      for (let i = 0; i < fs.length; i++) {
+        const h = fingerprintOfFeature(fs[i]) || qualityFpCache.get(fs[i]);
+        if (!h) continue;
+        seen.push({ p, idx: i, h });
+      }
+    }
+    for (let i = 0; i < seen.length; i++) {
+      for (let j = i + 1; j < seen.length; j++) {
+        const A = seen[i], B = seen[j];
+        let kind = null, dist = 99;
+        if (A.h.sha && B.h.sha && A.h.sha === B.h.sha) { kind = 'exact'; dist = 0; }
+        else if (A.h.d && B.h.d) {
+          const d = dhashDistance(A.h.d, B.h.d);
+          if (d <= DUP_PHOTO_DHASH_MAX) { kind = 'near'; dist = d; }
+        }
+        if (kind) res.samePhotos.push({ a: A.p, ai: A.idx, b: B.p, bi: B.idx, kind, dist, samePart: A.p.id === B.p.id });
+      }
+    }
+
+    // ① 중복 의심 부품 / ⑥ 유사 기판 — 1차 서명으로 후보를 줄인 뒤 특징점 비교
+    setStatus('점검 중… (부품 쌍 비교)');
+    await new Promise(r => setTimeout(r, 0));
+    const cand = qualityPairCandidates(parts, 0.35).slice(0, 240);
+    let compared = 0;
+    for (const c of cand) {
+      const fa = c.a.features?.[c.ai], fb = c.b.features?.[c.bj];
+      if (!fa || !fb) continue;
+      let s = null;
+      try { s = compareFeats(fa, fb); } catch { continue; }
+      compared++;
+      if (!s || !s.matches) continue;
+      const rec = { a: c.a, b: c.b, matches: s.matches, spread: s.spread, quad: s.quadCover };
+      if (s.matches >= MIX_OTHER_MIN_MATCHES && structuralEvidenceOk({ matches: s.matches, spread: s.spread, quadCover: s.quadCover })) res.dupParts.push(rec);
+      else if (s.matches >= IDENT.minSimilarMatches) res.similarPairs.push(rec);
+      if (performance.now() - t0 > 45000) break;   // 기기에서 너무 오래 걸리지 않도록 상한
+    }
+    res.dupParts.sort((x, y) => y.matches - x.matches);
+    res.similarPairs.sort((x, y) => y.matches - x.matches);
+    res.comparedPairs = compared;
+
+    // ② 다른 기판 혼입 의심 사진 — 같은 부품 안에서 서로 맞지 않는 사진 (저조도·호밍은 '판단 보류')
+    setStatus('점검 중… (부품 안 사진 일관성)');
+    for (const p of parts) {
+      const fs = Array.isArray(p.features) ? p.features : [];
+      if (fs.length < 2) continue;
+      for (let i = 0; i < fs.length; i++) {
+        const f = fs[i];
+        if (!f || !Array.isArray(f.points) || !f.points.length) continue;
+        if (mixInsufficientReason(f)) continue;    // 비교 불충분은 판단하지 않는다
+        let best = 0;
+        for (let j = 0; j < fs.length; j++) {
+          if (i === j || !fs[j]) continue;
+          let s = null;
+          try { s = compareFeats(f, fs[j]); } catch { continue; }
+          if (s && s.matches > best) best = s.matches;
+        }
+        if (best && best < MIX_OWN_MIN_MATCHES) res.mixedPhotos.push({ p, idx: i, best });
+        if (performance.now() - t0 > 60000) break;
+      }
+    }
+
+    // ⑦ 식별 실패·오식별 의심 (기기 메모리의 최근 스캔 기록 + 신고)
+    try {
+      const log = Array.isArray(window.__fixaiScanLog) ? window.__fixaiScanLog : [];
+      res.scanIssues = log.filter(x => x && x.verdict !== 'strong').slice(-20).map(x => ({
+        at: x.at, verdict: x.verdict, ms: x.ms,
+        top: (x.top && x.top[0]) ? `${x.top[0].model || ''} · ${x.top[0].part || ''} (${x.top[0].matches}점)` : '후보 없음'
+      }));
+    } catch {}
+    try {
+      const reps = JSON.parse(localStorage.getItem('fixai_misid_reports') || '[]');
+      res.misidReports = Array.isArray(reps) ? reps.slice(0, 10) : [];
+    } catch { res.misidReports = []; }
+
+    res.ms = Math.round(performance.now() - t0);
+    renderQualityReport(res);
+    setStatus(`점검 완료 — ${res.ms}ms · 부품 ${res.parts}개 · 사진 ${res.photos}장 · 쌍 비교 ${res.comparedPairs || 0}건${res.fp && res.fp.budgetHit ? ' · 사진 지문 일부는 시간 관계로 다음 점검에서 계산' : ''}`);
+    window.__fixaiQuality = res;
+    return res;
+  } catch (err) {
+    setStatus('점검 실패: ' + (err && err.message ? err.message : err));
+    return null;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderQualityReport(res) {
+  const box = $('qualityReport');
+  if (!box) return;
+  box.replaceChildren();
+  if (!res) return;
+  const openPart = p => {
+    listNav.level = 'detail'; listNav.partId = p.id; listNav.from = 'parts';
+    switchTab('list');
+  };
+  const card = (title, sub, cls, rows) => {
+    const el = document.createElement('div');
+    el.className = 'quality-item ' + (cls || '');
+    const h = document.createElement('h4');
+    h.textContent = title;
+    el.append(h);
+    const s = document.createElement('div');
+    s.className = 'q-sub';
+    s.textContent = sub;
+    el.append(s);
+    if (rows && rows.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'q-rows';
+      rows.slice(0, 30).forEach(r => wrap.append(r));
+      el.append(wrap);
+    }
+    box.append(el);
+    return el;
+  };
+  const row = (text, partsToOpen) => {
+    const d = document.createElement('div');
+    d.className = 'q-row';
+    const t = document.createElement('span');
+    t.textContent = text;
+    d.append(t);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-ghost';
+    b.textContent = '열기';
+    b.onclick = () => openPart(partsToOpen);
+    d.append(b);
+    return d;
+  };
+
+  card(`① 중복 의심 부품`, res.dupParts.length ? `${res.dupParts.length}쌍 — 같은 기판을 다른 이름으로 등록했을 가능성이 있습니다(22점 이상). 하나로 합치거나 이름을 정리하세요.` : '해당 없음',
+    res.dupParts.length ? 'warn' : 'ok',
+    res.dupParts.map(x => row(`${qualityPartName(x.a)} ↔ ${qualityPartName(x.b)} · ${x.matches}점`, x.a)));
+
+  card(`② 다른 기판 혼입 의심 사진`, res.mixedPhotos.length ? `${res.mixedPhotos.length}장 — 같은 부품의 다른 사진과 거의 맞지 않습니다. 한 장씩 비교해 보세요(자동 삭제 안 함).` : '해당 없음',
+    res.mixedPhotos.length ? 'warn' : 'ok',
+    res.mixedPhotos.map(x => row(`${qualityPartName(x.p)} · 사진 ${x.idx + 1} (최대 ${x.best}점)`, x.p)));
+
+  card(`③ 동일 사진 중복`, res.samePhotos.length ? `${res.samePhotos.length}쌍 — 같은 파일이거나 거의 같은 사진입니다.` : '해당 없음',
+    res.samePhotos.length ? 'warn' : 'ok',
+    res.samePhotos.map(x => row(`${qualityPartName(x.a)} 사진 ${x.ai + 1} ↔ ${qualityPartName(x.b)} 사진 ${x.bi + 1} (${x.kind === 'exact' ? '같은 파일' : 'dHash ' + x.dist + '비트'})${x.samePart ? ' · 같은 부품 안' : ''}`, x.a)));
+
+  card(`④ 인쇄번호 미등록`, res.noNumber.length ? `${res.noNumber.length}개 — 인쇄번호가 없으면 쌍둥이 보드 구분과 OCR 교차 검증이 어렵습니다.` : '해당 없음',
+    res.noNumber.length ? 'warn' : 'ok',
+    res.noNumber.map(p => row(qualityPartName(p), p)));
+
+  card(`⑤ 사진 부족 부품`, res.fewPhotos.length ? `${res.fewPhotos.length}개 — 사진이 1장 이하면 오식별 위험이 커집니다(핵심 영역이 있으면 보완됨).` : '해당 없음',
+    res.fewPhotos.length ? 'warn' : 'ok',
+    res.fewPhotos.map(x => row(`${qualityPartName(x.p)} · 사진 ${x.n}장`, x.p)));
+
+  card(`⑥ 상호 구분이 어려운 유사 기판`, res.similarPairs.length ? `${res.similarPairs.length}쌍 — 9~21점 구간입니다. 인쇄번호·핵심 영역을 보강해 구분을 분명히 하세요.` : '해당 없음',
+    res.similarPairs.length ? 'warn' : 'ok',
+    res.similarPairs.map(x => row(`${qualityPartName(x.a)} ↔ ${qualityPartName(x.b)} · ${x.matches}점`, x.a)));
+
+  const issueRows = [];
+  const reports = Array.isArray(res.misidReports) ? res.misidReports : [];
+  reports.forEach(r => {
+    const d = document.createElement('div');
+    d.className = 'q-row';
+    const t = document.createElement('span');
+    t.textContent = `신고: ${r.wrong || '미식별'} · ${r.note || ''}`;
+    d.append(t);
+    issueRows.push(d);
+  });
+  (res.scanIssues || []).forEach(x => {
+    const d = document.createElement('div');
+    d.className = 'q-row';
+    const t = document.createElement('span');
+    t.textContent = `${(x.at || '').slice(11, 19)} ${x.verdict === 'candidate' ? '유사' : '식별 불가'} · 1순위 ${x.top}`;
+    d.append(t);
+    issueRows.push(d);
+  });
+  card(`⑦ 식별 실패·오식별 의심`, issueRows.length ? `${issueRows.length}건 — 최근 스캔 기록과 신고입니다(사진은 저장하지 않습니다). 해당 부품을 다시 찍어 조건을 보강하세요.` : '기록 없음',
+    issueRows.length ? 'warn' : 'ok', issueRows);
+}
+
 $('btnDiagCopy').onclick = async () => {
   const txt = diagLogPayload();
   const cnt = Array.isArray(window.__fixaiScanLog) ? Math.min(30, window.__fixaiScanLog.length) : 0;
@@ -6511,7 +7560,7 @@ $('btnAddPhotoCam').onclick = () => { if (!isAdmin) return toast('사진 추가�
 $('btnAddPhotoLib').onclick = () => { if (!isAdmin) return toast('사진 추가·수정은 관리자만 가능합니다'); $('fileAddLib').click(); };
 $('fileAddCamera').onchange = e => { handleAddPhotoFiles([...(e.target.files || [])]); e.target.value = ''; };
 $('fileAddLib').onchange = e => { handleAddPhotoFiles([...(e.target.files || [])]); e.target.value = ''; };
-document.querySelectorAll('#quickModelChips .chip').forEach(c => { c.onclick = () => { $('regModel').value = c.dataset.model; saveDraft(); }; });
+document.querySelectorAll('#quickModelChips .chip').forEach(c => { c.onclick = () => { $('regModel').value = c.dataset.model; saveDraft(); try { renderCompatChips(); } catch {} }; });
 
 // --- v2.3.0: 이미지 자동 정리 UI ---
 $('btnAutoCleanAll').onclick = () => {
@@ -6601,19 +7650,25 @@ $('regNumber').addEventListener('input', () => { if ($('regNumber').value.trim()
 // Prepare thumbs & pre-extracted features when saving part
 // v2.3.1: 공용 저장은 **원본** 기준. 정리본은 features[i].correct(4점·출력크기) 메타에서 재생성한다.
 // v2.3.2: metaList(기존 features)를 넘기면 사진 ID·핵심 영역·특징점·보정 메타를 그대로 보존한다 (로컬→서버 이전용)
-async function buildPartMediaPayload(itemId, photoList, metaList = null) {
+async function buildPartMediaPayload(itemId, photoList, metaList = null, opts = {}) {
   const finalImages = [], finalThumbs = [], finalFeatures = [];
   const replacedPaths = [];   // 구버전 정리본 경로 → 원본으로 교체되면 DB 저장 성공 후 정리
   let totalBytes = 0;
-  syncPhotoMetaArrays();
+  // v2.3.9: 사진 1장을 다른 부품으로 옴길 때(특명) 그 사진의 photoId·ROI·정리 정보를 직접 넘긴다
+  const pidsOverride = Array.isArray(opts.pids) ? opts.pids : null;
+  const roisMap = opts.roisById || addRoisByPhotoId;
+  const cleanMap = opts.cleanById || cleanedByPhotoId;
+  const printMap = opts.printRoiById || addPrintRoiByPhotoId;
+  const prevMap = opts.prevByPid || null;
+  if (!pidsOverride) syncPhotoMetaArrays();
   for (let i = 0; i < photoList.length; i++) {
     const src = photoList[i];
     const prevMeta = Array.isArray(metaList) ? (metaList[i] || null) : null;
-    const pid = (prevMeta && prevMeta.photoId) || addPhotoIds[i] || newPhotoId();
+    const pid = (prevMeta && prevMeta.photoId) || (pidsOverride ? pidsOverride[i] : addPhotoIds[i]) || newPhotoId();
     const rois = (prevMeta && Array.isArray(prevMeta.rois))
       ? prevMeta.rois.map((r, k) => normRoi(r, k))
-      : (addRoisByPhotoId[pid] || []).map((r, k) => normRoi(r, k));
-    const cleanRec = cleanedByPhotoId[pid] || ((prevMeta && prevMeta.correct && Array.isArray(prevMeta.correct.quad)) ? {
+      : ((roisMap[pid] || []).map((r, k) => normRoi(r, k)));
+    const cleanRec = cleanMap[pid] || ((prevMeta && prevMeta.correct && Array.isArray(prevMeta.correct.quad)) ? {
       mode: prevMeta.correct.mode || 'auto', bg: prevMeta.correct.bg || '#FFFFFF', conf: prevMeta.correct.conf,
       quad: quadFromStored(prevMeta.correct.quad),
       outSize: Array.isArray(prevMeta.correct.outSize) ? prevMeta.correct.outSize.slice() : null,
@@ -6654,7 +7709,7 @@ async function buildPartMediaPayload(itemId, photoList, metaList = null) {
 
     // 2) 특징점: 기존 등록본이면 재사용(원본 없이 재추출해 식별 데이터를 흔들지 않음), 신규면 원본에서 추출
     let ft = null;
-    const prev = existingFeatureByPid[pid] || ((prevMeta && Array.isArray(prevMeta.points) && prevMeta.points.length) ? prevMeta : null);
+    const prev = (prevMap && prevMap[pid]) || existingFeatureByPid[pid] || ((prevMeta && Array.isArray(prevMeta.points) && prevMeta.points.length) ? prevMeta : null);
     if (prev && Array.isArray(prev.points) && prev.points.length && (keepLegacyImage || prev.v === 2)) {
       try { ft = JSON.parse(JSON.stringify(prev)); } catch { ft = null; }
     }
@@ -6665,6 +7720,19 @@ async function buildPartMediaPayload(itemId, photoList, metaList = null) {
     ft.v = 2; ft.size = ft.size || 260;
     ft.photoId = pid;
     ft.rois = rois;
+    // v2.3.9 §6: 인쇄번호 전용 영역(관리자가 지정한 경우만) — 기존 저장 형식에 덧붙이는 선택 필드
+    const printRoi = (prevMeta && prevMeta.printRoi) || printMap[pid] || null;
+    if (printRoi && Number(printRoi.w) > 0 && Number(printRoi.h) > 0) {
+      ft.printRoi = { x: Number(printRoi.x) || 0, y: Number(printRoi.y) || 0, w: Number(printRoi.w), h: Number(printRoi.h) };
+    } else {
+      delete ft.printRoi;
+    }
+    // v2.3.9 §3: 사진 지문 — 기존 값이 있으면 유지, 없으면 지금 사진에서 계산(추가 비용 수십 ms)
+    let ihash = (prevMeta && prevMeta.ihash) || (prev && prev.ihash) || null;
+    if ((!ihash || !ihash.sha || !ihash.d) && typeof src === 'string' && src.startsWith('data:')) {
+      try { ihash = await photoFingerprint(src); } catch {}
+    }
+    if (ihash && (ihash.sha || ihash.d)) ft.ihash = ihash;
 
     // 3) 표시용 썸네일: 정리본 기준
     let thumbSrc = null;
@@ -6731,7 +7799,7 @@ $('btnSavePart').onclick = async () => {
       id: itemId, model, part, number: $('regNumber').value.trim(),
       manufacturer: $('regManufacturer').value.trim(), board_shape: $('regShape').value.trim(),
       connectors: $('regConnectors').value.trim(), mounting_holes: $('regHoles').value.trim(),
-      compatible: $('regCompat').value.trim(), notes: $('regNotes').value.trim(),
+      compatible: compatTextOf(compatModelsOf({ compatible: $('regCompat').value })), notes: $('regNotes').value.trim(),
       images: media.finalImages, thumbs: media.finalThumbs, features: media.finalFeatures,
       image_bytes: media.totalBytes,
       status: isAdmin ? 'approved' : 'pending',
@@ -6788,7 +7856,7 @@ $('btnSavePart').onclick = async () => {
     id: itemId, model, part, number: $('regNumber').value.trim(),
     manufacturer: $('regManufacturer').value.trim(), boardShape: $('regShape').value.trim(),
     connectors: $('regConnectors').value.trim(), mountingHoles: $('regHoles').value.trim(),
-    compatible: $('regCompat').value.trim(), notes: $('regNotes').value.trim(),
+    compatible: compatTextOf(compatModelsOf({ compatible: $('regCompat').value })), notes: $('regNotes').value.trim(),
     images: media.finalImages, thumbs: media.finalThumbs, features: media.finalFeatures,
     status: isAdmin ? 'approved' : 'pending', updated_at: nowIso
   };
@@ -7640,7 +8708,7 @@ function formatEvalReport(st, opts = {}) {
   }
   L.push('— 핵심 영역(ROI) 적용 전/후 —');
   L.push(`Top-1: 미적용 ${fmtPct(st.noRoiTop1, t)} → 적용 ${fmtPct(st.top1, t)} · 확정 ${st.noRoiStrongOk} → ${st.strongOk} · 확정 오식별 ${st.noRoiStrongWrong} → ${st.strongWrong} · 판정이 바뀐 사진 ${st.roiChanged}/${st.roiCompared}`);
-  L.push(`핵심 영역 평가율(가림·범위밖 제외): ${st.roiTotal ? fmtPct(st.roiCovered, st.roiTotal) : '-'} · 평균 일치율 ${st.roiAvg == null ? '-' : Math.round(st.roiAvg * 100) + '%'}`);
+  L.push(`핵심 영역 평가율(비교 제외 항목 빼고): ${st.roiTotal ? fmtPct(st.roiCovered, st.roiTotal) : '-'} · 평균 일치율 ${st.roiAvg == null ? '-' : Math.round(st.roiAvg * 100) + '%'}`);
   L.push('');
   L.push('— cleanFeat(정리본 특징점) 적용 전/후 (둘 다 ROI 미적용) —');
   L.push(`Top-1: 미적용 ${fmtPct(st.cleanTop1Off, t)} → 적용 ${fmtPct(st.noRoiTop1, t)} · 확정 오식별 ${st.cleanStrongWrongOff} → ${st.noRoiStrongWrong} · 판정 변경 ${st.cleanVerdictChanged}/${st.cleanCompared}`);
@@ -7806,6 +8874,38 @@ function showEvalOut(text) {
   box.hidden = !text;
   box.textContent = text || '';
 }
+$('btnQualityScan').onclick = async () => {
+  if (!isAdmin) return toast('관리자만 실행할 수 있습니다');
+  if (!partsDB.length) return toast('점검할 등록 부품이 없습니다');
+  const r = await runDataQualityScan();
+  if (r) toast('데이터 품질 점검 완료 — 후보 항목을 확인하세요');
+};
+$('btnQualityCopy').onclick = async () => {
+  const res = window.__fixaiQuality;
+  if (!res) return toast('먼저 [데이터 품질 점검]을 실행하세요');
+  const lines = [];
+  lines.push(`FIX AI v2.3.9 데이터 품질 점검 · ${res.at} · 부품 ${res.parts}개 · 사진 ${res.photos}장 · ${res.ms}ms`);
+  const nm = p => `${p.model || '미분류'} · ${p.part || ''}`;
+  lines.push(`① 중복 의심 부품 ${res.dupParts.length}쌍`);
+  res.dupParts.forEach(x => lines.push(`   ${nm(x.a)} ↔ ${nm(x.b)} · ${x.matches}점`));
+  lines.push(`② 혼입 의심 사진 ${res.mixedPhotos.length}장`);
+  res.mixedPhotos.forEach(x => lines.push(`   ${nm(x.p)} 사진 ${x.idx + 1} · 최대 ${x.best}점`));
+  lines.push(`③ 동일 사진 중복 ${res.samePhotos.length}쌍`);
+  res.samePhotos.forEach(x => lines.push(`   ${nm(x.a)}#${x.ai + 1} ↔ ${nm(x.b)}#${x.bi + 1} (${x.kind} ${x.dist})`));
+  lines.push(`④ 인쇄번호 미등록 ${res.noNumber.length}개`);
+  res.noNumber.forEach(p => lines.push(`   ${nm(p)}`));
+  lines.push(`⑤ 사진 부족 ${res.fewPhotos.length}개`);
+  res.fewPhotos.forEach(x => lines.push(`   ${nm(x.p)} · ${x.n}장`));
+  lines.push(`⑥ 유사 기판(구분 어려움) ${res.similarPairs.length}쌍`);
+  res.similarPairs.forEach(x => lines.push(`   ${nm(x.a)} ↔ ${nm(x.b)} · ${x.matches}점`));
+  lines.push(`⑦ 식별 실패·오식별 기록 ${(res.scanIssues || []).length + (res.misidReports || []).length}건`);
+  (res.scanIssues || []).forEach(x => lines.push(`   ${(x.at || '').slice(11, 19)} ${x.verdict} · ${x.top}`));
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'));
+    toast('품질 점검 결과를 복사했습니다');
+  } catch { toast('복사 실패 — 화면 내용을 직접 선택해 주세요'); }
+};
+
 $('btnEvalLoo').onclick = async () => {
   if (!isAdmin) return toast('관리자만 실행할 수 있습니다');
   const pool = featEntriesOf(partsDB);
