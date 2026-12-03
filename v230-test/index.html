@@ -372,6 +372,39 @@
   .clean-corner{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(251,191,36,.95);border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.45);touch-action:none;z-index:2}
   .clean-corner::after{content:attr(data-n);position:absolute;inset:0;display:grid;place-items:center;font-size:11px;font-weight:900;color:#78350f}
 
+  /* v2.3.0: 부품 조회 3단계 (모델 → 부품 → 상세) */
+  .list-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px;font-size:13px}
+  .list-head .lv-title{font-size:15px;font-weight:800;color:var(--dark)}
+  .back-btn{background:#fff;border:1px solid var(--border);border-radius:10px;min-height:36px;padding:4px 12px;font-size:12.5px;font-weight:800;color:#334155;margin-right:6px;cursor:pointer}
+  .lv-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:14px;padding:13px 15px;margin-top:8px;min-height:54px;cursor:pointer}
+  .lv-row:active{background:#f1f5f9}
+  .lv-main{min-width:0;flex:1}
+  .lv-title{font-weight:800;font-size:15px;color:var(--dark);line-height:1.35}
+  .lv-sub{font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lv-arrow{font-size:22px;color:#94a3b8;font-weight:700;line-height:1}
+  .detail-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:12px;margin-top:8px}
+  .gal{position:relative;border-radius:14px;overflow:hidden;background:#0f172a}
+  .gal-track{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .gal-track::-webkit-scrollbar{display:none}
+  .gal-slide{flex:0 0 100%;scroll-snap-align:center;height:min(56vh,400px);display:grid;place-items:center;overflow:auto;background:#0f172a}
+  .gal-slide img{width:100%;height:auto;display:block;transition:width .18s ease;user-select:none;-webkit-user-drag:none}
+  .gal.zoomed .gal-slide img{width:220%}
+  .gal-nav{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:44px;border:0;border-radius:10px;background:rgba(15,23,42,.55);color:#fff;font-size:22px;line-height:1;cursor:pointer}
+  .gal-nav.prev{left:6px}.gal-nav.next{right:6px}
+  .gal-nav:disabled{opacity:.25}
+  .gal-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#0f172a;color:#e2e8f0;font-size:12px}
+  .gal-dots{display:flex;gap:5px;flex:1;justify-content:center}
+  .gal-dot{width:6px;height:6px;border-radius:50%;background:#475569}
+  .gal-dot.on{background:#60a5fa;width:16px;border-radius:999px}
+  .gal-tools{display:flex;gap:4px}
+  .gal-tools button{min-height:30px;height:30px;min-width:34px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:13px;cursor:pointer}
+  .gal-empty{height:120px;display:grid;place-items:center;background:#f1f5f9;border-radius:12px;color:var(--muted);font-size:13px}
+  .detail-info{margin-top:10px}
+  .dl{display:flex;gap:10px;padding:7px 2px;border-bottom:1px solid var(--border);font-size:13.5px}
+  .dl span{color:var(--muted);min-width:96px;flex:0 0 auto}
+  .dl b{font-weight:700;word-break:keep-all;overflow-wrap:anywhere}
+  .detail-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px}
+
   [hidden]{display:none!important}
 </style>
 </head>
@@ -3557,63 +3590,26 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
   await idbSet('kv', 'orig:' + photoId, original);
 
   const prevRec = cleanedByPhotoId[photoId];
-  if (prevRec && prevRec.prevRoisKnown === false) {
-    return { ok: false, reason: '이 사진은 보정 전 좌표 기록이 없어 다시 정리할 수 없습니다 (원본으로 되돌린 뒤 시도해 주세요)' };
-  }
-  const prevRois = prevRec && Array.isArray(prevRec.prevRois) ? prevRec.prevRois : deepCopyRois(regRoiList(photoId));
-  // 이미 정리된 사진을 다시 정리할 때는 ROI를 먼저 원본 좌표로 되돌린다
-  if (prevRec && Array.isArray(prevRec.prevRois)) addRoisByPhotoId[photoId] = deepCopyRois(prevRec.prevRois);
-  // ROI 좌표 변환: 원본 정규화 → 정리본 정규화 (Hout 사용)
-  const rois = regRoiList(photoId);
-  for (const r of rois) {
-    const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]
-      .map(([x, y]) => applyHomography(res.Hout, x * res.sw, y * res.sh))
-      .filter(Boolean)
-      .map(p => ({ x: Math.max(0, Math.min(1, p.x / res.width)), y: Math.max(0, Math.min(1, p.y / res.height)) }));
-    if (pts.length === 4) {
-      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      if (x1 - x0 >= 0.02 && y1 - y0 >= 0.02) {
-        r.x = Number(x0.toFixed(4)); r.y = Number(y0.toFixed(4));
-        r.w = Number((x1 - x0).toFixed(4)); r.h = Number((y1 - y0).toFixed(4));
-        r.w = Math.min(r.w, 1 - r.x); r.h = Math.min(r.h, 1 - r.y);
-      }
-    }
-  }
+  // 보정본은 표시용(목록·상세)으로 저장하고, 특징점·ROI는 원본 좌표계를 유지한다.
+  // (원근 보정은 스캔 사진에도 같은 변환을 적용해야 공정하므로, 등록본만 펴면 오히려 일치점이 줄어든다 — v2.3.0 실측)
   addPhotos[idx] = cleanedSrc;
   cleanedByPhotoId[photoId] = {
     mode: opts.mode || 'auto', bg: cleanSettings.bg,
     conf: opts.conf != null ? Number(opts.conf) : null,
     quad: q.map(p => ({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) })),
-    prevRois, size: [outW, outH], origSize: [img.naturalWidth || 1, img.naturalHeight || 1], bytes
+    prevRois: prevRec && Array.isArray(prevRec.prevRois) ? prevRec.prevRois : [],
+    prevRoisKnown: true, size: [outW, outH], origSize: [img.naturalWidth || 1, img.naturalHeight || 1], bytes
   };
-  // ROI 특징을 정리본 크롭 기준으로 재계산 (보정 전후 좌표 불일치 방지)
-  for (const r of rois) {
-    try {
-      const cropped = await cropNormalizedRegion(cleanedSrc, r);
-      r.feat = await extractFeatures(cropped, 200);
-    } catch {}
-  }
-  return { ok: true, cleanedSrc, bytes, outW, outH, rois: rois.length };
+  return { ok: true, cleanedSrc, bytes, outW, outH, rois: regRoiList(photoId).length };
 }
 async function restorePhotoOriginal(photoId, opts = {}) {
   const idx = addPhotoIds.indexOf(photoId);
   if (idx < 0) return { ok: false, reason: '사진을 찾지 못했습니다' };
-  const rec = cleanedByPhotoId[photoId] || null;
   const original = await getPhotoOriginal(photoId);
   if (!original) return { ok: false, reason: '이 기기에는 원본이 보관되어 있지 않습니다 (정리본만 저장된 사진)' };
   addPhotos[idx] = original;
-  if (rec && rec.prevRoisKnown !== false && Array.isArray(rec.prevRois)) {
-    addRoisByPhotoId[photoId] = deepCopyRois(rec.prevRois);
-  }
   delete cleanedByPhotoId[photoId];
-  for (const r of regRoiList(photoId)) {
-    try {
-      const cropped = await cropNormalizedRegion(original, r);
-      r.feat = await extractFeatures(cropped, 200);
-    } catch {}
-  }
-  if (!opts.silent) toast('원본 사진으로 되돌렸습니다' + (rec && rec.prevRoisKnown === false ? ' (영역 좌표는 다시 확인해 주세요)' : ''));
+  if (!opts.silent) toast('원본 사진으로 되돌렸습니다');
   return { ok: true };
 }
 async function autoCleanPhoto(photoId) {
@@ -3906,133 +3902,373 @@ async function handleAddPhotoFiles(files) {
   else if (dup > 0) toast('이미 추가된 사진과 같은 파일입니다');
 }
 
-// --- Part List Rendering (Uses lightweight thumbs first; high-res on click) ---
+// --- Part List (v2.3.0: 3단계 구조 — 모델 → 부품 → 상세, 사진은 상세에서만) ---
+const listNav = { level: 'models', model: null, partId: null, from: 'models', scroll: { models: 0, parts: 0, detail: 0, search: 0 } };
+let searchTimer = null;
+const galState = { part: null, idx: 0, zoom: 1, slides: [], track: null };
+
+function listScrollEl() { return document.querySelector('.app-body'); }
+function saveListScroll() {
+  const el = listScrollEl();
+  if (el) listNav.scroll[listNav.level] = el.scrollTop;
+}
+function restoreListScroll(key) {
+  const el = listScrollEl();
+  if (!el) return;
+  const v = listNav.scroll[key] || 0;
+  requestAnimationFrame(() => { el.scrollTop = v; });
+}
+function partPassesQuickFilter(p) {
+  if (selectedFilter === 'FAV' && !favorites.has(p.id)) return false;
+  if (selectedFilter === 'RECENT' && !recentViews.includes(p.id)) return false;
+  if (selectedFilter === 'PENDING' && p.status !== 'pending') return false;
+  return true;
+}
+function modelNameOf(p) { return String(p.model || '미분류').trim() || '미분류'; }
+function partMetaLine(p) {
+  return [p.number ? `인쇄 ${p.number}` : '', p.manufacturer, p.boardShape].filter(Boolean).join(' · ');
+}
+function detailMetaRows(p) {
+  const rows = [
+    ['인쇄번호', p.number], ['제조사', p.manufacturer], ['기판 외형·색상', p.boardShape],
+    ['단자·커넥터', p.connectors], ['피스 구멍', p.mountingHoles], ['호환 모델', p.compatible],
+    ['특이사항·AS 메모', p.notes]
+  ].filter(([, v]) => v);
+  return rows;
+}
+function listHeader(title, sub, backLabel, onBack) {
+  const head = document.createElement('div');
+  head.className = 'list-head';
+  const left = document.createElement('div');
+  if (backLabel) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'back-btn'; b.textContent = backLabel;
+    b.onclick = onBack;
+    left.append(b);
+  }
+  const t = document.createElement('div');
+  t.innerHTML = `<div class="lv-title">${esc(title)}</div>${sub ? `<div class="lv-sub">${esc(sub)}</div>` : ''}`;
+  head.append(left, t);
+  return head;
+}
+
 function renderPartList() {
   document.querySelectorAll('#quickFilterChips .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.filter === selectedFilter)));
-  const wrap = $('modelChips'); wrap.replaceChildren();
-  const models = [...new Set(partsDB.map(p => p.model).filter(Boolean))];
-  if (selectedModelFilter !== 'ALL' && !models.includes(selectedModelFilter)) selectedModelFilter = 'ALL';
-  const makeChip = (label, val) => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label;
-    b.setAttribute('aria-pressed', String(selectedModelFilter === val));
-    b.onclick = () => { selectedModelFilter = val; renderPartList(); };
-    return b;
-  };
-  wrap.append(makeChip('모델 전체', 'ALL'));
-  models.forEach(m => wrap.append(makeChip(`${m} (${partsDB.filter(p => p.model === m).length})`, m)));
+  const q = ($('searchKeyword').value || '').trim();
+  const listEl = $('partList');
+  listEl.replaceChildren();
+  if (q) {
+    if (listNav.level !== 'search') listNav.prev = { level: listNav.level, model: listNav.model, partId: listNav.partId };
+    renderSearchResults(q.toUpperCase()); return;
+  }
+  if (listNav.level === 'search' && listNav.prev) {
+    listNav.level = listNav.prev.level; listNav.model = listNav.prev.model; listNav.partId = listNav.prev.partId;
+    listNav.prev = null;
+    restoreListScroll(listNav.level);
+  }
+  if (listNav.level === 'detail') { renderPartDetailView(); return; }
+  if (listNav.level === 'parts' && listNav.model) { renderModelParts(listNav.model); return; }
+  renderModelList();
+}
 
-  const listEl = $('partList'); listEl.replaceChildren();
-  const q = ($('searchKeyword').value || '').trim().toUpperCase();
-  const filtered = partsDB.filter(p => {
-    if (selectedFilter === 'FAV' && !favorites.has(p.id)) return false;
-    if (selectedFilter === 'RECENT' && !recentViews.includes(p.id)) return false;
-    if (selectedFilter === 'PENDING' && p.status !== 'pending') return false;
-    if (selectedModelFilter !== 'ALL' && p.model !== selectedModelFilter) return false;
-    if (!q) return true;
-    return [p.model, p.part, p.number, p.manufacturer, p.boardShape, p.connectors, p.compatible, p.notes]
-      .some(v => (v || '').toUpperCase().includes(q));
-  });
-  if (!filtered.length) { listEl.innerHTML = '<p class="muted" style="margin-top:16px">해당 조건의 부품이 없습니다.</p>'; return; }
-
-  filtered.forEach(p => {
-    const card = document.createElement('div'); card.className = 'panel'; card.style.cssText = 'padding:14px;margin-top:10px';
-    const topRow = document.createElement('div'); topRow.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start';
-    const info = document.createElement('div'); info.style.flex = '1';
-    info.innerHTML = `
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <span style="font-weight:800;font-size:16px;color:var(--dark)">${esc(p.model)} · ${esc(p.part)}</span>
-        ${p.status === 'pending' ? '<span class="badge badge-pending">승인 대기</span>' : ''}
-      </div>
-      ${p.number ? `<div class="muted" style="margin:2px 0">인쇄번호: <b>${esc(p.number)}</b></div>` : ''}
-      ${p.manufacturer ? `<div class="muted" style="margin:2px 0">제조사: ${esc(p.manufacturer)}</div>` : ''}
-      ${p.boardShape ? `<div class="muted" style="margin:2px 0">외형: ${esc(p.boardShape)}</div>` : ''}
-      ${p.connectors ? `<div class="muted" style="margin:2px 0">단자: ${esc(p.connectors)}</div>` : ''}
-      ${p.compatible ? `<div class="muted" style="margin:2px 0">호환: ${esc(p.compatible)}</div>` : ''}
-      ${p.notes ? `<div class="muted" style="margin:2px 0">메모: ${esc(p.notes)}</div>` : ''}`;
-    info.onclick = () => { recentViews = [p.id, ...recentViews.filter(x => x !== p.id)].slice(0, 30); savePrefs(); };
-
-    const actionBox = document.createElement('div'); actionBox.style.cssText = 'display:flex;align-items:center;gap:4px';
-    const favBtn = document.createElement('button'); favBtn.type = 'button'; favBtn.className = 'fav-btn';
-    favBtn.textContent = favorites.has(p.id) ? '⭐' : '☆';
-    favBtn.onclick = e => {
-      e.stopPropagation();
-      if (favorites.has(p.id)) favorites.delete(p.id); else favorites.add(p.id);
-      savePrefs(); renderPartList();
+// 1단계: 모델 목록 (사진 없음)
+function renderModelList() {
+  listNav.level = 'models'; listNav.model = null; listNav.partId = null;
+  const wrap = $('partList');
+  const parts = partsDB.filter(partPassesQuickFilter);
+  const groups = new Map();
+  parts.forEach(p => { const m = modelNameOf(p); groups.set(m, (groups.get(m) || 0) + 1); });
+  if (!groups.size) {
+    wrap.innerHTML = '<p class="muted" style="margin-top:16px">해당 조건의 부품이 없습니다.</p>';
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'list-head';
+  head.innerHTML = `<div><b>모델 ${groups.size}개</b> · 부품 ${parts.length}개</div><div class="muted" style="font-size:12px">모델을 선택하면 부품 목록이 열립니다</div>`;
+  wrap.append(head);
+  const rows = [...groups.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
+  rows.forEach(([model, count]) => {
+    const row = document.createElement('button');
+    row.type = 'button'; row.className = 'lv-row'; row.dataset.model = model;
+    row.innerHTML = `<div class="lv-main"><div class="lv-title">${esc(model)}</div><div class="lv-sub">등록 부품 ${count}개</div></div><span class="lv-arrow">›</span>`;
+    row.onclick = () => {
+      saveListScroll();
+      listNav.level = 'parts'; listNav.model = model; listNav.partId = null;
+      listNav.scroll.parts = 0;
+      renderPartList();
+      restoreListScroll('parts');
     };
-    actionBox.append(favBtn);
-
-    if (isAdmin) {
-      if (p.status === 'pending') {
-        const appBtn = document.createElement('button'); appBtn.type = 'button'; appBtn.className = 'btn btn-primary';
-        appBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; appBtn.textContent = '승인';
-        appBtn.onclick = async () => {
-          if (isServerMode()) {
-            try { await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'approved', updated_by: sbSession.user.id, updated_at: new Date().toISOString() }) }); }
-            catch (err) { return toast('서버 승인 실패: ' + err.message); }
-            await logAudit(p.id, 'APPROVE', `${p.model} ${p.part}`);
-          }
-          p.status = 'approved'; await saveDB(); toast('부품 승인 완료 (스캔 반영)'); renderPartList();
-        };
-        actionBox.append(appBtn);
-      }
-      const editBtn = document.createElement('button'); editBtn.type = 'button'; editBtn.className = 'btn btn-secondary';
-      editBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; editBtn.textContent = '수정';
-      editBtn.onclick = () => {
-        editId = p.id;
-        $('regModel').value = p.model || '7PAN-8G'; $('regPart').value = p.part || '';
-        $('regNumber').value = p.number || ''; $('regManufacturer').value = p.manufacturer || '';
-        $('regShape').value = p.boardShape || ''; $('regConnectors').value = p.connectors || '';
-        $('regHoles').value = p.mountingHoles || ''; $('regCompat').value = p.compatible || '';
-        $('regNotes').value = p.notes || '';
-        loadPartIntoEditor(p);
-        $('addFormTitle').textContent = '부품 수정'; switchTab('add');
-      };
-      const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'btn btn-danger';
-      delBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; delBtn.textContent = '삭제';
-      delBtn.onclick = async () => {
-        if (!(await confirmAction('부품 삭제', `"${p.model} · ${p.part}" 항목을 삭제할까요?`, '삭제', true))) return;
-        const nowIso = new Date().toISOString();
-        if (isServerMode()) {
-          try { await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_deleted: true, deleted_at: nowIso, updated_by: sbSession.user.id, updated_at: nowIso }) }); }
-          catch (err) { return toast('서버 삭제 실패: ' + err.message); }
-          await logAudit(p.id, 'DELETE', `${p.model} ${p.part}`);
-        }
-        trashDB.unshift({ ...p, deleted_at: nowIso });
-        partsDB = partsDB.filter(x => x.id !== p.id);
-        await saveDB(); renderPartList(); toast('삭제 완료 (휴지통 보관)');
-      };
-      actionBox.append(editBtn, delBtn);
-    }
-    topRow.append(info, actionBox); card.append(topRow);
-
-    if (p.images && p.images.length) {
-      const g = document.createElement('div'); g.className = 'thumbs-grid'; g.style.marginTop = '10px';
-      p.images.slice(0, 4).forEach(async (srcOrPath, idx) => {
-        const box = document.createElement('div'); box.className = 'thumb-card';
-        const img = document.createElement('img');
-        const thumb = p.thumbs?.[idx];
-        const resolved = thumb || await resolveImageSrc(srcOrPath);
-        if (resolved) img.src = resolved;
-        img.onclick = async () => {
-          const hd = await resolveImageSrc(srcOrPath);
-          if (hd || resolved) openLightbox(hd || resolved);
-        };
-        box.append(img);
-        if (p.features?.[idx]?.correct) {
-          const cb = document.createElement('span');
-          cb.className = 'thumb-clean-badge';
-          cb.textContent = '✨';
-          cb.title = '배경 제거·원근 보정된 사진';
-          box.append(cb);
-        }
-        g.append(box);
-      });
-      card.append(g);
-    }
-    listEl.append(card);
+    wrap.append(row);
   });
 }
 
+// 2단계: 부품 목록 (사진 없음)
+function renderModelParts(model) {
+  listNav.level = 'parts'; listNav.model = model; listNav.partId = null;
+  const wrap = $('partList');
+  const parts = partsDB.filter(partPassesQuickFilter).filter(p => modelNameOf(p) === model);
+  wrap.append(listHeader(model, `부품 ${parts.length}개 · 사진은 상세에서 확인`, '← 모델 목록', () => {
+    saveListScroll();
+    listNav.level = 'models'; listNav.model = null;
+    renderPartList();
+    restoreListScroll('models');
+  }));
+  if (!parts.length) {
+    const p = document.createElement('p'); p.className = 'muted'; p.style.marginTop = '12px'; p.textContent = '해당 조건의 부품이 없습니다.';
+    wrap.append(p); return;
+  }
+  parts.forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'lv-row'; row.dataset.partId = p.id; row.setAttribute('role', 'button'); row.tabIndex = 0;
+    const main = document.createElement('div');
+    main.className = 'lv-main';
+    main.innerHTML = `<div class="lv-title">${esc(p.part)} ${p.status === 'pending' ? '<span class="badge badge-pending">승인 대기</span>' : ''}</div>
+      <div class="lv-sub">${esc(partMetaLine(p) || '추가 정보 없음')}</div>
+      <div class="lv-sub" style="font-size:11.5px">${p.updated_at ? '업데이트 ' + esc(String(p.updated_at).slice(0, 10)) : ''}</div>`;
+    const right = document.createElement('div');
+    right.style.cssText = 'display:flex;align-items:center;gap:2px';
+    const fav = document.createElement('button');
+    fav.type = 'button'; fav.className = 'fav-btn'; fav.textContent = favorites.has(p.id) ? '⭐' : '☆';
+    fav.setAttribute('aria-label', `${p.part} 즐겨찾기`);
+    fav.onclick = e => {
+      e.stopPropagation();
+      if (favorites.has(p.id)) favorites.delete(p.id); else favorites.add(p.id);
+      fav.textContent = favorites.has(p.id) ? '⭐' : '☆';
+      savePrefs();
+    };
+    const arrow = document.createElement('span'); arrow.className = 'lv-arrow'; arrow.textContent = '›';
+    right.append(fav, arrow);
+    row.append(main, right);
+    const open = () => openPartDetail(p.id, 'parts');
+    row.onclick = open;
+    row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    wrap.append(row);
+  });
+}
+
+// 검색 결과 (전체 모델 통합) — 누르면 곧바로 3단계 상세
+function renderSearchResults(q) {
+  listNav.level = 'search';
+  const wrap = $('partList');
+  const hits = partsDB.filter(partPassesQuickFilter).filter(p =>
+    [p.model, p.part, p.number, p.manufacturer, p.boardShape, p.connectors, p.compatible, p.notes]
+      .some(v => (v || '').toUpperCase().includes(q))
+  );
+  const head = document.createElement('div');
+  head.className = 'list-head';
+  head.innerHTML = `<div><b>“${esc($('searchKeyword').value.trim())}” 검색 결과 ${hits.length}건</b></div><div class="muted" style="font-size:12px">항목을 누르면 상세로 이동합니다</div>`;
+  wrap.append(head);
+  if (!hits.length) {
+    const p = document.createElement('p'); p.className = 'muted'; p.style.marginTop = '12px'; p.textContent = '일치하는 부품이 없습니다.';
+    wrap.append(p); return;
+  }
+  hits.forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'lv-row'; row.dataset.partId = p.id; row.setAttribute('role', 'button'); row.tabIndex = 0;
+    row.innerHTML = `<div class="lv-main"><div class="lv-title">${esc(p.model)} · ${esc(p.part)} ${p.status === 'pending' ? '<span class="badge badge-pending">승인 대기</span>' : ''}</div>
+      <div class="lv-sub">${esc([p.number, p.manufacturer, p.boardShape].filter(Boolean).join(' · ') || '추가 정보 없음')}</div></div><span class="lv-arrow">›</span>`;
+    const open = () => openPartDetail(p.id, 'search');
+    row.onclick = open;
+    row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    wrap.append(row);
+  });
+}
+
+function openPartDetail(id, from) {
+  const p = partsDB.find(x => x.id === id);
+  if (!p) { toast('부품을 찾지 못했습니다'); return; }
+  const fromLevel = from || (listNav.level === 'search' ? 'search' : 'parts');
+  saveListScroll();
+  listNav.level = 'detail'; listNav.partId = id; listNav.from = fromLevel;
+  listNav.model = modelNameOf(p);
+  listNav.scroll.detail = 0;
+  recentViews = [id, ...recentViews.filter(x => x !== id)].slice(0, 30);
+  savePrefs();
+  galState.zoom = 1;
+  renderPartList();
+  restoreListScroll('detail');
+}
+
+// 3단계: 부품 상세 (전체 사진 + 정보 + 즐겨찾기 + 관리자 수정·삭제)
+async function renderPartDetailView() {
+  const p = partsDB.find(x => x.id === listNav.partId);
+  const wrap = $('partList');
+  if (!p) {
+    wrap.innerHTML = '<p class="muted">부품을 찾지 못했습니다.</p>';
+    listNav.level = 'models'; return;
+  }
+  const backTo = listNav.from === 'search' ? 'search' : 'parts';
+  const backLabel = backTo === 'search' ? '← 검색 결과' : `← ${modelNameOf(p)} 부품 목록`;
+  wrap.append(listHeader(`${p.model} · ${p.part}`, p.status === 'pending' ? '승인 대기 중인 부품입니다' : '등록 부품 상세', backLabel, () => {
+    saveListScroll();
+    listNav.level = backTo; listNav.partId = null;
+    renderPartList();
+    restoreListScroll(backTo);
+  }));
+
+  const card = document.createElement('div');
+  card.className = 'detail-card';
+  wrap.append(card);
+
+  // 사진 갤러리 (좌우 스와이프 + 인디케이터 + 확대/전체화면)
+  const imgs = Array.isArray(p.images) ? p.images : [];
+  if (imgs.length) {
+    const gal = document.createElement('div');
+    gal.className = 'gal' + (galState.zoom > 1 ? ' zoomed' : '');
+    gal.innerHTML = `
+      <div class="gal-track" id="galTrack"></div>
+      <button type="button" class="gal-nav prev" id="galPrev" aria-label="이전 사진">‹</button>
+      <button type="button" class="gal-nav next" id="galNext" aria-label="다음 사진">›</button>
+      <div class="gal-bar"><span id="galCount">1 / ${imgs.length}</span><div class="gal-dots" id="galDots"></div><div class="gal-tools">
+        <button type="button" id="galZoomOut" aria-label="축소">➖</button>
+        <button type="button" id="galZoomIn" aria-label="확대">➕</button>
+        <button type="button" id="galFull" aria-label="전체화면">⛶</button>
+      </div></div>`;
+    card.append(gal);
+    galState.part = p;
+    galState.idx = 0;
+    galState.slides = [];
+    const track = gal.querySelector('#galTrack');
+    galState.track = track;
+    const dots = gal.querySelector('#galDots');
+    imgs.forEach((srcOrPath, i) => {
+      const slide = document.createElement('div');
+      slide.className = 'gal-slide';
+      const img = document.createElement('img');
+      img.alt = `${p.model} ${p.part} 사진 ${i + 1}`;
+      img.draggable = false;
+      const th = p.thumbs?.[i];
+      if (th) img.src = th;
+      slide.append(img);
+      track.append(slide);
+      galState.slides.push({ slide, img, full: false });
+      const dot = document.createElement('span');
+      dot.className = 'gal-dot' + (i === 0 ? ' on' : '');
+      dots.append(dot);
+    });
+    const loadSlide = async i => {
+      const s = galState.slides[i];
+      if (!s || s.full) return;
+      s.full = true;
+      try {
+        const src = await resolveImageSrc(imgs[i]);
+        if (src) s.img.src = src;
+      } catch {}
+    };
+    const curIdx = () => Math.min(imgs.length - 1, Math.max(0, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))));
+    const setIdx = i => {
+      galState.idx = i;
+      gal.querySelector('#galCount').textContent = `${i + 1} / ${imgs.length}`;
+      [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i));
+    };
+    let rafTile = null;
+    track.addEventListener('scroll', () => {
+      if (rafTile) return;
+      rafTile = requestAnimationFrame(() => {
+        rafTile = null;
+        const i = curIdx();
+        if (i !== galState.idx) setIdx(i);
+        loadSlide(i); loadSlide(i + 1);
+      });
+    }, { passive: true });
+    const go = i => {
+      const n = Math.max(0, Math.min(imgs.length - 1, i));
+      track.scrollTo({ left: n * track.clientWidth, behavior: 'smooth' });
+      setIdx(n); loadSlide(n);
+    };
+    gal.querySelector('#galPrev').onclick = () => go(galState.idx - 1);
+    gal.querySelector('#galNext').onclick = () => go(galState.idx + 1);
+    const applyZoom = z => {
+      galState.zoom = Math.max(1, Math.min(3, z));
+      gal.classList.toggle('zoomed', galState.zoom > 1);
+      gal.querySelector('#galZoomIn').disabled = galState.zoom >= 3;
+      gal.querySelector('#galZoomOut').disabled = galState.zoom <= 1;
+    };
+    gal.querySelector('#galZoomIn').onclick = () => applyZoom(galState.zoom + 0.5);
+    gal.querySelector('#galZoomOut').onclick = () => applyZoom(galState.zoom - 0.5);
+    gal.querySelector('#galFull').onclick = async () => {
+      const src = await resolveImageSrc(imgs[galState.idx]);
+      if (src) openLightbox(src);
+    };
+    // 더블탭(두 번 탭)으로 확대/원래 크기
+    let lastTap = 0;
+    track.addEventListener('pointerup', () => {
+      const now = Date.now();
+      if (now - lastTap < 320) { applyZoom(galState.zoom > 1 ? 1 : 2); lastTap = 0; }
+      else lastTap = now;
+    }, { passive: true });
+    applyZoom(galState.zoom);
+    setIdx(0);
+    loadSlide(0); loadSlide(1);
+  } else {
+    const empty = document.createElement('div');
+    empty.className = 'gal-empty';
+    empty.textContent = '등록된 사진이 없습니다';
+    card.append(empty);
+  }
+
+  // 정보
+  const info = document.createElement('div');
+  info.className = 'detail-info';
+  const meta = detailMetaRows(p);
+  info.innerHTML = meta.length
+    ? meta.map(([k, v]) => `<div class="dl"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')
+    : '<p class="muted">추가 정보가 없습니다.</p>';
+  info.innerHTML += `<div class="dl"><span>등록·수정</span><b>${esc(String(p.updated_at || '').slice(0, 10) || '-')}</b></div>`;
+  card.append(info);
+
+  // 버튼: 즐겨찾기 + 관리자 수정/삭제
+  const actions = document.createElement('div');
+  actions.className = 'detail-actions';
+  const favBtn = document.createElement('button');
+  favBtn.type = 'button'; favBtn.className = 'btn btn-secondary';
+  favBtn.textContent = favorites.has(p.id) ? '⭐ 즐겨찾기 해제' : '☆ 즐겨찾기';
+  favBtn.onclick = () => {
+    if (favorites.has(p.id)) favorites.delete(p.id); else favorites.add(p.id);
+    favBtn.textContent = favorites.has(p.id) ? '⭐ 즐겨찾기 해제' : '☆ 즐겨찾기';
+    savePrefs();
+  };
+  actions.append(favBtn);
+  if (isAdmin) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button'; editBtn.className = 'btn btn-primary'; editBtn.textContent = '✏️ 수정';
+    editBtn.onclick = () => openEditPart(p);
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button'; delBtn.className = 'btn btn-danger'; delBtn.textContent = '🗑️ 삭제';
+    delBtn.onclick = () => deletePart(p);
+    actions.append(editBtn, delBtn);
+  }
+  card.append(actions);
+}
+
+function openEditPart(p) {
+  editId = p.id;
+  $('regModel').value = p.model || '7PAN-8G'; $('regPart').value = p.part || '';
+  $('regNumber').value = p.number || ''; $('regManufacturer').value = p.manufacturer || '';
+  $('regShape').value = p.boardShape || ''; $('regConnectors').value = p.connectors || '';
+  $('regHoles').value = p.mountingHoles || ''; $('regCompat').value = p.compatible || '';
+  $('regNotes').value = p.notes || '';
+  loadPartIntoEditor(p);
+  $('addFormTitle').textContent = '부품 수정';
+  switchTab('add');
+}
+
+async function deletePart(p) {
+  if (!(await confirmAction('부품 삭제', `"${p.model} · ${p.part}" 항목을 삭제할까요?`, '삭제', true))) return;
+  const nowIso = new Date().toISOString();
+  if (isServerMode()) {
+    try {
+      await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(p.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_deleted: true, deleted_at: nowIso, updated_by: sbSession.user.id, updated_at: nowIso }) });
+    } catch (err) { return toast('서버 삭제 실패: ' + err.message); }
+    await logAudit(p.id, 'DELETE', `${p.model} ${p.part}`);
+  }
+  trashDB.unshift({ ...p, deleted_at: nowIso });
+  partsDB = partsDB.filter(x => x.id !== p.id);
+  const ok = await saveDB();
+  listNav.level = 'parts'; listNav.partId = null;
+  renderPartList();
+  toast(ok ? '삭제 완료 (휴지통 보관)' : '삭제했지만 기기 저장에 실패했습니다');
+}
 document.querySelectorAll('#quickFilterChips .chip').forEach(c => { c.onclick = () => { selectedFilter = c.dataset.filter; renderPartList(); }; });
 
 async function updateStorageSummary() {
@@ -4530,10 +4766,24 @@ $('btnSavePart').onclick = async () => {
   } else {
     toast(isAdmin ? '부품 저장 완료 (스캔 대상 반영)' : '등록 요청 완료 (관리자 승인 대기)');
   }
+  const savedPart = partsDB.find(x => x.id === itemId);
+  if (savedPart) {
+    listNav.level = 'detail'; listNav.partId = savedPart.id; listNav.from = 'parts';
+    listNav.model = modelNameOf(savedPart); listNav.scroll.detail = 0;
+  }
   switchTab('list');
 };
 $('btnCancelAdd').onclick = () => { clearDraft(); resetAddForm(); switchTab('list'); };
-$('searchKeyword').oninput = renderPartList;
+$('searchKeyword').oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    if (!($('searchKeyword').value || '').trim()) {
+      // 검색어가 지워지면 이전 단계로 돌아간다
+      listNav.scroll.search = 0;
+    }
+    renderPartList();
+  }, 220);
+};
 
 // Admin Backup & Restore (Includes full photos!)
 $('btnExportJson').onclick = async () => {

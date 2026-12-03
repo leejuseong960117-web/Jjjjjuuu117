@@ -105,37 +105,24 @@ async function bootFrame(entry) {
 
 // 등록 사진 1장 → 특징 + ROI 특징 (정리 옵션 적용 시 워프 + ROI 좌표 변환)
 async function makePhoto(w, src, rois, doClean, bg) {
-  let imgSrc = src, transformed = rois, det = null, warp = null;
+  let displaySrc = src, det = null;
   if (doClean) {
     det = await w.detectBoardQuad(src);
     if (det && det.ok && !det.fullFrame) {
       const img = await w.loadImageEl(src);
       const size = w.cleanOutSize(img, det.quad);
-      warp = w.warpImageQuad(img, det.quad, size.outW, size.outH, bg || '#FFFFFF', { cap: 1400 });
-      if (warp) {
-        imgSrc = warp.canvas.toDataURL('image/jpeg', 0.85);
-        transformed = rois.map(r => {
-          const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]
-            .map(([x, y]) => w.applyHomography(warp.Hout, x * warp.sw, y * warp.sh))
-            .filter(Boolean)
-            .map(p => ({ x: Math.max(0, Math.min(1, p.x / warp.width)), y: Math.max(0, Math.min(1, p.y / warp.height)) }));
-          if (pts.length !== 4) return r;
-          const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-          const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-          return { ...r, x: x0, y: y0, w: Math.min(1 - x0, x1 - x0), h: Math.min(1 - y0, y1 - y0) };
-        });
-        warp.canvas.width = 1; warp.canvas.height = 1;
-      }
+      const warp = w.warpImageQuad(img, det.quad, size.outW, size.outH, bg || '#FFFFFF', { cap: 1400 });
+      if (warp) { displaySrc = warp.canvas.toDataURL('image/jpeg', 0.85); warp.canvas.width = 1; warp.canvas.height = 1; }
     }
   }
-  const ft = await w.extractFeatures(imgSrc, 260);
+  // v2.3.0 설계: 표시용은 정리본, 식별용 특징점·ROI는 원본 그대로
+  const ft = await w.extractFeatures(src, 260);
   const rfeat = [];
-  for (const r of transformed) {
-    const crop = await w.cropNormalizedRegion(imgSrc, r);
+  for (const r of rois) {
+    const crop = await w.cropNormalizedRegion(src, r);
     rfeat.push({ ...r, feat: await w.extractFeatures(crop, 200) });
   }
-  const out = { ft, rois: rfeat, imgSrc, det, cleanedBytes: doClean ? Math.round(imgSrc.length * 0.75) : 0, origBytes: Math.round(src.length * 0.75) };
-  return out;
+  return { ft, rois: rfeat, imgSrc: displaySrc, det, cleanedBytes: doClean ? Math.round(displaySrc.length * 0.75) : 0, origBytes: Math.round(src.length * 0.75) };
 }
 
 async function buildPart(w, { id, doClean, bg, srcs }) {
@@ -187,8 +174,15 @@ async function perfParts(w, n, basePart) {
     const feats = [];
     for (let j = 0; j < 5; j++) {
       const dx = (i % 13) * 0.002, dy = (i % 7) * 0.0015;
-      const pts = fBase.points.map((p, k) => ({ x: Math.min(0.98, Math.max(0.02, p.x + dx + (k % 3) * 0.0005)), y: Math.min(0.98, Math.max(0.02, p.y + dy)), v: p.v }));
-      feats.push({ v: 2, points: pts, grid: fBase.grid, aspect: fBase.aspect, lapVar: 40, meanLuma: 120, photoId: `s_${i}_${j}`, rois: [] });
+      const ang = (i % 12) * 0.05;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const pts = fBase.points.map((p, k) => {
+        const x = p.x - 0.5, y = p.y - 0.5;
+        return { x: Math.min(0.98, Math.max(0.02, 0.5 + x * ca - y * sa + dx + (k % 3) * 0.0005)), y: Math.min(0.98, Math.max(0.02, 0.5 + x * sa + y * ca + dy)), v: p.v };
+      });
+      // 부품마다 다른 색 분포(현실적인 서로 다른 기판) → 1차 코스 필터가 구분 가능
+      const grid = fBase.grid.map((v, k) => Math.max(0, Math.min(255, v + ((i * 37 + k * 13) % 61) - 30)));
+      feats.push({ v: 2, points: pts, grid, aspect: fBase.aspect, lapVar: 40, meanLuma: 120, photoId: `s_${i}_${j}`, rois: [] });
     }
     parts.push({
       id: 'syn-' + i, model: i % 3 === 0 ? 'RK13' : '7PAN-8G', part: '합성부품 ' + i, number: '',
