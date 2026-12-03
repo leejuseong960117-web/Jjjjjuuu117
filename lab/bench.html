@@ -231,6 +231,61 @@ window.runEvidence = async function () {
   out.crossHigh = rows.filter(r => !r.same && r.matches >= 4).sort((a, b) => b.matches - a.matches).slice(0, 40);
   out.sameLow = rows.filter(r => r.same && r.matches < 11).sort((a, b) => a.matches - b.matches).slice(0, 30);
   out.nImages = imgs.length;
+  window.__evRows = rows;
+  return out;
+};
+
+// 판정 기준 규칙별 진짜/우연 구분 성능 (동일 보드 쌍 = 통과해야 함, 다른 보드 쌍 = 걸러야 함)
+window.runRuleEval = async function () {
+  if (!window.__evRows) await window.runEvidence();
+  const rows = window.__evRows;
+  const boardOf = id => id.split(':')[0];
+  const isField = id => !id.startsWith('syn');
+  const genuineField = rows.filter(r => r.same && isField(r.a));
+  const genuineSyn = rows.filter(r => r.same && !isField(r.a));
+  const crossSimilar = rows.filter(r => !r.same && (boardOf(r.a) === 'ad13_1804' || boardOf(r.a) === 'ad11_1806') && (boardOf(r.b) === 'ad13_1804' || boardOf(r.b) === 'ad11_1806'));
+  const crossTcon = rows.filter(r => !r.same && (boardOf(r.a) === 'tcon_1847' || boardOf(r.b) === 'tcon_1847'));
+  const crossSyn = rows.filter(r => !r.same && ((isField(r.a) && !isField(r.b)) || (!isField(r.a) && isField(r.b))));
+  const RULES = {
+    cur: { label: '현재: matches>=5 (또는 4점+total>=38)', f: r => r.matches >= 5 || (r.matches >= 4 && r.total >= 38) },
+    m8: { label: 'matches>=8', f: r => r.matches >= 8 },
+    quad3: { label: 'matches>=5 & quad>=3', f: r => r.matches >= 5 && r.quad >= 3 },
+    spread15: { label: 'matches>=5 & spread>=0.15', f: r => r.matches >= 5 && r.spread >= 0.15 },
+    quad3or15: { label: 'matches>=5 & (quad>=3 | spread>=0.15)', f: r => r.matches >= 5 && (r.quad >= 3 || r.spread >= 0.15) },
+    c6s10: { label: 'matches>=6 & spread>=0.10', f: r => r.matches >= 6 && r.spread >= 0.10 },
+    c5s8: { label: 'matches>=5 & spread>=0.08', f: r => r.matches >= 5 && r.spread >= 0.08 },
+    c5q3s10: { label: 'matches>=5 & (quad>=3 | spread>=0.10)', f: r => r.matches >= 5 && (r.quad >= 3 || r.spread >= 0.10) },
+    c7q3: { label: 'matches>=7 & quad>=3', f: r => r.matches >= 7 && r.quad >= 3 }
+  };
+  const pct = (n, d) => d ? Number((100 * n / d).toFixed(1)) : null;
+  const out = { counts: { genuineField: genuineField.length, genuineSyn: genuineSyn.length, crossSimilar: crossSimilar.length, crossTcon: crossTcon.length, crossSyn: crossSyn.length }, rules: {} };
+  for (const [k, R] of Object.entries(RULES)) {
+    const pass = g => g.filter(R.f).length;
+    out.rules[k] = {
+      label: R.label,
+      tprField: pct(pass(genuineField), genuineField.length),
+      tprSyn: pct(pass(genuineSyn), genuineSyn.length),
+      fprSimilar: pct(pass(crossSimilar), crossSimilar.length),
+      fprTcon: pct(pass(crossTcon), crossTcon.length),
+      fprCrossSyn: pct(pass(crossSyn), crossSyn.length)
+    };
+  }
+  // 항목별 상세 (임계값 설계용): 동일 보드 vs 다른 보드에서 matches 구간별 spread·quad 분포
+  const buckets = [[0, 4], [5, 5], [6, 7], [8, 11], [12, 19], [20, 999]];
+  out.byMatch = buckets.map(([lo, hi]) => {
+    const g = rows.filter(r => r.matches >= lo && r.matches <= hi);
+    const gs = g.filter(r => r.same), gc = g.filter(r => !r.same);
+    const st = arr => {
+      const sp = arr.map(r => r.spread).sort((x, y) => x - y);
+      const qd = arr.map(r => r.quad).sort((x, y) => x - y);
+      return { n: arr.length, medSpread: sp.length ? Number(sp[Math.floor(sp.length / 2)].toFixed(3)) : null, medQuad: qd.length ? qd[Math.floor(qd.length / 2)] : null };
+    };
+    return { range: `${lo}-${hi === 999 ? '+' : hi}`, same: st(gs), cross: st(gc) };
+  });
+  out.worst = {
+    genuineFieldLow: genuineField.filter(r => r.matches < 5).map(r => ({ p: r.a + ' | ' + r.b, m: r.matches, sp: r.spread, q: r.quad })),
+    crossHigh: crossTcon.concat(crossSimilar).filter(r => r.matches >= 5).sort((a, b) => b.matches - a.matches).slice(0, 20).map(r => ({ p: r.a + ' | ' + r.b, m: r.matches, sp: r.spread, q: r.quad, ir: r.ir }))
+  };
   return out;
 };
 
