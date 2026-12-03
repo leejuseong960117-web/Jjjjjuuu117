@@ -2223,12 +2223,14 @@ async function photoDhash(src) {
     return hex;
   } catch { return ''; }
 }
-async function photoFingerprint(src) {
+async function photoFingerprint(src, kind) {
   if (!src || typeof src !== 'string') return null;
   const sha = sha256HexText(src).slice(0, 32);   // 128bit로 충분(DB 용량 절감)
   const d = await photoDhash(src);
   if (!sha && !d) return null;
-  return { sha, d };
+  // k: 어떤 원본에서 계산했는지 — 'img'(원본/등록 사진)끼리, 'thumb'(썸네일)끼리만 비교한다.
+  // 등록 썸네일은 '정리본'에서 만들어져 원본과 그림이 다를 수 있어 섞어 비교하면 놓친다.
+  return { sha, d, k: kind || 'img' };
 }
 function fingerprintOfFeature(f) {
   return (f && f.ihash && typeof f.ihash === 'object' && (f.ihash.sha || f.ihash.d)) ? f.ihash : null;
@@ -6196,10 +6198,13 @@ async function warmFingerprintIndex(budgetMs = 2500) {
     fpWarmCursor++;
     const f = fs[idx];
     if (!f || fingerprintOfFeature(f) || photoFpIndex.get(f)) continue;
-    const src = (p.thumbs && p.thumbs[idx]) || ((p.images && p.images[idx]) || '');
+    const im = (p.images && p.images[idx]) || '';
+    const th = (p.thumbs && p.thumbs[idx]) || '';
+    const useImg = typeof im === 'string' && im.startsWith('data:');
+    const src = useImg ? im : (typeof th === 'string' && th.startsWith('data:') ? th : '');
     if (!src) continue;
     try {
-      const h = await photoFingerprint(src);
+      const h = await photoFingerprint(src, useImg ? 'img' : 'thumb');
       if (h) { photoFpIndex.set(f, h); n++; }
     } catch {}
   }
@@ -6221,6 +6226,8 @@ function findPhotoDuplicates(fp, opts = {}) {
       if (excludePid && f.photoId === excludePid) continue;
       const h = fingerprintOfFeature(f) || photoFpIndex.get(f);
       if (!h) continue;
+      const ka = fp.k || 'img', kb = h.k || 'img';
+      if (ka !== kb) continue;   // 원본 지문과 썸네일 지문은 섞어 비교하지 않는다
       if (fp.sha && h.sha && fp.sha === h.sha) { out.exact.push({ part: p, idx: i, dist: 0 }); continue; }
       if (fp.d && h.d) {
         const d = dhashDistance(fp.d, h.d);
@@ -7275,10 +7282,13 @@ async function qualityFingerprints(parts, budgetMs) {
       let h = fingerprintOfFeature(f) || qualityFpCache.get(f) || photoFpIndex.get(f) || null;
       if (h) { qualityFpCache.set(f, h); continue; }
       if (performance.now() - t0 > budgetMs) { budgetHit = true; missing++; continue; }
-      const src = (p.thumbs && p.thumbs[i]) || ((p.images && p.images[i]) || '');
+      const im = (p.images && p.images[i]) || '';
+      const th = (p.thumbs && p.thumbs[i]) || '';
+      const useImg = typeof im === 'string' && im.startsWith('data:');
+      const src = useImg ? im : (typeof th === 'string' && th.startsWith('data:') ? th : '');
       if (!src) { missing++; continue; }
       try {
-        h = await photoFingerprint(src);
+        h = await photoFingerprint(src, useImg ? 'img' : 'thumb');
         if (h) { f.ihash = h; qualityFpCache.set(f, h); photoFpIndex.set(f, h); computed++; } else missing++;
       } catch { missing++; }
     }
@@ -7365,6 +7375,7 @@ async function runDataQualityScan() {
       for (let j = i + 1; j < seen.length; j++) {
         const A = seen[i], B = seen[j];
         let kind = null, dist = 99;
+        if ((A.h.k || 'img') !== (B.h.k || 'img')) continue;
         if (A.h.sha && B.h.sha && A.h.sha === B.h.sha) { kind = 'exact'; dist = 0; }
         else if (A.h.d && B.h.d) {
           const d = dhashDistance(A.h.d, B.h.d);
