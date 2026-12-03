@@ -382,7 +382,7 @@
   .ocr-suggest .ocr-chip{border:1px solid var(--primary);background:#EAF3FF;color:var(--primary);font-weight:700;font-size:12.5px;padding:7px 10px;min-height:34px;border-radius:999px}
   .thumb-print-badge{position:absolute;left:9px;top:24px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;border-radius:999px;font-size:9.5px;font-weight:800;padding:1px 5px;z-index:1}
   /* v2.3.9: 등록 사진 상태·중복 사진 */
-  .thumb-mix-badge{position:absolute;left:6px;top:6px;border-radius:999px;font-size:9.5px;font-weight:800;padding:1px 6px;z-index:2;border:1px solid}
+  .thumb-mix-badge{position:absolute;left:6px;bottom:64px;border-radius:999px;font-size:9.5px;font-weight:800;padding:1px 6px;z-index:2;border:1px solid;white-space:nowrap}
   .thumb-mix-badge.check{background:#fff7e0;color:#8a5a00;border-color:#e6b23a}
   .thumb-mix-badge.ins{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
   .photo-mix{margin:8px 0 0;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;color:#0f172a;font-size:12px;line-height:1.5}
@@ -5807,7 +5807,7 @@ function renderRegThumbs() {
     if (mix && mix.state && mix.state !== 'ok') {
       const mb = document.createElement('span');
       mb.className = 'thumb-mix-badge ' + (mix.state === 'check' ? 'check' : 'ins');
-      mb.textContent = mix.state === 'check' ? '⚠️ 확인 필요' : '❔ 비교 불충분';
+      mb.textContent = mix.state === 'check' ? '⚠️ 확인' : '❔ 불충분';
       mb.title = mix.reason || '';
       card.append(mb);
     }
@@ -7297,39 +7297,36 @@ async function qualityFingerprints(parts, budgetMs) {
 }
 
 function qualityPairCandidates(parts, minCoarse) {
-  // 부품 쌍을 1차 grid 서명으로 줄인다 (전체 쌍 O(n²) 비교 방지)
-  const sigs = [];
+  // 부품 쌍을 1차 grid 서명으로 줄인다 (전체 쌍 O(n²) × 사진 전체 비교는 현장 기기에서 너무 느리다)
+  //  · 부품당 대표 서명 2개(특징점이 많은 사진)만 써서 부품 쌍당 4회 비교
+  const perPart = [];
   for (const p of parts) {
     const fs = Array.isArray(p.features) ? p.features : [];
+    const sigs = [];
     for (let i = 0; i < fs.length; i++) {
       const s = fs[i] ? gridSignature(fs[i]) : null;
-      if (s) sigs.push({ p, idx: i, sig: s });
+      if (s) sigs.push({ idx: i, sig: s, n: (fs[i].points || []).length });
     }
-  }
-  const byPart = new Map();
-  for (const e of sigs) {
-    if (!byPart.has(e.p.id)) byPart.set(e.p.id, []);
-    byPart.get(e.p.id).push(e);
+    sigs.sort((a, b) => b.n - a.n);
+    if (sigs.length) perPart.push({ p, sigs: sigs.slice(0, 2) });
   }
   const out = [];
-  const list = [...byPart.values()];
-  for (let a = 0; a < list.length; a++) {
-    for (let b = a + 1; b < list.length; b++) {
-      let best = -1, bi = -1, bj = -1;
-      for (const x of list[a]) {
-        const tSig = x.sig;
-        for (const y of list[b]) {
+  for (let a = 0; a < perPart.length; a++) {
+    for (let b = a + 1; b < perPart.length; b++) {
+      let best = -1, bi = perPart[a].sigs[0].idx, bj = perPart[b].sigs[0].idx;
+      for (const x of perPart[a].sigs) {
+        for (const y of perPart[b].sigs) {
           let m = -1;
           for (let r = 0; r < 4; r++) {
             const idx = GRID_ROT[r];
             let dot = 0;
-            for (let k = 0; k < 48; k++) dot += tSig[k] * y.sig[idx[k]];
+            for (let k = 0; k < 48; k++) dot += x.sig[k] * y.sig[idx[k]];
             if (dot > m) m = dot;
           }
           if (m > best) { best = m; bi = x.idx; bj = y.idx; }
         }
       }
-      if (best >= minCoarse) out.push({ a: list[a][0].p, b: list[b][0].p, coarse: Number(best.toFixed(3)), ai: bi, bj });
+      if (best >= minCoarse) out.push({ a: perPart[a].p, b: perPart[b].p, coarse: Number(best.toFixed(3)), ai: bi, bj });
     }
   }
   out.sort((x, y) => y.coarse - x.coarse);
@@ -7388,8 +7385,9 @@ async function runDataQualityScan() {
     // ① 중복 의심 부품 / ⑥ 유사 기판 — 1차 서명으로 후보를 줄인 뒤 특징점 비교
     setStatus('점검 중… (부품 쌍 비교)');
     await new Promise(r => setTimeout(r, 0));
-    const cand = qualityPairCandidates(parts, 0.35).slice(0, 240);
+    const cand = qualityPairCandidates(parts, 0.35).slice(0, 150);
     let compared = 0;
+    let truncated = false;
     for (const c of cand) {
       const fa = c.a.features?.[c.ai], fb = c.b.features?.[c.bj];
       if (!fa || !fb) continue;
@@ -7400,7 +7398,7 @@ async function runDataQualityScan() {
       const rec = { a: c.a, b: c.b, matches: s.matches, spread: s.spread, quad: s.quadCover };
       if (s.matches >= MIX_OTHER_MIN_MATCHES && structuralEvidenceOk({ matches: s.matches, spread: s.spread, quadCover: s.quadCover })) res.dupParts.push(rec);
       else if (s.matches >= IDENT.minSimilarMatches) res.similarPairs.push(rec);
-      if (performance.now() - t0 > 45000) break;   // 기기에서 너무 오래 걸리지 않도록 상한
+      if (performance.now() - t0 > 30000) { truncated = true; break; }   // 기기에서 너무 오래 걸리지 않도록 상한
     }
     res.dupParts.sort((x, y) => y.matches - x.matches);
     res.similarPairs.sort((x, y) => y.matches - x.matches);
@@ -7411,21 +7409,39 @@ async function runDataQualityScan() {
     for (const p of parts) {
       const fs = Array.isArray(p.features) ? p.features : [];
       if (fs.length < 2) continue;
+      // 사진 수가 많은 부품은 1차 서명으로 비교 상대를 3장으로 줄인다 (기기 연산 상한)
+      const sigs = fs.map(f => (f ? gridSignature(f) : null));
       for (let i = 0; i < fs.length; i++) {
         const f = fs[i];
         if (!f || !Array.isArray(f.points) || !f.points.length) continue;
         if (mixInsufficientReason(f)) continue;    // 비교 불충분은 판단하지 않는다
-        let best = 0;
+        const others = [];
         for (let j = 0; j < fs.length; j++) {
-          if (i === j || !fs[j]) continue;
+          if (i === j || !fs[j] || !Array.isArray(fs[j].points) || !fs[j].points.length) continue;
+          let cs = -1;
+          if (sigs[i] && sigs[j]) {
+            for (let r = 0; r < 4; r++) {
+              const ridx = GRID_ROT[r];
+              let dot = 0;
+              for (let k = 0; k < 48; k++) dot += sigs[i][k] * sigs[j][ridx[k]];
+              if (dot > cs) cs = dot;
+            }
+          }
+          others.push({ j, cs });
+        }
+        others.sort((x, y) => y.cs - x.cs);
+        let best = 0;
+        for (const o of others.slice(0, 3)) {
           let s = null;
-          try { s = compareFeats(f, fs[j]); } catch { continue; }
+          try { s = compareFeats(f, fs[o.j]); } catch { continue; }
           if (s && s.matches > best) best = s.matches;
         }
         if (best && best < MIX_OWN_MIN_MATCHES) res.mixedPhotos.push({ p, idx: i, best });
-        if (performance.now() - t0 > 60000) break;
+        if (performance.now() - t0 > 45000) { truncated = true; break; }
       }
+      if (performance.now() - t0 > 45000) { truncated = true; break; }
     }
+    res.truncated = truncated;
 
     // ⑦ 식별 실패·오식별 의심 (기기 메모리의 최근 스캔 기록 + 신고)
     try {
@@ -7442,7 +7458,7 @@ async function runDataQualityScan() {
 
     res.ms = Math.round(performance.now() - t0);
     renderQualityReport(res);
-    setStatus(`점검 완료 — ${res.ms}ms · 부품 ${res.parts}개 · 사진 ${res.photos}장 · 쌍 비교 ${res.comparedPairs || 0}건${res.fp && res.fp.budgetHit ? ' · 사진 지문 일부는 시간 관계로 다음 점검에서 계산' : ''}`);
+    setStatus(`점검 완료 — ${res.ms}ms · 부품 ${res.parts}개 · 사진 ${res.photos}장 · 쌍 비교 ${res.comparedPairs || 0}건${res.fp && res.fp.budgetHit ? ' · 사진 지문 일부는 시간 관계로 다음 점검에서 계산' : ''}${res.truncated ? ' · 부품이 많아 일부만 점검했습니다(다시 실행하면 이어서 확인)' : ''}`);
     window.__fixaiQuality = res;
     return res;
   } catch (err) {
