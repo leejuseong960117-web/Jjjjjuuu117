@@ -3015,7 +3015,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
             if (pcbWin.spread != null) cand.spread = pcbWin.spread;
             if (pcbWin.quadCover != null) cand.quadCover = pcbWin.quadCover;
             if (pcbWin.inlierRatio != null) cand.inlierRatio = pcbWin.inlierRatio;
-            cand.guided = win.guidedBoth != null ? Math.max(cand.guided || 0, win.guidedBoth) : (pcbWin.guidedMatches || 0);
+            cand.guided = pcbWin.guidedBoth != null ? Math.max(cand.guided || 0, pcbWin.guidedBoth) : (pcbWin.guidedMatches || 0);
           }
           cand.pcbUsed = true;
           cand.pcbImgIdx = pcbIdx;
