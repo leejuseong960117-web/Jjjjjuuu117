@@ -1576,6 +1576,11 @@ function setDraftNotice(msg) {
   if (msg) { el.textContent = msg; el.hidden = false; } else { el.hidden = true; el.textContent = ''; }
 }
 function draftMetaPayload() {
+  const cleaned = {};
+  Object.keys(cleanedByPhotoId).forEach(k => {
+    const r = cleanedByPhotoId[k] || {};
+    cleaned[k] = { mode: r.mode, bg: r.bg, conf: r.conf, quad: r.quad, prevRoisKnown: r.prevRoisKnown };
+  });
   return {
     v: 3,
     model: $('regModel').value, part: $('regPart').value, number: $('regNumber').value,
@@ -1584,7 +1589,7 @@ function draftMetaPayload() {
     compat: $('regCompat').value, notes: $('regNotes').value,
     photoIds: addPhotoIds.slice(), roisByPhotoId: addRoisByPhotoId,
     selectedPhotoId: regSelectedPhotoId, editId,
-    photoCount: addPhotos.length, savedAt: Date.now()
+    photoCount: addPhotos.length, cleaned, savedAt: Date.now()
   };
 }
 function saveDraft() {
@@ -1647,6 +1652,13 @@ async function restoreDraft() {
       if (Array.isArray(addRoisByPhotoId[k])) addRoisByPhotoId[k] = addRoisByPhotoId[k].map((r, i) => normRoi(r, i));
     });
     regSelectedPhotoId = d.selectedPhotoId && addPhotoIds.includes(d.selectedPhotoId) ? d.selectedPhotoId : addPhotoIds[0] || null;
+    if (d.cleaned && typeof d.cleaned === 'object') {
+      Object.keys(d.cleaned).forEach(k => {
+        if (!addPhotoIds.includes(k)) return;
+        const r = d.cleaned[k] || {};
+        cleanedByPhotoId[k] = { mode: r.mode || 'auto', bg: r.bg || '#FFFFFF', conf: r.conf, quad: r.quad || null, prevRois: [], prevRoisKnown: r.prevRoisKnown !== false, cleanFeat: null };
+      });
+    }
     renderRegThumbs();
   } else if (ids.length) {
     setDraftNotice('입력값과 핵심 영역만 복원했습니다 — 사진은 복구되지 않았으니 다시 추가해 주세요.');
@@ -3672,7 +3684,6 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
     mode: opts.mode || 'auto', bg: cleanSettings.bg,
     conf: opts.conf != null ? Number(opts.conf) : null,
     quad: q.map(p => ({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) })),
-    prevRois: prevRec && Array.isArray(prevRec.prevRois) ? prevRec.prevRois : [],
     prevRoisKnown: true, size: [outW, outH], origSize: [img.naturalWidth || 1, img.naturalHeight || 1], bytes,
     cleanFeat, roiDisplay: displayRois
   };
