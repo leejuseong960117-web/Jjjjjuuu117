@@ -2450,6 +2450,9 @@ function regRoiList(photoId) {
   if (!Array.isArray(addRoisByPhotoId[photoId])) addRoisByPhotoId[photoId] = [];
   return addRoisByPhotoId[photoId];
 }
+function regRoiCount(photoId) {
+  return Array.isArray(addRoisByPhotoId[photoId]) ? addRoisByPhotoId[photoId].length : 0;
+}
 function regPhotoSrcById(photoId) {
   const i = addPhotoIds.indexOf(photoId);
   return i >= 0 ? addPhotos[i] : null;
