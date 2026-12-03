@@ -925,8 +925,29 @@ async function loadEgressEst() {
 }
 
 // --- Supabase Pure Fetch Client ---
+let _refreshPromise = null;
+
+function getJwtExpMs(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length < 2) return 0;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const json = JSON.parse(atob(b64 + pad));
+    return typeof json.exp === 'number' ? json.exp * 1000 : 0;
+  } catch { return 0; }
+}
+
+function isJwtExpiringSoon(token, bufferSec = 60) {
+  const expMs = getJwtExpMs(token);
+  return expMs > 0 && Date.now() >= (expMs - bufferSec * 1000);
+}
+
 async function sbFetch(path, opts = {}) {
   if (!isServerMode()) throw new Error('공용 서버 설정이 없습니다');
+  if (!path.startsWith('/auth/v1/') && !opts._skipAutoRefresh && sbSession?.access_token && sbSession?.refresh_token && isJwtExpiringSoon(sbSession.access_token, 60)) {
+    await sbRefreshSession();
+  }
   const headers = {
     apikey: serverCfg.key,
     ...(sbSession?.access_token
@@ -945,14 +966,16 @@ async function sbFetch(path, opts = {}) {
     throw e;
   }
   clearTimeout(timer);
-  if (res.status === 401 && sbSession?.refresh_token && !opts._retried) {
-    const refreshed = await sbRefreshSession();
-    if (refreshed) return sbFetch(path, { ...opts, _retried: true });
-  }
   if (!res.ok) {
     let msg = `서버 오류 (${res.status})`;
     if (res.status === 540 || res.status === 503) msg = '공용 서버가 일시중지(Pause)되었거나 점검 중입니다';
-    try { const j = await res.json(); msg = j.msg || j.error_description || j.message || msg; } catch {}
+    try { const j = await res.json(); msg = j.msg || j.error_description || j.message || j.error || msg; } catch {}
+    const isJwtErr = res.status === 401 || /"exp"|jwt expired|invalidjwt|timestamp check failed|token is expired/i.test(String(msg));
+    if (isJwtErr && sbSession?.refresh_token && !opts._retried && !path.startsWith('/auth/v1/')) {
+      const refreshed = await sbRefreshSession();
+      if (refreshed) return sbFetch(path, { ...opts, _retried: true });
+      throw new Error('로그인 세션이 만료되었습니다. 설정 탭에서 다시 로그인해 주세요');
+    }
     throw new Error(msg);
   }
   if (res.status === 204) return null;
@@ -962,20 +985,25 @@ async function sbFetch(path, opts = {}) {
 
 async function sbRefreshSession() {
   if (!sbSession?.refresh_token || !isServerMode()) return false;
-  try {
-    const res = await fetch(serverCfg.url.replace(/\/$/, '') + '/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST',
-      headers: { apikey: serverCfg.key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: sbSession.refresh_token })
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    sbSession = { ...sbSession, access_token: data.access_token, refresh_token: data.refresh_token, user: data.user };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(sbSession));
-    lastOnlineAuthAt = Date.now();
-    await idbSet('kv', 'lastOnlineAuthAt', lastOnlineAuthAt);
-    return true;
-  } catch { return false; }
+  if (_refreshPromise) return _refreshPromise;
+  _refreshPromise = (async () => {
+    try {
+      const res = await fetch(serverCfg.url.replace(/\/$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { apikey: serverCfg.key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: sbSession.refresh_token })
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      sbSession = { ...sbSession, access_token: data.access_token, refresh_token: data.refresh_token, user: data.user };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(sbSession));
+      lastOnlineAuthAt = Date.now();
+      await idbSet('kv', 'lastOnlineAuthAt', lastOnlineAuthAt);
+      return true;
+    } catch { return false; }
+    finally { _refreshPromise = null; }
+  })();
+  return _refreshPromise;
 }
 
 async function sbLoadProfile() {
