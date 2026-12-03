@@ -5465,11 +5465,19 @@ $('btnOptimizeMedia').onclick = async () => {
         const src = await resolveImageSrc(p.images[i]);
         if (!src) continue;
         const opt = src.startsWith('data:') ? await scaleImage(src, 880, 0.76) : src;
-        thumbs.push(await scaleImage(opt, 220, 0.68));
-        const ft = await extractFeatures(opt, 260);
+        // v2.3.1: 정리본이 있는 사진은 정리본 기준 썸네일을 유지한다
         const old = (p.features || [])[i] || {};
+        let thumbSrc = opt;
+        if (old.correct && old.correct.ver === 2 && Array.isArray(old.correct.quad)) {
+          try { thumbSrc = (await deriveCleaned(old.photoId || `idx${i}`, old.correct.quad, old.correct.outSize, old.correct.bg, src)) || opt; } catch {}
+        }
+        thumbs.push(await scaleImage(thumbSrc, 220, 0.68));
+        const ft = await extractFeatures(opt, 260);
         ft.photoId = old.photoId || newPhotoId();
         ft.rois = Array.isArray(old.rois) ? old.rois.map((r, k) => normRoi(r, k)) : [];
+        // v2.3.1: 보정 메타(4점 좌표)를 버리지 않는다
+        if (old.correct) ft.correct = old.correct;
+        if (old.cleanFeat) ft.cleanFeat = old.cleanFeat;
         feats.push(ft);
       }
       if (feats[0]) feats[0].photoIds = feats.map(f => f.photoId);
@@ -5504,7 +5512,8 @@ $('btnCleanOrphans').onclick = async () => {
         req.onerror = () => res([]);
       });
       for (const k of keys) {
-        if (!referenced.has(k)) {
+        // v2.3.1: 정리본 캐시(clean:...)는 features.correct에서 언제든 재생성되지만, 지우지 않고 보존한다
+        if (!referenced.has(k) && !String(k).startsWith('clean:')) {
           await new Promise(res => {
             const tx = db.transaction('img_cache', 'readwrite');
             tx.objectStore('img_cache').delete(k);
