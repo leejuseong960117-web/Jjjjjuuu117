@@ -4111,6 +4111,8 @@ function renderPartList() {
   const q = ($('searchKeyword').value || '').trim();
   const listEl = $('partList');
   listEl.replaceChildren();
+  // 상세(3단계)는 검색어가 남아 있어도 그대로 보여준다 (검색 결과에서 바로 이동한 경우)
+  if (listNav.level === 'detail' && listNav.partId) { renderPartDetailView(); return; }
   if (q) {
     if (listNav.level !== 'search') listNav.prev = { level: listNav.level, model: listNav.model, partId: listNav.partId };
     renderSearchResults(q.toUpperCase()); return;
@@ -4963,8 +4965,10 @@ $('btnCancelAdd').onclick = () => { clearDraft(); resetAddForm(); switchTab('lis
 $('searchKeyword').oninput = () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
-    if (!($('searchKeyword').value || '').trim()) {
-      // 검색어가 지워지면 이전 단계로 돌아간다
+    const q = ($('searchKeyword').value || '').trim();
+    if (q) {
+      if (listNav.level !== 'search') listNav.prev = { level: listNav.level, model: listNav.model, partId: listNav.partId };
+      listNav.level = 'search';
       listNav.scroll.search = 0;
     }
     renderPartList();
