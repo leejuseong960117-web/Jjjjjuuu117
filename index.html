@@ -3911,7 +3911,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || swRef) return;
     swRef = true;
-    if (!editId && !pendingPhotos.length) {
+    if (!editId && !(addPhotos && addPhotos.length)) {
       toast('새 버전이 적용되어 새로고침합니다');
       setTimeout(() => location.reload(), 600);
     } else {
