@@ -2171,6 +2171,7 @@ let isScanningBusy = false;
 async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
   if (isScanningBusy) return null;
   isScanningBusy = true;
+  const scanT0 = Math.round(performance.now());
   scanTargetPhoto = photoDataUrl;
   const preview = $('scanPreview');
   if (!isAutoFrame) { preview.src = photoDataUrl; preview.style.display = 'block'; }
@@ -2449,7 +2450,8 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         top: scores.slice(0, 5).map(s => ({ id: s.part.id, model: s.part.model, part: s.part.part, matches: s.matches, pointScore: Number(Number(s.pointScore || 0).toFixed(3)), total: s.total, pcb: !!s.pcbUsed })),
         stage: lastScanStage ? { mode: lastScanStage.mode, kept: lastScanStage.kept, size: lastScanStage.size, parts: lastScanStage.parts, boundaryGap: lastScanStage.boundaryGap, fallbackReason: lastScanStage.fallbackReason, pcbArea: lastScanStage.pcbArea, coarseTop: lastScanStage.coarseTop } : null,
         stage1PartIds: (lastScanStage && lastScanStage.mode === 'coarse') ? lastScanStage.partIds : null,
-        refined340: typeof refined340 === 'number' ? refined340 : 0
+        refined340: typeof refined340 === 'number' ? refined340 : 0,
+        ms: Math.round(performance.now()) - scanT0
       });
       if (log.length > 30) log.shift();
       window.__fixaiLastScan = log[log.length - 1];
