@@ -595,7 +595,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.1</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.2</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -637,6 +637,14 @@
           </div>
         </div>
       </details>
+
+      <h3>현장 진단</h3>
+      <p class="muted" style="font-size:12px">오식별·식별 불가 때 원인 확인용 정보입니다. 최근 스캔 30건의 판정·후보 점수·필터 결과만 담기며 사진은 포함되지 않습니다.</p>
+      <div class="grid-2">
+        <button type="button" class="btn btn-secondary" id="btnDiagCopy">📋 진단 로그 복사</button>
+        <button type="button" class="btn btn-ghost" id="btnDiagShow">보기·전체선택</button>
+      </div>
+      <textarea id="diagBox" readonly hidden style="width:100%;height:180px;margin-top:8px;font:11px/1.45 ui-monospace,Menlo,monospace;border:1px solid var(--border);border-radius:10px;padding:8px;background:#f8fafc;color:#0f172a"></textarea>
 
       <div id="adminLockedNotice" class="muted" style="padding:12px;background:#f1f5f9;border-radius:10px;margin-top:12px">
         🔒 백업·복원·일괄 등록·휴지통·직원 승인·초기화는 관리자 인증 후 표시됩니다.
@@ -862,6 +870,7 @@
       <p class="clean-status">노란 점 4개를 기판 네 모서리에 맞춰 주세요 (순서대로 이어집니다). 점을 끌어 옮길 수 있습니다.</p>
     </div>
     <p class="clean-status" id="cleanWarn" hidden></p>
+    <p class="clean-status" id="cleanGeoWarn" hidden style="color:var(--err);font-weight:800"></p>
     <div class="grid-2" style="margin-top:10px">
       <button type="button" class="btn btn-secondary" id="cleanCancelBtn">취소</button>
       <button type="button" class="btn btn-primary" id="cleanApplyBtn">이 사진에 적용</button>
@@ -2829,6 +2838,46 @@ function quadPolyArea(q) {
   }
   return Math.abs(a) / 2;
 }
+// v2.3.2 안전장치: 수동/자동 4점이 정상적인 볼록 사각형인지 검사한다.
+// 자기교차(bowtie)·한 직선 위의 점·과소 면적·과소 변·비정상 내각이면 적용하지 않는다.
+// 반환: { ok, reason, message, metrics }
+function assessQuadGeometry(quad) {
+  const q = (Array.isArray(quad) ? quad : []).map(p => ({ x: Number(p && p.x), y: Number(p && p.y) }));
+  const fail = (reason, message, metrics) => ({ ok: false, reason, message, metrics: metrics || null });
+  if (q.length !== 4) return fail('point-count', '4점이 아닙니다 (점 4개가 필요합니다)');
+  if (q.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return fail('nan', '4점 좌표에 숫자가 아닌 값이 있습니다');
+  if (q.some(p => p.x < -0.02 || p.x > 1.02 || p.y < -0.02 || p.y > 1.02)) return fail('out-of-frame', '4점이 사진 범위를 벗어났습니다');
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const EPS = 1e-7;
+  const crosses = [], signs = [];
+  for (let i = 0; i < 4; i++) {
+    const v = cross(q[i], q[(i + 1) % 4], q[(i + 2) % 4]);
+    crosses.push(v);
+    signs.push(v > EPS ? 1 : v < -EPS ? -1 : 0);
+  }
+  if (signs.some(s => s === 0)) return fail('degenerate', '4점 중 일부가 한 직선 위에 있습니다');
+  // 꼭짓점 방향이 섞이면 변이 서로 교차하는 사각형(bowtie)이다
+  if (new Set(signs).size > 1) return fail('self-intersect', '4점이 서로 교차하거나 오목한 사각형입니다 (1→2→3→4 순서로 네 모서리를 볼록하게 지정해 주세요)');
+  const signedArea = Math.abs(crosses[0] / 2 + cross(q[0], q[2], q[3]) / 2);
+  const sides = q.map((p, i) => { const n = q[(i + 1) % 4]; return Math.hypot(n.x - p.x, n.y - p.y); });
+  const angles = q.map((p, i) => {
+    const a = q[(i + 3) % 4], c = q[(i + 1) % 4];
+    const v1 = [a.x - p.x, a.y - p.y], v2 = [c.x - p.x, c.y - p.y];
+    const dot = v1[0] * v2[0] + v1[1] * v2[1];
+    const mag = (Math.hypot(v1[0], v1[1]) * Math.hypot(v2[0], v2[1])) || 1e-9;
+    return Math.acos(Math.max(-1, Math.min(1, dot / mag))) * 180 / Math.PI;
+  });
+  const metrics = {
+    area: Number(signedArea.toFixed(4)),
+    minSide: Number(Math.min(...sides).toFixed(4)),
+    maxSide: Number(Math.max(...sides).toFixed(4)),
+    angles: angles.map(a => Math.round(a))
+  };
+  if (signedArea < 0.008) return fail('too-small', `자를 영역이 너무 작습니다 (사진의 ${(signedArea * 100).toFixed(1)}%)`, metrics);
+  if (Math.min(...sides) < 0.03) return fail('short-side', '한 변이 너무 짧습니다 (4점을 기판 바깥 모서리에 맞춰 주세요)', metrics);
+  if (angles.some(a => a < 20 || a > 160)) return fail('angle', `사각형 내각이 비정상입니다 (${Math.round(Math.min(...angles))}°~${Math.round(Math.max(...angles))}°)`, metrics);
+  return { ok: true, reason: 'ok', message: '', metrics };
+}
 // 기판 4점 검출: 블록(색+에지) 마스크 → 최대 연결요소 → 극점 4점 → 신뢰도 검증
 async function detectBoardQuad(src, opts = {}) {
   const img = await loadImageEl(src);
@@ -3795,7 +3844,10 @@ function cleanOutSize(img, quad) {
   const k = Math.min(1, 1100 / Math.max(1, Math.max(outW, outH)));
   return { outW: Math.max(32, Math.round(outW * k)), outH: Math.max(32, Math.round(outH * k)) };
 }
-// 정리할 영역 바깥 바로 옆이 기판색이면 → 기판 안쪽을 잘라내는 중이다 (잘림 사고 방지)
+// 정리할 영역 바깥이 '배경'이면 정상, 기판이 이어지면 기판 안쪽을 잘라내는 중이다 (잘림 사고 방지)
+// v2.3.2: 녹색/파란색 전용 색 판정 → [기판 내부 색 모델] vs [사진 가장자리(배경) 색 모델] 최근접 비교로 일반화.
+//   기판이 4점 밖으로 이어지는지를 보므로 녹색·파란색·검은색·흰색·빨간색 기판과 금속/검은 부품에 모두 같은 규칙이 적용된다.
+//   판정이 애매한 샘플은 '기판'으로 세지 않아 오탐을 줄이고, 기판으로 이어지는 변이 2개 이상이면 위험(원본 유지)으로 본다.
 function assessQuadClipping(img, quad) {
   try {
     const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
@@ -3810,8 +3862,52 @@ function assessQuadClipping(img, quad) {
     let avgSide = 0;
     for (let i = 0; i < 4; i++) { const n = P[(i + 1) % 4]; avgSide += Math.hypot(n.x - P[i].x, n.y - P[i].y); }
     avgSide /= 4;
-    const offs = [0.02, 0.05, 0.09];
-    let total = 0, board = 0;
+    const colAt = (x, y) => { const idx = (y * w + x) * 4; return [px[idx], px[idx + 1], px[idx + 2]]; };
+    const bilerp = (u, v) => {
+      const top = { x: P[0].x + (P[1].x - P[0].x) * u, y: P[0].y + (P[1].y - P[0].y) * u };
+      const bot = { x: P[3].x + (P[2].x - P[3].x) * u, y: P[3].y + (P[2].y - P[3].y) * u };
+      return { x: top.x + (bot.x - top.x) * v, y: top.y + (bot.y - top.y) * v };
+    };
+    // 1) 기판 색 모델: 4점 내부 13×13 격자 (부품·패턴이 섞여도 '기판다운 색' 여러 개를 갖는다)
+    const boardCols = [];
+    for (let gi = 0; gi < 13; gi++) {
+      for (let gj = 0; gj < 13; gj++) {
+        const pt = bilerp(0.10 + 0.80 * gi / 12, 0.10 + 0.80 * gj / 12);
+        const sx = Math.round(pt.x), sy = Math.round(pt.y);
+        if (sx >= 0 && sy >= 0 && sx < w && sy < h) boardCols.push(colAt(sx, sy));
+      }
+    }
+    if (!boardCols.length) { c.width = 1; c.height = 1; return { ratio: 0, risk: false, samples: 0 }; }
+    // 2) 배경 색 모델: 사진 가장자리 픽셀 중 4점 안쪽은 제외
+    const inPoly = (x, y) => {
+      let hit = false;
+      for (let i = 0, j = 3; i < 4; j = i++) {
+        const xi = P[i].x, yi = P[i].y, xj = P[j].x, yj = P[j].y;
+        if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) hit = !hit;
+      }
+      return hit;
+    };
+    const bgCols = [];
+    const stepX = Math.max(1, Math.round(w / 60)), stepY = Math.max(1, Math.round(h / 60));
+    for (let x = 0; x < w; x += stepX) {
+      for (const y of [0, 1, h - 2, h - 1]) if (y >= 0 && y < h && !inPoly(x, y)) bgCols.push(colAt(x, y));
+    }
+    for (let y = 0; y < h; y += stepY) {
+      for (const x of [0, 1, w - 2, w - 1]) if (x >= 0 && x < w && !inPoly(x, y)) bgCols.push(colAt(x, y));
+    }
+    const nearest = (cols, r, g, b) => {
+      let m = Infinity;
+      for (let i = 0; i < cols.length; i++) {
+        const q = cols[i], dr = r - q[0], dg = g - q[1], db = b - q[2];
+        const d = dr * dr + dg * dg + db * db;
+        if (d < m) m = d;
+      }
+      return Math.sqrt(m);
+    };
+    // 3) 4점 바깥 샘플 (4·8·13% 지점)
+    const offs = [0.04, 0.08, 0.13];
+    const perSide = [{ b: 0, n: 0 }, { b: 0, n: 0 }, { b: 0, n: 0 }, { b: 0, n: 0 }];
+    let total = 0, board = 0, bg = 0, unknown = 0;
     for (let i = 0; i < 4; i++) {
       const p = P[i], q = P[(i + 1) % 4];
       let nx = -(q.y - p.y), ny = (q.x - p.x);
@@ -3825,18 +3921,28 @@ function assessQuadClipping(img, quad) {
           const sx = Math.round(p.x + (q.x - p.x) * f + nx * d);
           const sy = Math.round(p.y + (q.y - p.y) * f + ny * d);
           if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
-          const idx = (sy * w + sx) * 4, r = px[idx], g = px[idx + 1], b = px[idx + 2];
-          total++;
-          if ((g > r + 10 && g > b + 6 && g > 45) || (b > r + 16 && b > g + 8 && b > 45 && b < 210)) board++;
+          const col = colAt(sx, sy);
+          const dBoard = nearest(boardCols, col[0], col[1], col[2]);
+          const dBg = bgCols.length ? nearest(bgCols, col[0], col[1], col[2]) : Infinity;
+          total++; perSide[i].n++;
+          if (dBoard + 10 < dBg) { board++; perSide[i].b++; }
+          else if (dBg + 10 < dBoard) bg++;
+          else unknown++;
         }
       }
     }
     c.width = 1; c.height = 1;
-    const ratio = total ? board / total : 0;
-    return { ratio: Number(ratio.toFixed(3)), risk: total >= 24 && ratio >= 0.35, samples: total };
+    if (total < 30) return { ratio: 0, risk: false, samples: total };
+    let riskySides = 0;
+    for (const ps of perSide) if (ps.n >= 6 && ps.b / ps.n >= 0.35) riskySides++;
+    const ratio = board / total;
+    return {
+      ratio: Number(ratio.toFixed(3)), risk: riskySides >= 2, samples: total, riskySides,
+      boardRatio: Number(ratio.toFixed(3)), bgRatio: Number((bg / total).toFixed(3)),
+      unknownRatio: Number((unknown / total).toFixed(3)), bgRef: bgCols.length >= 24
+    };
   } catch { return { ratio: 0, risk: false, samples: 0 }; }
 }
-// 선택한 사진 한 장에 워프를 적용하고 ROI 좌표를 정리본 기준으로 옮긴다
 async function applyPhotoCleanup(photoId, quad, opts = {}) {
   const idx = addPhotoIds.indexOf(photoId);
   if (idx < 0) return { ok: false, reason: '사진을 찾지 못했습니다' };
@@ -3845,7 +3951,13 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
   const img = await loadImageEl(original);
   if (!img) return { ok: false, reason: '원본 사진을 읽지 못했습니다' };
   const q = quad.map(p => ({ x: p.x, y: p.y }));
+  // v2.3.2 안전장치: 교차·볼록 아님·과소 면적/내각 등 비정상 4점은 강제 적용(force)으로도 저장하지 않는다
+  const geo = assessQuadGeometry(q);
+  if (!geo.ok) return { ok: false, reason: 'bad-quad', geo, message: geo.message };
   const { outW, outH } = cleanOutSize(img, q);
+  if (!(outW >= 32 && outH >= 32 && outW <= 4096 && outH <= 4096)) {
+    return { ok: false, reason: 'bad-quad', message: '정리 결과 크기가 비정상입니다 (4점을 다시 지정해 주세요)' };
+  }
   const res = warpImageQuad(img, q, outW, outH, cleanSettings.bg, { cap: 1400 });
   if (!res) return { ok: false, reason: '보정 이미지를 만들지 못했습니다' };
   // v2.3.1 안전장치: 자를 영역 바깥이 곧 기판이면(보드 안쪽을 잘라내는 중) 자동 적용을 막는다
@@ -3854,7 +3966,7 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
   const bytes = Math.round(cleanedSrc.length * 0.75);
   res.canvas.width = 1; res.canvas.height = 1;
   if (clip.risk && !opts.force) {
-    return { ok: false, reason: 'clip-risk', clip, message: `기판이 잘릴 수 있어 적용하지 않았습니다 (영역 바깥 기판색 ${Math.round(clip.ratio * 100)}%). 4점을 바깥으로 조금 넓혀 다시 시도하세요.` };
+    return { ok: false, reason: 'clip-risk', clip, message: `기판이 잘릴 수 있어 적용하지 않았습니다 (영역 바깥이 기판으로 이어짐 ${Math.round(clip.ratio * 100)}%). 4점을 바깥으로 조금 넓혀 다시 시도하세요.` };
   }
   // v2.3.0: 정리본의 특징점도 함께 보관 → AI 분석 시 원본과 병행 활용
   let cleanFeat = null;
@@ -3954,6 +4066,7 @@ async function openCleanModal(photoId) {
   $('cleanModal').style.display = 'grid';
   $('cleanManualWrap').hidden = true;
   $('cleanWarn').hidden = true;
+  if ($('cleanGeoWarn')) { $('cleanGeoWarn').hidden = true; $('cleanGeoWarn').textContent = ''; }
   $('cleanInfo').textContent = '기판 영역을 찾는 중…';
   const original = await getPhotoOriginal(photoId);
   if (!original) {
@@ -4017,6 +4130,17 @@ function placeCleanHandles() {
 }
 async function updateCleanPreview() {
   if (!cleanState.quad) return;
+  // v2.3.2 안전장치: 교차/볼록 아님/과소 면적·내각이면 미리보기·적용을 막는다
+  const geo = assessQuadGeometry(cleanState.quad);
+  cleanState.geo = geo;
+  const gw = $('cleanGeoWarn');
+  if (gw) { gw.hidden = geo.ok; gw.textContent = geo.ok ? '' : `⛔ ${geo.message} — 이 상태로는 적용할 수 없습니다.`; }
+  if (!geo.ok) {
+    $('cleanAfterImg').removeAttribute('src');
+    $('cleanApplyBtn').disabled = true;
+    return;
+  }
+  $('cleanApplyBtn').disabled = false;
   const img = await loadImageEl(cleanState.beforeSrc);
   if (!img) return;
   const { outW, outH } = cleanOutSize(img, cleanState.quad);
@@ -4230,7 +4354,7 @@ function renderRegThumbs() {
       if (srcOrPath.startsWith('data:')) img.src = srcOrPath;
       else resolveImageSrc(srcOrPath).then(s => { if (s) img.src = s; });
     };
-    if (recForShow && !recForShow.legacy) deriveCleaned(id).then(s => { if (s) img.src = s; else showOriginal(); });
+    if (recForShow && !recForShow.legacy) deriveCleaned(id, recForShow.quad, recForShow.outSize, recForShow.bg).then(s => { if (s) img.src = s; else showOriginal(); });
     else showOriginal();
     img.onclick = () => openRoiEditor(id);
 
@@ -5020,6 +5144,35 @@ $('btnClearServerCfg').onclick = async () => {
   toast('로컬 모드로 전환되었습니다');
 };
 
+// v2.3.2: 현장 진단 로그 (개발자 콘솔 없이 아이폰에서 바로 복사·전달)
+function diagLogPayload() {
+  const log = Array.isArray(window.__fixaiScanLog) ? window.__fixaiScanLog.slice(-30) : [];
+  return JSON.stringify({
+    app: 'FIX AI', version: 'v2.3.2', exportedAt: new Date().toISOString(),
+    mode: isServerMode() ? 'server' : 'local', online: navigator.onLine,
+    admin: isAdmin, ua: navigator.userAgent, scans: log
+  }, null, 2);
+}
+$('btnDiagCopy').onclick = async () => {
+  const txt = diagLogPayload();
+  const cnt = Array.isArray(window.__fixaiScanLog) ? Math.min(30, window.__fixaiScanLog.length) : 0;
+  try {
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) throw new Error('clipboard-unavailable');
+    await navigator.clipboard.writeText(txt);
+    toast(cnt ? `진단 로그 ${cnt}건 복사됨 — 메시지에 붙여넣어 주세요` : '아직 스캔 기록이 없습니다 (앱 정보만 복사됨)');
+  } catch {
+    const box = $('diagBox');
+    box.value = txt; box.hidden = false; box.focus(); box.select();
+    toast('복사 권한이 없어 로그를 펼쳤습니다 — 길게 눌러 복사해 주세요');
+  }
+};
+$('btnDiagShow').onclick = () => {
+  const box = $('diagBox');
+  if (!box.hidden) { box.hidden = true; return; }
+  box.value = diagLogPayload(); box.hidden = false;
+  box.focus(); box.select();
+};
+
 // Scan & Add wiring
 $('btnLiveCam').onclick = startLiveCamera;
 $('btnStopCam').onclick = stopLiveCamera;
@@ -5119,6 +5272,12 @@ $('cleanApplyBtn').onclick = async () => {
   const prevLabel = btn.textContent;
   btn.disabled = true; btn.textContent = '적용 중…';
   let res = await applyPhotoCleanup(pid, cleanState.quad, { mode: cleanState.mode, conf: cleanState.det ? cleanState.det.conf : null });
+  if (!res.ok && res.reason === 'bad-quad') {
+    btn.disabled = false; btn.textContent = prevLabel;
+    $('cleanGeoWarn').hidden = false;
+    $('cleanGeoWarn').textContent = `⛔ ${res.message} — 이 상태로는 적용할 수 없습니다.`;
+    return toast('4점 모양이 비정상입니다 — 적용하지 않았습니다');
+  }
   if (!res.ok && res.reason === 'clip-risk') {
     // 잘림 위험: 사용자가 직접 넓힌 4점으로 다시 시도하도록 안내하고, 그래도 원하면 한 번 더 눌러 강제 적용
     btn.disabled = false; btn.textContent = prevLabel;
@@ -5143,22 +5302,33 @@ $('cleanModal').addEventListener('click', e => { if (e.target === $('cleanModal'
 
 // Prepare thumbs & pre-extracted features when saving part
 // v2.3.1: 공용 저장은 **원본** 기준. 정리본은 features[i].correct(4점·출력크기) 메타에서 재생성한다.
-async function buildPartMediaPayload(itemId, photoList) {
+// v2.3.2: metaList(기존 features)를 넘기면 사진 ID·핵심 영역·특징점·보정 메타를 그대로 보존한다 (로컬→서버 이전용)
+async function buildPartMediaPayload(itemId, photoList, metaList = null) {
   const finalImages = [], finalThumbs = [], finalFeatures = [];
   const replacedPaths = [];   // 구버전 정리본 경로 → 원본으로 교체되면 DB 저장 성공 후 정리
   let totalBytes = 0;
   syncPhotoMetaArrays();
   for (let i = 0; i < photoList.length; i++) {
     const src = photoList[i];
-    const pid = addPhotoIds[i] || newPhotoId();
-    const rois = (addRoisByPhotoId[pid] || []).map((r, k) => normRoi(r, k));
-    const cleanRec = cleanedByPhotoId[pid];
+    const prevMeta = Array.isArray(metaList) ? (metaList[i] || null) : null;
+    const pid = (prevMeta && prevMeta.photoId) || addPhotoIds[i] || newPhotoId();
+    const rois = (prevMeta && Array.isArray(prevMeta.rois))
+      ? prevMeta.rois.map((r, k) => normRoi(r, k))
+      : (addRoisByPhotoId[pid] || []).map((r, k) => normRoi(r, k));
+    const cleanRec = cleanedByPhotoId[pid] || ((prevMeta && prevMeta.correct && Array.isArray(prevMeta.correct.quad)) ? {
+      mode: prevMeta.correct.mode || 'auto', bg: prevMeta.correct.bg || '#FFFFFF', conf: prevMeta.correct.conf,
+      quad: quadFromStored(prevMeta.correct.quad),
+      outSize: Array.isArray(prevMeta.correct.outSize) ? prevMeta.correct.outSize.slice() : null,
+      roiDisplay: Array.isArray(prevMeta.correct.rois) ? prevMeta.correct.rois : null,
+      cleanFeat: prevMeta.cleanFeat || null, legacy: prevMeta.correct.ver !== 2
+    } : null);
 
     // 1) 저장/업로드할 원본 결정 (기존 Storage 경로는 재업로드하지 않는다)
     let originalDataUrl = null;   // dataURL로 확보된 원본 (있으면 이걸 올린다)
     if (cleanRec && !cleanRec.legacy) {
       const orig = await getPhotoOriginal(pid);
       if (orig && orig.startsWith('data:')) originalDataUrl = orig;
+      else if (src.startsWith('data:')) originalDataUrl = src;   // v2.3.2: 기기 DB에 원본 캐시가 없어도 현재 이미지를 원본으로 업로드
     } else if (!cleanRec && src.startsWith('data:')) {
       originalDataUrl = src;
     }
@@ -5186,8 +5356,8 @@ async function buildPartMediaPayload(itemId, photoList) {
 
     // 2) 특징점: 기존 등록본이면 재사용(원본 없이 재추출해 식별 데이터를 흔들지 않음), 신규면 원본에서 추출
     let ft = null;
-    const prev = existingFeatureByPid[pid];
-    if (prev && Array.isArray(prev.points) && (keepLegacyImage || prev.v === 2)) {
+    const prev = existingFeatureByPid[pid] || ((prevMeta && Array.isArray(prevMeta.points) && prevMeta.points.length) ? prevMeta : null);
+    if (prev && Array.isArray(prev.points) && prev.points.length && (keepLegacyImage || prev.v === 2)) {
       try { ft = JSON.parse(JSON.stringify(prev)); } catch { ft = null; }
     }
     if (!ft && resolvedOriginal && String(resolvedOriginal).startsWith('data:')) {
@@ -5206,8 +5376,9 @@ async function buildPartMediaPayload(itemId, photoList) {
     if (thumbSrc && String(thumbSrc).startsWith('data:')) { try { thumb = await scaleImage(thumbSrc, 220, 0.58); } catch {} }
     if (!thumb && src.startsWith('data:')) { try { thumb = await scaleImage(src, 220, 0.58); } catch {} }
 
-    // 4) 보정 메타
-    if (cleanRec && Array.isArray(cleanRec.quad) && cleanRec.quad.length === 4) {
+    // 4) 보정 메타 (v2.3.2: 기하 검증을 통과한 4점만 저장)
+    const correctOk = cleanRec && Array.isArray(cleanRec.quad) && cleanRec.quad.length === 4 && assessQuadGeometry(cleanRec.quad).ok;
+    if (correctOk) {
       ft.correct = {
         ver: (cleanRec.legacy && keepLegacyImage) ? 1 : 2,
         mode: cleanRec.mode || 'auto', bg: cleanRec.bg || '#FFFFFF',
@@ -5369,13 +5540,16 @@ $('fileImportJson').onchange = async e => {
 
 $('btnMigrateToServer').onclick = async () => {
   if (!isAdmin || !isServerMode() || !navigator.onLine) return toast('온라인 공용 관리자 상태여야 합니다');
-  if (!(await confirmAction('공용 서버 이전', `현재 로컬 부품 ${partsDB.length}건을 중복 확인 후 공용 서버로 업로드할까요?`))) return;
-  let count = 0, skipped = 0;
+  if (!(await confirmAction('공용 서버 이전', `현재 로컬 부품 ${partsDB.length}건을 중복 확인 후 공용 서버로 업로드할까요?`, '이전'))) return;
+  let count = 0, skipped = 0, failed = 0;
+  const failedNames = [];
   for (const p of partsDB) {
     try {
       const existing = await sbFetch(`/rest/v1/parts?model=ilike.${encodeURIComponent(p.model.trim())}&part=ilike.${encodeURIComponent(p.part.trim())}&is_deleted=eq.false&select=id`);
       if (Array.isArray(existing) && existing.length > 0) { skipped++; continue; }
-      const media = await buildPartMediaPayload(p.id, p.images || []);
+      // v2.3.2: 기존 features(핵심 영역·특징점·보정 메타)를 그대로 넘겨 이전 중 데이터가 바뀌지 않게 한다
+      ensurePartPhotoMeta(p);
+      const media = await buildPartMediaPayload(p.id, p.images || [], p.features || []);
       await sbFetch('/rest/v1/parts', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -5388,10 +5562,11 @@ $('btnMigrateToServer').onclick = async () => {
         })
       });
       count++;
-    } catch {}
+    } catch (err) { failed++; failedNames.push(`${p.model}/${p.part}: ${err && err.message ? err.message : '오류'}`); }
   }
-  await logAudit('MIGRATE', 'MIGRATE', `업로드 ${count}건, 중복 건너뜀 ${skipped}건`);
-  toast(`서버 이전 완료: ${count}건 업로드 (${skipped}건 중복 제외)`);
+  await logAudit('MIGRATE', 'MIGRATE', `업로드 ${count}건, 중복 건너뜀 ${skipped}건, 실패 ${failed}건`);
+  toast(`서버 이전: ${count}건 업로드 · ${skipped}건 중복 제외${failed ? ` · ${failed}건 실패` : ''}`);
+  if (failedNames.length) setBanner(`서버 이전 일부 실패 (${failed}건): ${failedNames[0]}`, 'err');
   await syncWithServer(true);
 };
 
