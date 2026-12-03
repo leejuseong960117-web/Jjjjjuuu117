@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'fixai-';
-const CACHE_NAME = 'fixai-v2.3.2-cache';
+const CACHE_NAME = 'fixai-v2.3.3-cache';
 const ASSETS = [
   './',
   './index.html',

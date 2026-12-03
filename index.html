@@ -595,7 +595,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.2</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.3</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -684,6 +684,20 @@
           <button type="button" class="btn btn-secondary" id="btnOptimizeMedia">⚡ 사진·특징점 최적화</button>
           <button type="button" class="btn btn-secondary" id="btnCleanOrphans">🧹 미사용 파일 정리</button>
         </div>
+
+        <h3 style="margin-top:20px">식별 성능 자동 평가 (관리자 전용)</h3>
+        <p class="muted" style="font-size:12px">등록 사진을 하나씩 '미등록'으로 가정하고(Leave-one-out) 나머지 사진으로 다시 식별해 정확도를 측정합니다. <b>운영 데이터는 수정하지 않습니다.</b> 사진 1장뿐인 부품·동일 사진 과대평가 주의 문구가 함께 출력됩니다.</p>
+        <div class="grid-2">
+          <button type="button" class="btn btn-secondary" id="btnEvalLoo">🧪 정확도 평가 실행</button>
+          <button type="button" class="btn btn-ghost" id="btnEvalSample">📷 미등록·조건 표본 평가</button>
+        </div>
+        <div class="grid-2">
+          <button type="button" class="btn btn-ghost" id="btnStorageBench">🧮 저장 구조 비교</button>
+          <button type="button" class="btn btn-ghost" id="btnEvalCopy">📋 평가 결과 보기·전체선택</button>
+        </div>
+        <input type="file" id="fileEvalSamples" accept="image/*" multiple hidden>
+        <p class="muted" id="evalStatus" style="font-size:12px;margin:6px 0 0"></p>
+        <pre id="evalOut" hidden style="width:100%;max-height:320px;overflow:auto;margin-top:8px;font:11.5px/1.5 ui-monospace,Menlo,monospace;border:1px solid var(--border);border-radius:10px;padding:8px;background:#f8fafc;color:#0f172a;white-space:pre-wrap"></pre>
 
         <h3 style="margin-top:20px">삭제 부품 복구 (휴지통)</h3>
         <div id="trashSummary" class="muted">삭제된 부품 0개</div>
@@ -859,6 +873,7 @@
       <button type="button" class="btn btn-secondary" id="cleanManualBtn">🎯 4점 수동 조정</button>
       <button type="button" class="btn btn-ghost" id="cleanRedetect">🔄 자동 감지 다시</button>
     </div>
+    <button type="button" class="btn btn-ghost" id="cleanExpandBtn" style="width:100%;margin-top:6px;min-height:38px;font-size:13px">⬆️ 4점을 바깥으로 넓혀 다시 검사 (5%)</button>
     <div id="cleanManualWrap" hidden>
       <div id="cleanManualStage">
         <img id="cleanManualImg" alt="모서리 조정용 원본 사진" draggable="false">
@@ -907,6 +922,7 @@ const PWD_SALT_KEY = 'fixai_admin_salt_v10';
 const PWD_HASH_KEY = 'fixai_admin_hash_v10';
 const SERVER_CFG_KEY = 'fixai_server_cfg_v20';
 const SESSION_KEY = 'fixai_sb_session_v20';
+const LAST_ONLINE_KEY = 'fixai_last_online_v20';
 const OFFLINE_MAX_MS = 7 * 24 * 60 * 60 * 1000; // 오프라인 접근 허용 최대 7일
 
 const seedData = [
@@ -934,6 +950,8 @@ let recentViews = [];
 let recentScans = [];
 let imageBlobCache = new Map();
 let editId = null;
+let draftItemId = null;          // v2.3.3: 재시도해도 같은 부품 ID를 쓰도록 초안에 보관 (중복 부품 생성 방지)
+let editBaseUpdatedAt = null;    // v2.3.3: 낙관적 잠금 기준 시각 (수정 시작 시점의 updated_at)
 let addPhotos = [];
 let addPhotoIds = [];
 let addRoisByPhotoId = Object.create(null);
@@ -1101,8 +1119,11 @@ function isServerMode() {
   return Boolean(serverCfg && serverCfg.url && serverCfg.key);
 }
 function isOfflineExpired() {
-  if (!isServerMode() || navigator.onLine) return false;
-  if (!lastOnlineAuthAt) return false;
+  if (!isServerMode()) return false;
+  if (navigator.onLine) return false;
+  if (!sbSession?.access_token) return false;
+  // v2.3.3: 온라인 인증 시각 기록이 없으면 오프라인 허용을 인정하지 않는다 (기록 삭제로 만료 정책을 우회하지 못하게)
+  if (!lastOnlineAuthAt) return true;
   return (Date.now() - lastOnlineAuthAt) > OFFLINE_MAX_MS;
 }
 function isApprovedStaff() {
@@ -1281,6 +1302,7 @@ async function sbRefreshSession() {
       sbSession = { ...sbSession, access_token: data.access_token, refresh_token: data.refresh_token, user: data.user };
       localStorage.setItem(SESSION_KEY, JSON.stringify(sbSession));
       lastOnlineAuthAt = Date.now();
+      try { localStorage.setItem(LAST_ONLINE_KEY, String(lastOnlineAuthAt)); } catch {}
       await idbSet('kv', 'lastOnlineAuthAt', lastOnlineAuthAt);
       return true;
     } catch { return false; }
@@ -1296,6 +1318,7 @@ async function sbLoadProfile() {
   localStorage.setItem(SESSION_KEY, JSON.stringify(sbSession));
   if (sbSession.profile?.approved) {
     lastOnlineAuthAt = Date.now();
+    try { localStorage.setItem(LAST_ONLINE_KEY, String(lastOnlineAuthAt)); } catch {}
     await idbSet('kv', 'lastOnlineAuthAt', lastOnlineAuthAt);
   }
   if (sbSession.profile?.role === 'admin' && sbSession.profile?.approved) {
@@ -1343,15 +1366,32 @@ async function uploadImageToStorage(partId, dataUrl, idx) {
   if (quotaBlocked) throw new Error('무료 저장소 한도(95%)에 도달하여 신규 사진 업로드가 제한되었습니다');
   const res = await fetch(dataUrl);
   const blob = await res.blob();
-  const path = `${partId}/${Date.now()}_${idx}.jpg`;
-  await sbFetch(`/storage/v1/object/part-images/${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
-    body: blob
-  });
+  // v2.3.3 멱등 업로드: 내용 해시로 경로를 고정한다 → 같은 사진을 다시 저장하거나 재시도해도 중복 파일이 생기지 않는다
+  let hash = '';
+  try { hash = (await hashStringSha256(String(dataUrl))).slice(0, 16); } catch { hash = ''; }
+  const path = hash ? `${partId}/c${hash}_${idx}.jpg` : `${partId}/${Date.now()}_${idx}.jpg`;
+  // 같은 세션에서 방금 올린 파일이면 건너뛴다 (재시도·더블탭 대비)
+  if (imageBlobCache.has(path)) return { path, bytes: blob.size, deduped: true };
+  await uploadBlobWithRetry(path, blob);
   imageBlobCache.set(path, dataUrl);
   await idbSet('img_cache', path, dataUrl);
   return { path, bytes: blob.size };
+}
+// v2.3.3: 업로드 재시도 (네크워크가 잠시 끊기거나 응답이 없을 때)
+async function uploadBlobWithRetry(path, blob, attempts = 3) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await sbFetch(`/storage/v1/object/part-images/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob, timeoutMs: 25000
+      });
+      return true;
+    } catch (e) {
+      lastErr = e;
+      if (i < attempts - 1) await new Promise(r => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  throw lastErr || new Error('사진 업로드 실패');
 }
 // v2.3.0 D10: 서버 저장 실패 시 업로드된 사진 롤백
 async function rollbackStorageImages(paths) {
@@ -1511,7 +1551,7 @@ async function loadDB() {
   recentViews = (await idbGet('kv', 'recentViews')) || [];
   recentScans = (await idbGet('kv', 'recentScans')) || [];
   lastSyncAt = await idbGet('kv', 'lastSyncAt');
-  lastOnlineAuthAt = await idbGet('kv', 'lastOnlineAuthAt');
+  lastOnlineAuthAt = (await idbGet('kv', 'lastOnlineAuthAt')) || Number(localStorage.getItem(LAST_ONLINE_KEY)) || null;
   // v2.3.0 D2: 마이그레이션이 실제로 일어난 경우에만 전체 partsDB를 다시 기록한다 (스캔·부팅 시 전량 재기록 금지)
   if (migrated) await saveDB();
   else updateStorageSummary();
@@ -1520,6 +1560,16 @@ async function loadDB() {
 // --- Save (v2.3.0 D1: 실제 성공/실패 반환 + 실패 경고) ---
 let saveFailSince = 0;
 let saveFailToastAt = 0;
+function genPartId() { return 'part-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6); }
+// v2.3.3: 서버 저장 응답을 받지 못했을 때 실제 저장 여부를 확인한다
+async function verifyPartSaved(partId, iso) {
+  try {
+    const rows = await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(partId)}&select=id,updated_at`);
+    const r = Array.isArray(rows) ? rows[0] : null;
+    if (!r || !r.updated_at) return false;
+    return String(r.updated_at).slice(0, 19) === String(iso).slice(0, 19);
+  } catch { return false; }
+}
 function reportSaveResult(ok) {
   const alertEl = $('saveAlert');
   if (ok) {
@@ -1582,6 +1632,10 @@ async function wipeAccountLocalData() {
   partsDB = []; trashDB = []; favorites.clear(); recentViews = []; recentScans = [];
   imageBlobCache.clear(); lastSyncAt = null; lastOnlineAuthAt = null;
   await idbClearAll();
+  // v2.3.3: 로그아웃·계정 전환 시 기기에 남는 보조 데이터도 함께 제거한다
+  ['fixai_parts_db_v6', 'fixai_parts_db_v10', 'fixai_trash_db_v10', 'fixai_misid_reports', LAST_ONLINE_KEY].forEach(k => {
+    try { localStorage.removeItem(k); } catch {}
+  });
   clearDraft();
   renderRecentScans();
   renderPartList();
@@ -1609,6 +1663,7 @@ function draftMetaPayload() {
     compat: $('regCompat').value, notes: $('regNotes').value,
     photoIds: addPhotoIds.slice(), roisByPhotoId: addRoisByPhotoId,
     selectedPhotoId: regSelectedPhotoId, editId,
+    itemId: draftItemId, baseUpdatedAt: editBaseUpdatedAt,
     photoCount: addPhotos.length, cleaned, savedAt: Date.now()
   };
 }
@@ -1684,6 +1739,8 @@ async function restoreDraft() {
     setDraftNotice('입력값과 핵심 영역만 복원했습니다 — 사진은 복구되지 않았으니 다시 추가해 주세요.');
   }
   editId = d.editId || null;
+  draftItemId = d.itemId || draftItemId;
+  editBaseUpdatedAt = d.baseUpdatedAt || editBaseUpdatedAt;
   if (editId) $('addFormTitle').textContent = '부품 수정';
 }
 function clearDraft() {
@@ -1695,6 +1752,7 @@ function clearDraft() {
 }
 function resetAddForm() {
   editId = null; addPhotos = []; addPhotoIds = []; addRoisByPhotoId = Object.create(null); regSelectedPhotoId = null;
+  draftItemId = null; editBaseUpdatedAt = null;
   addPhotoHashes.clear();
   Object.keys(cleanedByPhotoId).forEach(k => delete cleanedByPhotoId[k]);
   Object.keys(photoOriginalCache).forEach(k => delete photoOriginalCache[k]);
@@ -1709,6 +1767,8 @@ function resetAddForm() {
 // Loads an existing part's photos + per-photo ROIs into the editor (legacy rois migrate to the 1st photo)
 function loadPartIntoEditor(p) {
   ensurePartPhotoMeta(p);
+  draftItemId = p.id || null;
+  editBaseUpdatedAt = p.updated_at || null;
   const srcList = Array.isArray(p.images) ? p.images : [];
   addRoisByPhotoId = Object.create(null);
   Object.keys(cleanedByPhotoId).forEach(k => delete cleanedByPhotoId[k]);
@@ -2030,6 +2090,7 @@ function compareFeats(a, b) {
     return { matches: 0, pointScore: 0, total: 0, versionMismatch: true };
   }
   let matches = 0, pointScore = 0, transform = null;
+  let pairCount = 0, inlierRatio = 0, spread = 0, quadCover = 0, meanResidual = null;
   if (a.points.length >= 6 && b.points.length >= 6) {
     // v2.3.0 가속: 동일 알고리즘(전차원 + 상호 최근접) 유지, ** 연산 제거·for 루프 인라인화
     const dim = a.points[0].v.length;
@@ -2072,6 +2133,7 @@ function compareFeats(a, b) {
       const isoPairs = pairs.map(([p, q]) => [toIso(p, aspA), toIso(q, aspB)]);
       // 2D Similarity RANSAC (Rotation + Scale + Translation)
       const nP = isoPairs.length;
+      pairCount = nP;
       const trials = Math.min(180, nP * 8);
       let bestTransform = null;
       for (let t = 0; t < trials; t++) {
@@ -2101,6 +2163,28 @@ function compareFeats(a, b) {
         }
       }
       if (bestTransform) transform = bestTransform;
+      // v2.3.3: 근거 지표 — 기하 일관성 비율·인라이어 공간 분포 (우연 일치 구분용)
+      if (bestTransform && matches > 0) {
+        const { ca, sa, tx, ty } = bestTransform;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, resSum = 0;
+        const quad = [0, 0, 0, 0];
+        for (const [pk, qk] of isoPairs) {
+          const px = ca * pk.x - sa * pk.y + tx;
+          const py = sa * pk.x + ca * pk.y + ty;
+          const dd = Math.hypot(px - qk.x, py - qk.y);
+          if (dd < 0.055) {
+            resSum += dd;
+            if (qk.x < minX) minX = qk.x; if (qk.x > maxX) maxX = qk.x;
+            if (qk.y < minY) minY = qk.y; if (qk.y > maxY) maxY = qk.y;
+            const qx = qk.x >= 0.5 ? 1 : 0, qy = qk.y >= 0.5 ? 1 : 0;
+            quad[qy * 2 + qx]++;
+          }
+        }
+        spread = (maxX > minX && maxY > minY) ? Math.max(0, (maxX - minX) * (maxY - minY)) : 0;
+        quadCover = quad.filter(v => v > 0).length;
+        meanResidual = matches ? resSum / matches : null;
+      }
+      inlierRatio = nP ? matches / nP : 0;
     } else {
       for (const [p, q] of pairs) {
         let n = 0;
@@ -2109,6 +2193,8 @@ function compareFeats(a, b) {
         }
         matches = Math.max(matches, n);
       }
+      pairCount = pairs.length;
+      inlierRatio = pairs.length ? matches / pairs.length : 0;
     }
     pointScore = Math.min(1, matches / Math.max(12, Math.min(a.points.length, b.points.length, 90)));
   }
@@ -2119,7 +2205,72 @@ function compareFeats(a, b) {
   const total = Math.round((pointScore * 0.78 + colorScore * 0.15 + aspectScore * 0.07) * 100);
   // v2.3.1(D9): 서로 다른 샘플링 크기(260 vs 340)끼리의 비교임을 호출자에게 알린다
   const scaleMismatch = Boolean(a.size && b.size && a.size !== b.size);
-  return { matches, pointScore, total, transform, scaleMismatch };
+  return { matches, pointScore, total, transform, scaleMismatch, pairCount, inlierRatio, spread, quadCover, meanResidual, colorScore, aspectScore };
+}
+
+// ===== v2.3.3: 판정 규칙 단일화 (현장 스캔과 관리자 자동 평가가 같은 기준을 쓰도록) =====
+//  - 여기 값은 v2.3.2까지 runAutoIdentification 안에 흩어져 있던 것과 동일하다 (동작 변경 없음)
+const IDENT = {
+  strongMinMatches: 11, strongMinPoint: 0.14, strongMinGap: 3, strongMinRatioGap: 0.04,
+  strongSingleMinMatches: 12,
+  candidateMinMatches: 5, candidateMinTotal: 38, candidateLowTotal: 4,
+  closeSecondMinMatches: 5, closeSecondGap: 3, closeSecondRatio: 0.05,
+  promoteRoi: 0.8, promoteMinGap: 2,
+  roiDemoteOne: 0.30, roiDemoteCoverageLow: 0.22, roiDemoteDefault: 0.35,
+  // v2.3.3: '유사 후보'에도 절대적 구조 근거를 요구한다 (2026-12-03 실측으로 결정)
+  //  근거: 다른 보드 쌈 378쌍 vs 같은 보드 쌈 150쌍 실측에서, 다른 보드의 일치점은 1~2사분면에 몰리고 spread(일치점 공간 범위) 중앙값 0.028,
+  //       같은 보드(현장 사진)는 matches>=5일 때 quad>=3 또는 spread>=0.15를 만족했다. (조건: matches>=20이면 구조 근거가 이미 충분)
+  structFreeMatches: 20, structMinQuad: 3, structMinSpread: 0.15
+};
+function structuralEvidenceOk(s) {
+  if (!s) return false;
+  if (s.quadCover == null && s.spread == null) return true; // 근거 지표가 없는 구버전 비교 결과는 기존처럼 허용
+  if (s.matches >= IDENT.structFreeMatches) return true;
+  return (Number(s.quadCover) || 0) >= IDENT.structMinQuad || (Number(s.spread) || 0) >= IDENT.structMinSpread;
+}
+function verdictOf(scores) {
+  const top = scores[0] || null, second = scores[1] || null;
+  if (!top) return { top: null, second: null, partCount: 0, matchGap: 0, ratioGap: 0, closeSecond: false, strongMatch: false, candidateMatch: false, scores, gateRejected: 0 };
+  const matchGap = top.matches - (second?.matches || 0);
+  const ratioGap = (top.pointScore || 0) - (second?.pointScore || 0);
+  const strongMatch = top.matches >= IDENT.strongMinMatches && top.pointScore >= IDENT.strongMinPoint &&
+    (scores.length === 1 ? top.matches >= IDENT.strongSingleMinMatches : (matchGap >= IDENT.strongMinGap && ratioGap >= IDENT.strongMinRatioGap));
+  const candLevel = s => Boolean(s) && (s.matches >= IDENT.candidateMinMatches || (s.matches >= IDENT.candidateLowTotal && s.total >= IDENT.candidateMinTotal));
+  let gateRejected = 0;
+  let candidateMatch = false;
+  let arr = scores;
+  if (!strongMatch) {
+    // 후보 수준 점수가 있어도 구조 근거가 부족하면 '유사 후보'로 표시하지 않고, 근거를 갖춘 다음 후보를 찾는다
+    let pickIdx = -1;
+    for (let i = 0; i < Math.min(scores.length, 4); i++) {
+      const s = scores[i];
+      if (!candLevel(s)) break;
+      if (structuralEvidenceOk(s)) { pickIdx = i; break; }
+      gateRejected++;
+    }
+    if (pickIdx === 0) candidateMatch = true;
+    else if (pickIdx > 0) { arr = [scores[pickIdx], ...scores.filter((_, i) => i !== pickIdx)]; candidateMatch = true; }
+  }
+  const t2 = arr[0] || null, s2 = arr[1] || null;
+  const gap2 = t2 ? (t2.matches - (s2?.matches || 0)) : 0;
+  const rgap2 = t2 ? ((t2.pointScore || 0) - (s2?.pointScore || 0)) : 0;
+  const closeSecond = Boolean(s2 && s2.matches >= IDENT.closeSecondMinMatches && structuralEvidenceOk(s2) && (gap2 <= IDENT.closeSecondGap || rgap2 < IDENT.closeSecondRatio));
+  return { top: t2, second: s2, partCount: arr.length, matchGap: gap2, ratioGap: rgap2, closeSecond, strongMatch, candidateMatch, scores: arr, gateRejected };
+}
+function applyRoiVerdict(v, roiEval) {
+  const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
+  let strongMatch = v.strongMatch, candidateMatch = v.candidateMatch;
+  if (strongMatch && roiEval && roiEval.evaluated >= 1 && roiScore != null) {
+    const coverage = roiEval.evaluated / Math.max(1, roiEval.results.length);
+    const demoteThr = roiEval.evaluated === 1 ? IDENT.roiDemoteOne : (coverage < 0.6 ? IDENT.roiDemoteCoverageLow : IDENT.roiDemoteDefault);
+    if (roiScore < demoteThr) { strongMatch = false; candidateMatch = true; }
+  }
+  if (!strongMatch && candidateMatch && roiScore != null && roiScore >= IDENT.promoteRoi &&
+      v.top && v.top.matches >= (v.partCount === 1 ? IDENT.strongSingleMinMatches : IDENT.strongMinMatches) &&
+      (v.top.pointScore || 0) >= IDENT.strongMinPoint && v.matchGap >= IDENT.promoteMinGap) {
+    strongMatch = true;
+  }
+  return { strongMatch, candidateMatch, roiScore };
 }
 
 // ===== v2.3.0: 1차 코스 필터 (저장된 grid 8×8×3 → 4×4×3 회전 불변 서명) =====
@@ -2292,12 +2443,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           if (e.cleanCmp === undefined) { try { e.cleanCmp = compareFeats(targetFeat260, e.f.cleanFeat); } catch { e.cleanCmp = null; } }
           const cm = e.cleanCmp;
           if (cm && (cm.matches - 2) > s.matches) {
-            s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null };
+            s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio };
           }
         }
-        if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null });
+        if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread });
         if (!rec.best || s.matches > rec.best.matches || (s.matches === rec.best.matches && s.total > rec.best.total)) {
-          rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, pcbUsed: false };
+          rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, pcbUsed: false, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio };
         }
       }
       return order.filter(r => r.best).map(r => ({ part: r.part, ...r.best, imgScores: r.imgScores }));
@@ -2370,14 +2521,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
     }
 
-    let top = scores[0], second = scores[1];
-    if (!top) return null;
-
-    let matchGap = top.matches - (second?.matches || 0);
-    let ratioGap = top.pointScore - (second?.pointScore || 0);
-    let closeSecond = Boolean(second && second.matches >= 5 && (matchGap <= 3 || ratioGap < 0.05));
-    let strongMatch = top.matches >= 11 && top.pointScore >= 0.14 && (scores.length === 1 ? top.matches >= 12 : (matchGap >= 3 && ratioGap >= 0.04));
-    let candidateMatch = !strongMatch && (top.matches >= 5 || (top.matches >= 4 && top.total >= 38));
+    let v = verdictOf(scores);
+    if (!v.top) return null;
+    if (v.scores && v.scores !== scores) scores = v.scores;
+    let top = v.top, second = v.second;
+    let matchGap = v.matchGap, ratioGap = v.ratioGap, closeSecond = v.closeSecond;
+    let strongMatch = v.strongMatch, candidateMatch = v.candidateMatch;
 
     if (isAutoFrame && !strongMatch) {
       return null;
@@ -2425,29 +2574,19 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         top = scores[0]; second = scores[1];
       }
     }
-    matchGap = top.matches - (second?.matches || 0);
-    ratioGap = top.pointScore - (second?.pointScore || 0);
-    closeSecond = Boolean(second && second.matches >= 5 && (matchGap <= 3 || ratioGap < 0.05));
-    strongMatch = top.matches >= 11 && top.pointScore >= 0.14 && (scores.length === 1 ? top.matches >= 12 : (matchGap >= 3 && ratioGap >= 0.04));
-    candidateMatch = !strongMatch && (top.matches >= 5 || (top.matches >= 4 && top.total >= 38));
+    v = verdictOf(scores);
+    if (v.scores && v.scores !== scores) scores = v.scores;
+    top = v.top; second = v.second;
+    matchGap = v.matchGap; ratioGap = v.ratioGap; closeSecond = v.closeSecond;
+    strongMatch = v.strongMatch; candidateMatch = v.candidateMatch;
 
     const roiEval = roiEvals.get(top.part.id) || null;
     const roiEvalSecond = (second && second.part.id !== top.part.id) ? (roiEvals.get(second.part.id) || null) : null;
     const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
-    // 유사 보드 오인식 방지: 구분 영역이 평가되었는데 일치하지 않으면 확정을 내린다 (가림·범위밖이 많으면 기준을 낮춰 과도한 탈락 방지)
-    if (strongMatch && roiEval && roiEval.evaluated >= 1 && roiScore != null) {
-      const coverage = roiEval.evaluated / Math.max(1, roiEval.results.length);
-      const demoteThr = roiEval.evaluated === 1 ? 0.30 : (coverage < 0.6 ? 0.22 : 0.35);
-      if (roiScore < demoteThr) {
-        strongMatch = false;
-        candidateMatch = true;
-      }
-    }
-    // 중요도 가중 구분 영역이 강하게 일치하면 후보를 확정으로 승격 (충분한 기하학 일치 + 1·2순위 격차 조건 유지)
-    if (!strongMatch && candidateMatch && roiScore != null && roiScore >= 0.8 &&
-        top.matches >= (scores.length === 1 ? 12 : 11) && top.pointScore >= 0.14 && matchGap >= 2) {
-      strongMatch = true;
-    }
+    // 유사 보드 오인식 방지(확정 강등) + 핵심 영역 강일치 승격 — 규칙은 applyRoiVerdict() 한 곳에 있다
+    const roiVerdict = applyRoiVerdict({ strongMatch, candidateMatch, top, second, matchGap, partCount: scores.length }, roiEval);
+    strongMatch = roiVerdict.strongMatch;
+    candidateMatch = roiVerdict.candidateMatch;
 
     // v2.3.1: 스캔 진단 로그 (1차 후보 필터 누락 검증·현장 문의 대응용, 메모리만·최대 30건)
     try {
@@ -2532,7 +2671,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         <div class="result-part-title">1순위: ${esc(top.part.model)} · ${esc(top.part.part)}</div>
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
-        <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 (단자·커넥터 부위 근접 촬영 권장)</div>
+        <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 · 공간 일치 ${top.quadCover != null ? `${top.quadCover}/4분면` : '-'} (단자·커넥터 부위 근접 촬영 권장)</div>
         ${roiNoteHtml}
         ${closeSecond ? `<div class="result-meta" style="margin-top:8px;padding:10px;background:var(--warn-soft);border-radius:10px"><b>2순위 유사 후보:</b> ${esc(second.part.model)} · ${esc(second.part.part)} (특징점 ${second.matches}개)${featSummary(second.part) ? `<br>특징: ${esc(featSummary(second.part))}` : ''}<br>두 기판이 유사하므로 단자·인쇄번호를 실물과 대조해 주세요.</div>` : ''}
         <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
@@ -2540,11 +2679,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         ${qHtml}${cmpHtml('1순위 후보 사진')}`;
     } else {
       const qualityIssue = qHints.length > 0;
+      const gateNote = v.gateRejected ? `<div class="result-meta" style="color:var(--muted)">후보로 올라온 부품 ${v.gateRejected}개는 일치점의 공간 범위(구조 근거)가 부족해 제외했습니다 — 우연한 일치로 판단했습니다.</div>` : '';
       rHeader.className = 'result-header err';
-      rHeader.textContent = qualityIssue ? '3. 식별 불가 — 촬영 품질 문제 가능' : '3. 미등록 부품 의심';
+      rHeader.textContent = qualityIssue ? '3. 식별 불가 — 촬영 품질 문제 가능' : '3. 식별 불가 — 미등록 부품 의심';
       rBody.innerHTML = qualityIssue
         ? `<p class="muted" style="margin:0 0 8px">사진 품질 때문에 비교가 어렵습니다 (일치 특징점 ${top.matches}개). 아래 촬영 안내대로 다시 찍어 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`
-        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
+        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>${gateNote}<div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
     }
 
     if (!isAutoFrame) {
@@ -3052,7 +3192,8 @@ async function detectBoardQuad(src, opts = {}) {
 }
 
 // --- Weighted ROI evaluation on a scan photo (uses the RANSAC geometry) ---
-async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transformScanToReg) {
+async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transformScanToReg, opts = {}) {
+  const qSize = Number(opts.qSize) || 200;
   const rois = roisOf(part, photoIdx).filter(r => r && r.feat);
   if (!rois.length) return null;
   const Tinv = invertTransform(transformScanToReg);
@@ -3068,7 +3209,7 @@ async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transfo
     let sc = { matches: 0, pointScore: 0 };
     try {
       const cropped = await cropQuadSquare(scanDataUrl, pq.quad, 220);
-      const cFeat = await extractFeatures(cropped, 200);
+      const cFeat = await extractFeatures(cropped, qSize);
       sc = compareFeats(cFeat, r.feat);
     } catch {}
     const expected = roiExpectedMatches(r);
@@ -3958,16 +4099,16 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
   if (!(outW >= 32 && outH >= 32 && outW <= 4096 && outH <= 4096)) {
     return { ok: false, reason: 'bad-quad', message: '정리 결과 크기가 비정상입니다 (4점을 다시 지정해 주세요)' };
   }
-  const res = warpImageQuad(img, q, outW, outH, cleanSettings.bg, { cap: 1400 });
-  if (!res) return { ok: false, reason: '보정 이미지를 만들지 못했습니다' };
-  // v2.3.1 안전장치: 자를 영역 바깥이 곧 기판이면(보드 안쪽을 잘라내는 중) 자동 적용을 막는다
+  // v2.3.3 안전장치: 잘림 검사를 워프 전에 먼저 한다 (단계 확장·재검사에서 낭비를 줄이고, 실패 시 원본 유지)
   const clip = opts.force ? { ratio: 0, risk: false } : assessQuadClipping(img, q);
-  const cleanedSrc = res.canvas.toDataURL('image/jpeg', 0.85);
-  const bytes = Math.round(cleanedSrc.length * 0.75);
-  res.canvas.width = 1; res.canvas.height = 1;
   if (clip.risk && !opts.force) {
     return { ok: false, reason: 'clip-risk', clip, message: `기판이 잘릴 수 있어 적용하지 않았습니다 (영역 바깥이 기판으로 이어짐 ${Math.round(clip.ratio * 100)}%). 4점을 바깥으로 조금 넓혀 다시 시도하세요.` };
   }
+  const res = warpImageQuad(img, q, outW, outH, cleanSettings.bg, { cap: 1400 });
+  if (!res) return { ok: false, reason: '보정 이미지를 만들지 못했습니다' };
+  const cleanedSrc = res.canvas.toDataURL('image/jpeg', 0.85);
+  const bytes = Math.round(cleanedSrc.length * 0.75);
+  res.canvas.width = 1; res.canvas.height = 1;
   // v2.3.0: 정리본의 특징점도 함께 보관 → AI 분석 시 원본과 병행 활용
   let cleanFeat = null;
   try { cleanFeat = await extractFeatures(cleanedSrc, 260); } catch {}
@@ -3989,7 +4130,8 @@ async function applyPhotoCleanup(photoId, quad, opts = {}) {
     conf: opts.conf != null ? Number(opts.conf) : null,
     quad: q.map(p => ({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) })),
     prevRoisKnown: true, outSize: [outW, outH], origSize: [img.naturalWidth || 1, img.naturalHeight || 1], bytes,
-    cleanFeat, roiDisplay: displayRois, legacy: false
+    cleanFeat, roiDisplay: displayRois, legacy: false,
+    expandFactor: Number(opts.expandFactor) > 1 ? Number(opts.expandFactor.toFixed(3)) : 1
   };
   // 방금 만든 정리본을 기기 캐시에 넣어 바로 표시 (원본은 그대로 유지)
   const ck = cleanCacheKeyOf(photoId, q, cleanSettings.bg);
@@ -4023,10 +4165,27 @@ async function autoCleanPhoto(photoId) {
   const det = await detectBoardQuad(original);
   if (!det || det.reason === 'decode' || det.reason === 'no-component' || det.reason === 'too-small') return { ok: false, reason: 'board-not-found', det };
   if (det.fullFrame) return { ok: false, reason: 'already-full', det };
+  // v2.3.3: 기판 일부만 찍힌 사진은 확장 재시도도 하지 않는다 (부분을 전체로 오인하는 것을 막음)
+  if (det.partial) return { ok: false, reason: 'partial-photo', det };
   if (!det.ok) return { ok: false, reason: 'low-confidence', det };
-  const res = await applyPhotoCleanup(photoId, det.quad, { conf: det.conf, mode: 'auto' });
-  if (!res.ok && res.reason === 'clip-risk') return { ok:false, reason:'clip-risk', det, message: res.message, clip: res.clip };
-  return { ...res, det };
+  // v2.3.3: 잘림이 감지되면 4점을 바깥으로 5%씩 단계 확장하며 재검사한다. 모두 실패하면 원본 유지.
+  const steps = [1, 1.05, 1.10, 1.15, 1.20];
+  let last = null;
+  for (const f of steps) {
+    const q = f === 1 ? det.quad : expandQuadOutward(det.quad, f);
+    const geo = assessQuadGeometry(q);
+    if (!geo.ok) { last = { ok: false, reason: 'bad-quad', det, message: geo.message }; break; }
+    // 확장한 4점이 사진 가장자리에 2개 이상 닿으면 기판이 사진 밖으로 이어진다는 뜻 — 확장 중단
+    if (f > 1 && quadTouchesBorders(q, 0.002) >= 2) { last = { ok: false, reason: 'clip-risk', det, message: '4점을 넓혀도 기판이 사진 밖으로 이어져 자동 정리를 적용하지 않았습니다 (원본 유지)' }; break; }
+    const res = await applyPhotoCleanup(photoId, q, { conf: det.conf, mode: f === 1 ? 'auto' : 'auto-expand', expandFactor: f });
+    if (res.ok) return { ...res, det, expanded: f > 1 ? f : 1 };
+    last = res;
+    if (res.reason !== 'clip-risk') return { ...res, det };
+  }
+  if (last && last.reason === 'clip-risk') {
+    return { ok: false, reason: 'clip-risk', det, message: last.message, clip: last.clip };
+  }
+  return { ...(last || { ok: false, reason: 'unknown' }), det };
 }
 async function autoCleanAllPhotos() {
   if (!addPhotos.length) return toast('먼저 부품 사진을 추가해 주세요');
@@ -4039,7 +4198,7 @@ async function autoCleanAllPhotos() {
     try {
       const res = await autoCleanPhoto(pid);
       if (res.ok) applied++;
-      else if (res.reason === 'low-confidence' || res.reason === 'already-full' || res.reason === 'board-not-found' || res.reason === 'clip-risk') skipped++;
+      else if (res.reason === 'low-confidence' || res.reason === 'already-full' || res.reason === 'board-not-found' || res.reason === 'clip-risk' || res.reason === 'partial-photo') skipped++;
       else failed++;
     } catch { failed++; }
     if ((i + 1) % 2 === 0 || i === total - 1) toast(`자동 정리 중… (${i + 1}/${total})`);
@@ -4149,6 +4308,19 @@ async function updateCleanPreview() {
   if (!res) return;
   $('cleanAfterImg').src = res.canvas.toDataURL('image/jpeg', 0.8);
   res.canvas.width = 1; res.canvas.height = 1;
+  // v2.3.3: 잘림 위험을 적용 전에 미리 보여준다 (적용 시 거부되는 이유를 미리 알 수 있게)
+  let clip = null;
+  try { clip = assessQuadClipping(img, cleanState.quad); } catch {}
+  cleanState.clip = clip;
+  const cw = $('cleanWarn');
+  if (clip && clip.risk) {
+    cw.hidden = false;
+    cw.textContent = `⚠️ 4점 바깥이 기판으로 이어져 보입니다 (${Math.round(clip.ratio * 100)}%). 이대로면 적용이 거부됩니다 — [⬆️ 4점을 바깥으로 넓혀 다시 검사] 또는 4점 수동 조정으로 기판 전체가 들어오게 하세요.`;
+    cleanState.clipWarnShown = true;
+  } else if (cleanState.clipWarnShown) {
+    cw.hidden = true; cw.textContent = '';
+    cleanState.clipWarnShown = false;
+  }
 }
 function scheduleCleanPreview() {
   clearTimeout(cleanState.previewTimer);
@@ -5412,7 +5584,7 @@ $('btnSavePart').onclick = async () => {
     return toast(`이미 "${part}" 부품이 등록되어 있습니다`);
   }
 
-  const itemId = editId || ('part-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
+  const itemId = editId || draftItemId || (draftItemId = genPartId());
   if (isServerMode()) {
     if (!isAdmin) return toast('관리자만 공용 DB에 부품을 등록할 수 있습니다');
     if (!navigator.onLine) return toast('공용 서버 등록은 인터넷 연결이 필요합니다');
@@ -5423,25 +5595,49 @@ $('btnSavePart').onclick = async () => {
   try { media = await buildPartMediaPayload(itemId, addPhotos); }
   catch (err) { return toast('사진 처리/업로드 실패: ' + err.message); }
   const uploaded = (media.finalImages || []).filter(p => typeof p === 'string' && p && !p.startsWith('data:'));
+  const existingImages = ((partsDB.find(p => p.id === itemId) || {}).images || []).filter(x => typeof x === 'string' && x && !x.startsWith('data:'));
+  // 롤백해도 기존에 쓰던 사진은 지우지 않는다 (정상 등록된 원본 보호)
+  const newUploads = uploaded.filter(p => !existingImages.includes(p));
 
   const nowIso = new Date().toISOString();
   if (isServerMode()) {
+    const payload = {
+      id: itemId, model, part, number: $('regNumber').value.trim(),
+      manufacturer: $('regManufacturer').value.trim(), board_shape: $('regShape').value.trim(),
+      connectors: $('regConnectors').value.trim(), mounting_holes: $('regHoles').value.trim(),
+      compatible: $('regCompat').value.trim(), notes: $('regNotes').value.trim(),
+      images: media.finalImages, thumbs: media.finalThumbs, features: media.finalFeatures,
+      image_bytes: media.totalBytes,
+      status: isAdmin ? 'approved' : 'pending',
+      updated_by: sbSession.user.id, updated_at: nowIso
+    };
     try {
-      const payload = {
-        id: itemId, model, part, number: $('regNumber').value.trim(),
-        manufacturer: $('regManufacturer').value.trim(), board_shape: $('regShape').value.trim(),
-        connectors: $('regConnectors').value.trim(), mounting_holes: $('regHoles').value.trim(),
-        compatible: $('regCompat').value.trim(), notes: $('regNotes').value.trim(),
-        images: media.finalImages, thumbs: media.finalThumbs, features: media.finalFeatures,
-        image_bytes: media.totalBytes,
-        status: isAdmin ? 'approved' : 'pending',
-        updated_by: sbSession.user.id, updated_at: nowIso
-      };
       if (editId) {
-        await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(itemId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        // v2.3.3 낙관적 잠금: 수정을 시작한 시점의 updated_at과 일치할 때만 덮어쓴다
+        const cond = editBaseUpdatedAt ? `&updated_at=eq.${encodeURIComponent(editBaseUpdatedAt)}` : '';
+        const rows = await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(itemId)}${cond}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+          body: JSON.stringify(payload)
+        });
+        if (Array.isArray(rows) && rows.length === 0) {
+          await rollbackStorageImages(newUploads);
+          return toast('저장하지 않았습니다 — 다른 기기에서 먼저 수정된 부품입니다. 입력·사진은 그대로 두었으니 목록에서 최신 내용을 확인하고 다시 수정해 주세요');
+        }
         await logAudit(itemId, 'UPDATE', `${model} ${part}`);
       } else {
-        await sbFetch('/rest/v1/parts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, created_by: sbSession.user.id }) });
+        try {
+          await sbFetch('/rest/v1/parts', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify({ ...payload, created_by: sbSession.user.id })
+          });
+        } catch (postErr) {
+          const dup = /duplicate|already exists|23505|409/i.test(String(postErr && postErr.message || ''));
+          if (!dup) throw postErr;
+          // 응답이 유실됐지만 실제로 저장됐을 수 있는 경우 → 같은 ID로 수정 저장(멱등)
+          await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(itemId)}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          });
+        }
         await logAudit(itemId, 'CREATE', `${model} ${part}`);
       }
       // v2.3.1: 구버전(v2.3.0) 정리본 경로가 원본으로 교체된 경우, DB 저장이 끝난 뒤 옛 정리본만 정리
@@ -5450,9 +5646,14 @@ $('btnSavePart').onclick = async () => {
         media.replacedPaths.forEach(pth => { imageBlobCache.delete(pth); });
       }
     } catch (err) {
-      // D10: 서버 저장 실패 시 방금 올린 Storage 파일을 롤백해 고아 파일을 남기지 않는다
-      const rolled = await rollbackStorageImages(uploaded);
-      return toast('서버 저장 실패: ' + err.message + (rolled && uploaded.length ? ' (업로드한 사진 정리 완료)' : ''));
+      // 응답 유실 대비: 실제 DB에 저장됐는지 확인한 뒤에만 실패로 판단한다
+      if (await verifyPartSaved(itemId, nowIso)) {
+        // 저장은 성공 → 아래 로컬 반영으로 계속 진행
+      } else {
+        // D10: 서버 저장 실패 시 방금 올린 Storage 파일을 롤백해 고아 파일을 남기지 않는다
+        const rolled = await rollbackStorageImages(newUploads);
+        return toast('서버 저장 실패: ' + err.message + (rolled && newUploads.length ? ' (업로드한 사진 정리 완료)' : ''));
+      }
     }
   }
 
@@ -5702,7 +5903,8 @@ $('btnCleanOrphans').onclick = async () => {
   if (isServerMode() && navigator.onLine) {
     try {
       const referenced = new Set();
-      [...partsDB, ...trashDB].forEach(p => (p.images || []).forEach(img => { if (!img.startsWith('data:')) referenced.add(img); }));
+      [...partsDB, ...trashDB].forEach(p => (p.images || []).forEach(img => { if (typeof img === 'string' && !img.startsWith('data:')) referenced.add(img); }));
+      const draftRefs = new Set((addPhotos || []).filter(s => typeof s === 'string' && s && !s.startsWith('data:')));
       const folders = await sbFetch('/storage/v1/object/list/part-images', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prefix: '', limit: 1000 })
@@ -5711,11 +5913,11 @@ $('btnCleanOrphans').onclick = async () => {
         if (!f.id && f.name) {
           const files = await sbFetch('/storage/v1/object/list/part-images', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prefix: f.name + '/', limit: 100 })
+            body: JSON.stringify({ prefix: f.name + '/', limit: 200 })
           });
           for (const item of (files || [])) {
             const fullPath = `${f.name}/${item.name}`;
-            if (item.id && !referenced.has(fullPath)) serverOrphans.push(fullPath);
+            if (item.id && !referenced.has(fullPath) && !draftRefs.has(fullPath)) serverOrphans.push({ path: fullPath, created_at: item.created_at || item.updated_at || '' });
           }
         }
       }
@@ -5724,14 +5926,53 @@ $('btnCleanOrphans').onclick = async () => {
   if (!serverOrphans.length) {
     return toast(`로컬 미사용 캐시 ${localCleaned}건 정리 완료 (서버 고아 파일 없음)`);
   }
-  if (await confirmAction('미사용 서버 이미지 정리 승인', `로컬 캐시 ${localCleaned}건을 정리했습니다.\n어떤 부품에도 연결되지 않은 미사용 서버 파일 ${serverOrphans.length}개를 삭제할까요? (등록/휴지통 부품 사진은 유지됩니다)`, '승인 및 삭제', true)) {
+  // ===== v2.3.3 고아 파일 정리 6원칙 =====
+  // 1) Dry-run: 후보 목록만 먼저 보여준다. 2) DB 참조 재검증(서버 DB 기준, 휴지통 포함)
+  // 3) 진행 중 업로드(현재 초안) 제외  4) 충분한 유예기간(24시간)  5) 관리자 확인 후 실행  6) 삭제 결과 기록
+  let serverRefs = null;
+  try {
+    const rows = await sbFetch('/rest/v1/parts?select=id,images,is_deleted');
+    if (!Array.isArray(rows)) throw new Error('parts 조회 결과가 배열이 아닙니다');
+    serverRefs = new Set();
+    rows.forEach(r => (r.images || []).forEach(im => { if (typeof im === 'string' && im && !im.startsWith('data:')) serverRefs.add(im); }));
+  } catch (err) {
+    return toast('DB 참조 재검증 실패 — 서버 파일은 삭제하지 않았습니다 (' + err.message + ')');
+  }
+  const GRACE_MS = 24 * 60 * 60 * 1000;
+  const nowMs = Date.now();
+  const verified = [], young = [], stillRef = [];
+  serverOrphans.forEach(o => {
+    if (serverRefs.has(o.path)) { stillRef.push(o.path); return; }
+    const t = Date.parse(o.created_at || '') || 0;
+    if (t && (nowMs - t) < GRACE_MS) { young.push(o.path); return; }
+    verified.push(o.path);
+  });
+  const preview = verified.slice(0, 15).join('\n');
+  const msg = [
+    `로컬 캐시 ${localCleaned}건을 정리했습니다.`,
+    '',
+    `· DB 참조 재검증: ${serverRefs.size}개 경로 참조 중 (${stillRef.length}건 제외)`,
+    `· 24시간 이내 업로드: ${young.length}건 제외 (진행 중 업로드 보호)`,
+    `· 삭제 후보: ${verified.length}건`,
+    preview + (verified.length > 15 ? `\n… 외 ${verified.length - 15}건` : ''),
+    '',
+    '정말 삭제할까요? (등록·휴지통 부품 사진은 유지)'
+  ].join('\n');
+  if (!verified.length) {
+    return toast(`로컬 캐시 ${localCleaned}건 정리 완료 — 서버에서 새로 지울 고아 파일은 없습니다 (유예 ${young.length} · 참조 ${stillRef.length})`);
+  }
+  if (await confirmAction('미사용 서버 이미지 정리 승인 (Dry-run 확인)', msg, '승인 및 삭제', true)) {
     try {
       await sbFetch('/storage/v1/object/part-images', {
         method: 'DELETE', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prefixes: serverOrphans })
+        body: JSON.stringify({ prefixes: verified })
       });
       await sbCheckQuota();
-      toast(`서버 미사용 파일 ${serverOrphans.length}건 정리 완료`);
+      // 6) 삭제 결과 기록 (감사 로그 + 기기 기록)
+      const record = { at: new Date().toISOString(), deleted: verified.length, paths: verified.slice(0, 50), youngExcluded: young.length, refExcluded: stillRef.length };
+      try { const prev = JSON.parse(localStorage.getItem('fixai_orphan_log') || '[]'); prev.unshift(record); localStorage.setItem('fixai_orphan_log', JSON.stringify(prev.slice(0, 10))); } catch {}
+      logAudit('storage', 'ORPHAN_CLEAN', JSON.stringify({ deleted: verified.length, youngExcluded: young.length, refExcluded: stillRef.length }));
+      toast(`서버 미사용 파일 ${verified.length}건 정리 완료 (기록됨)`);
     } catch (err) { toast('서버 파일 정리 실패: ' + err.message); }
   }
 };
@@ -5820,7 +6061,13 @@ $('btnOpenMisidReports').onclick = async () => {
       if (!reps.length) { body.innerHTML = '<p class="muted">접수된 신고가 없습니다.</p>'; return; }
       reps.forEach(r => {
         const d = document.createElement('div'); d.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border);font-size:13px';
-        d.innerHTML = `<b>${esc(r.wrong)}</b> · ${esc(r.note)}<br><img src="${r.photo}" style="width:90px;border-radius:8px;margin-top:6px">`;
+        d.innerHTML = `<b>${esc(r.wrong)}</b> · ${esc(r.note)}<br>`;
+        if (typeof r.photo === 'string' && r.photo.startsWith('data:image/')) {
+          const im = document.createElement('img');
+          im.src = r.photo; im.alt = '신고 사진';
+          im.style.cssText = 'width:90px;border-radius:8px;margin-top:6px';
+          d.append(im);
+        }
         body.append(d);
       });
     });
@@ -5927,6 +6174,538 @@ if ('serviceWorker' in navigator) {
   });
   navigator.serviceWorker.register('./sw.js').then(r => r.update().catch(() => {})).catch(() => {});
 }
+
+// ===== v2.3.3: 관리자 전용 자동 식별 평가 (Leave-one-out) =====
+//  - 운영 데이터를 수정하지 않는다. partsDB(또는 전달한 parts)를 읽기만 한다.
+//  - 현장 스캔과 같은 함수·같은 판정 규칙(IDENT / verdictOf / applyRoiVerdict / evaluatePartRois)을 쓴다.
+function dataUrlToBlob(dataUrl) {
+  const s = String(dataUrl || '');
+  const m = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(s);
+  if (!m) return new Blob([s], { type: 'image/jpeg' });
+  const mime = m[1] || 'image/jpeg';
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type: mime });
+  const bin = atob(m[3]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function featEntriesOf(parts) {
+  const out = [];
+  for (const p of (parts || [])) {
+    if (!p || p.status === 'pending') continue;
+    const fs = Array.isArray(p.features) ? p.features : [];
+    const n = Math.max(fs.length, (p.images || []).length);
+    for (let i = 0; i < n; i++) {
+      const f = fs[i];
+      if (!f || f.v !== 2 || !Array.isArray(f.points) || !f.points.length) continue;
+      const im = (p.images && p.images[i]) || '';
+      out.push({ p, idx: i, f, thumb: (p.thumbs && p.thumbs[i]) || '', cropSrc: (typeof im === 'string' && im.startsWith('data:')) ? im : ((p.thumbs && p.thumbs[i]) || '') });
+    }
+  }
+  return out;
+}
+
+// 현장 스캔과 동일한 1차 후보 필터(경량 grid 서명) 선택 규칙
+function coarseSelectEntries(queryFeat, entries) {
+  const partCount = new Set(entries.map(e => e.p.id)).size;
+  const tSig = gridSignature(queryFeat);
+  if (!(partCount > 15 && entries.length > 80 && tSig)) return { mode: 'full', entries, boundaryGap: null, partCount, size: entries.length };
+  const ranked = entries.map(e => ({ e, cs: coarseScore(tSig, e.f) })).sort((a, b) => b.cs - a.cs);
+  const K = Math.min(ranked.length, 30);
+  const boundaryGap = K < ranked.length ? ranked[K - 1].cs - ranked[K].cs : 1;
+  if (!(K >= ranked.length || boundaryGap >= 0.02)) {
+    return { mode: 'full', entries, boundaryGap: Number(boundaryGap.toFixed(4)), fallback: 'boundary-ambiguous', partCount, size: entries.length };
+  }
+  const picked = ranked.slice(0, K);
+  const partSet = new Set(picked.map(x => x.e.p.id));
+  for (let j = K; j < Math.min(ranked.length, 60) && partSet.size < 15; j++) { picked.push(ranked[j]); partSet.add(ranked[j].e.p.id); }
+  return { mode: 'coarse', entries: picked.map(x => x.e), boundaryGap: Number(boundaryGap.toFixed(4)), partCount, size: entries.length, kept: picked.length,
+    alignedPartIds: new Set(picked.map(x => x.e.p.id)) };
+}
+
+// cleanFeat 적용/미적용을 한 번에 계산 (같은 compareFeats 호출을 공유)
+function scoreEntriesBoth(queryFeat, entries) {
+  const withClean = new Map(), withoutClean = new Map();
+  const put = (map, e, s) => {
+    let rec = map.get(e.p.id);
+    if (!rec) { rec = { part: e.p, best: null, imgScores: [] }; map.set(e.p.id, rec); }
+    if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread });
+    if (!rec.best || s.matches > rec.best.matches || (s.matches === rec.best.matches && s.total > rec.best.total)) {
+      rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio };
+    }
+  };
+  for (const e of entries) {
+    const s0 = compareFeats(queryFeat, e.f);
+    put(withoutClean, e, s0);
+    let s = s0;
+    if (e.f && e.f.cleanFeat) {
+      try {
+        const cm = compareFeats(queryFeat, e.f.cleanFeat);
+        if (cm && (cm.matches - 2) > s.matches) s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio };
+      } catch {}
+    }
+    put(withClean, e, s);
+  }
+  const finish = map => {
+    const arr = [...map.values()].filter(r => r.best).map(r => ({ part: r.part, ...r.best, imgScores: r.imgScores }));
+    arr.sort((x, y) => y.matches - x.matches || y.total - x.total);
+    return arr;
+  };
+  return { withClean: finish(withClean), withoutClean: finish(withoutClean) };
+}
+
+// 핵심 영역(ROI) 평가 + 후보 재정렬 — evaluatePartRois(현장과 동일) 사용
+async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const v0 = verdictOf(scores);
+  const roiEvals = new Map();
+  const evalCand = async cand => {
+    if (!cand || !scanThumb || roiEvals.has(cand.part.id)) return roiEvals.get(cand.part.id) || null;
+    const withRoi = (cand.imgScores || []).filter(x => x.transform && roisOf(cand.part, x.idx).some(r => r && r.feat));
+    withRoi.sort((a, b) => b.matches - a.matches);
+    const fr = withRoi[0];
+    if (!fr) return null;
+    try {
+      const ev = await evaluatePartRois(cand.part, fr.idx, scanThumb, Number(queryAspect) || 1, fr.transform, { qSize: opts.qSize });
+      roiEvals.set(cand.part.id, ev);
+      return ev;
+    } catch { return null; }
+  };
+  if (v0.top && (v0.candidateMatch || v0.strongMatch || v0.closeSecond)) {
+    await evalCand(v0.top);
+    if (v0.closeSecond && v0.second && v0.second.part.id !== v0.top.part.id) await evalCand(v0.second);
+    const third = scores[2];
+    if (third && third.part.id !== v0.top.part.id && v0.top.matches - third.matches <= 2 && (v0.closeSecond || !v0.strongMatch)) await evalCand(third);
+  }
+  let arr = scores;
+  const roiOf = c => { const ev = roiEvals.get(c.part.id); return ev && ev.score != null ? ev.score : null; };
+  if (roiEvals.size) {
+    const vv = verdictOf(arr);
+    if (vv.second && vv.second.part.id !== vv.top.part.id) {
+      const rankScoreOf = c => c.matches + (roiOf(c) != null ? (roiOf(c) - 0.5) * 8 : 0);
+      if (rankScoreOf(vv.second) - rankScoreOf(vv.top) >= 2) arr = [vv.second, vv.top, ...arr.slice(2)];
+    }
+  }
+  const v = verdictOf(arr);
+  const roiEval = v.top ? (roiEvals.get(v.top.part.id) || null) : null;
+  const rv = applyRoiVerdict({ strongMatch: v.strongMatch, candidateMatch: v.candidateMatch, top: v.top, second: v.second, matchGap: v.matchGap, partCount: v.partCount }, roiEval);
+  return {
+    scores: (v.scores && v.scores.length ? v.scores : arr),
+    verdict: { ...v, strongMatch: rv.strongMatch, candidateMatch: rv.candidateMatch },
+    verdictBeforeRoi: v0,
+    roiEval, roiScore: rv.roiScore, roiEvaluated: roiEvals.size,
+    roiCoverage: Array.from(roiEvals.values()).filter(x => x).reduce((a, x) => ({ evaluated: a.evaluated + (x.evaluated || 0), total: a.total + (x.results || []).length }), { evaluated: 0, total: 0 })
+  };
+}
+
+function rankOfTrue(scores, trueId) {
+  let rank = 0;
+  for (const s of scores) {
+    if (!(s.matches > 0)) continue;
+    rank++;
+    if (s.part.id === trueId) return rank;
+  }
+  return null;
+}
+function classifyVerdict(v, trueId) {
+  if (!v.top) return 'none';
+  if (v.strongMatch) return v.top.part.id === trueId ? 'strongOk' : 'strongWrong';
+  if (v.candidateMatch) return 'candidate';
+  return 'none';
+}
+function median(arr) {
+  if (!arr.length) return null;
+  const a = arr.slice().sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+function fmtPart(p) { return `${p.model || '미분류'} · ${p.part || ''}`.trim(); }
+function fmtPct(n, d) { return d > 0 ? `${(100 * n / d).toFixed(1)}%` : '-'; }
+
+async function runLeaveOneOutEval(opts = {}) {
+  const o = Object.assign({ maxTargets: 600, roi: true, parts: null, onProgress: null, digest: 12 }, opts);
+  const pool = featEntriesOf(o.parts || partsDB);
+  const byPart = new Map();
+  pool.forEach(e => { if (!byPart.has(e.p.id)) byPart.set(e.p.id, []); byPart.get(e.p.id).push(e); });
+  const multi = [...byPart.values()].filter(a => a.length >= 2);
+  const single = [...byPart.values()].filter(a => a.length === 1);
+  const targets = [];
+  multi.forEach(arr => arr.forEach(e => targets.push(e)));
+  const limit = Math.max(0, Math.min(o.maxTargets, targets.length));
+  const st = {
+    parts: byPart.size, photos: pool.length, testedParts: multi.length, singlePhotoParts: single.length,
+    singlePhotosSkipped: single.reduce((a, x) => a + x.length, 0),
+    targets: limit, top1: 0, top3: 0, rankSum: 0, ranked: 0,
+    strongOk: 0, strongWrong: 0, candidate: 0, none: 0,
+    filterChecked: 0, filterMiss: 0, coarseUsed: 0,
+    ms: [], margins: [], marginTop1: [],
+    pairs: new Map(), digest: [],
+    roiCompared: 0, roiChanged: 0, roiEvalSum: 0, roiEvalCnt: 0, roiCovered: 0, roiTotal: 0,
+    cleanCompared: 0, cleanTop1Gain: 0, cleanTop1Loss: 0, cleanVerdictChanged: 0,
+    cleanStrongWrongOff: 0, cleanTop1Off: 0, cleanCandidateOff: 0, cleanNoneOff: 0, cleanMsOff: 0,
+    noRoiTop1: 0, noRoiStrongWrong: 0, noRoiStrongOk: 0, noRoiCandidate: 0, noRoiNone: 0,
+    byModel: new Map()
+  };
+  for (let i = 0; i < limit; i++) {
+    const t = targets[i];
+    const trueId = t.p.id;
+    const refs = pool.filter(e => !(e.p.id === trueId && e.idx === t.idx));
+    const t0 = performance.now();
+    const stage = coarseSelectEntries(t.f, refs);
+    st.filterChecked++;
+    if (stage.mode === 'coarse') {
+      st.coarseUsed++;
+      if (!stage.alignedPartIds.has(trueId)) st.filterMiss++;
+    }
+    const both = scoreEntriesBoth(t.f, stage.entries);
+    // (a) cleanFeat 미적용 · ROI 미적용 기준선
+    const vOff = verdictOf(both.withoutClean);
+    const rankOff = rankOfTrue(both.withoutClean, trueId);
+    if (rankOff === 1) st.cleanTop1Off++;
+    const clsOff = classifyVerdict(vOff, trueId);
+    if (clsOff === 'strongWrong') st.cleanStrongWrongOff++;
+    if (clsOff === 'candidate') st.cleanCandidateOff++;
+    if (clsOff === 'none') st.cleanNoneOff++;
+    // (a2) cleanFeat 적용 · ROI 미적용 기준선
+    const vNoRoi = verdictOf(both.withClean);
+    const rankNoRoi = rankOfTrue(both.withClean, trueId);
+    if (rankNoRoi === 1) st.noRoiTop1++;
+    const clsNoRoi = classifyVerdict(vNoRoi, trueId);
+    if (clsNoRoi === 'strongWrong') st.noRoiStrongWrong++;
+    if (clsNoRoi === 'strongOk') st.noRoiStrongOk++;
+    if (clsNoRoi === 'candidate') st.noRoiCandidate++;
+    if (clsNoRoi === 'none') st.noRoiNone++;
+    // (b) 현장과 같은 경로 (cleanFeat 적용 + ROI)
+    let out;
+    if (o.roi) {
+      out = await applyRoiStage(both.withClean, t.f.aspect, t.cropSrc || t.thumb, {});
+    } else {
+      const v = verdictOf(both.withClean);
+      out = { scores: both.withClean, verdict: v, verdictBeforeRoi: v, roiEval: null, roiScore: null, roiEvaluated: 0, roiCoverage: { evaluated: 0, total: 0 } };
+    }
+    const ms = performance.now() - t0;
+    st.ms.push(ms);
+    const scores = out.scores, v = out.verdict;
+    const rank = rankOfTrue(scores, trueId);
+    if (rank) { st.ranked++; st.rankSum += rank; }
+    if (rank === 1) st.top1++;
+    if (rank && rank <= 3) st.top3++;
+    const cls = classifyVerdict(v, trueId);
+    st[cls]++;
+    const gap = v.matchGap || 0;
+    if (v.top && v.top.matches > 0) st.margins.push(gap);
+    if (rank === 1) st.marginTop1.push(gap);
+    // ROI 적용 전후 차이 (cleanFeat 적용 상태에서, 같은 후보 집합)
+    if (o.roi) {
+      st.roiCompared++;
+      const clsPre = clsNoRoi;
+      if (clsPre !== cls) st.roiChanged++;
+      if (out.roiEval && out.roiEval.score != null) { st.roiEvalSum += out.roiEval.score; st.roiEvalCnt++; }
+      st.roiCovered += out.roiCoverage.evaluated; st.roiTotal += out.roiCoverage.total;
+    }
+    // cleanFeat 적용 전후 차이 (둘 다 ROI 미적용 기준으로 공정 비교)
+    st.cleanCompared++;
+    if (rankOff === 1 && rankNoRoi !== 1) st.cleanTop1Loss++;
+    if (rankOff !== 1 && rankNoRoi === 1) st.cleanTop1Gain++;
+    if (clsOff !== clsNoRoi) st.cleanVerdictChanged++;
+    st.cleanMsOff += ms; // 참고: cleanFeat 미적용 시 비교 횟수가 줄지만 이 루프에서는 같은 시간으로 계산
+    // 혼동 쌍
+    const pred = scores.find(s => s.matches > 0);
+    if (pred && pred.part.id !== trueId) {
+      const key = `${fmtPart(t.p)} → ${fmtPart(pred.part)}`;
+      st.pairs.set(key, (st.pairs.get(key) || 0) + 1);
+    }
+    const modelKey = String(t.p.model || '미분류');
+    if (!st.byModel.has(modelKey)) st.byModel.set(modelKey, { n: 0, top1: 0 });
+    const bm = st.byModel.get(modelKey); bm.n++; if (rank === 1) bm.top1++;
+    if (st.digest.length < o.digest && (cls === 'strongWrong' || (rank !== 1))) {
+      st.digest.push({ photo: `${fmtPart(t.p)} #${t.idx + 1}`, cls, rank, pred: pred ? fmtPart(pred.part) : '없음', matches: pred ? pred.matches : 0, gap: Number(gap.toFixed(2)), roi: out.roiScore });
+    }
+    if (o.onProgress) o.onProgress(i + 1, limit);
+    if (i % 5 === 4) await new Promise(r => setTimeout(r, 0));
+  }
+  st.avgMs = st.ms.length ? st.ms.reduce((a, b) => a + b, 0) / st.ms.length : 0;
+  st.maxMs = st.ms.length ? Math.max(...st.ms) : 0;
+  st.medianMargin = median(st.margins);
+  st.avgMargin = st.margins.length ? st.margins.reduce((a, b) => a + b, 0) / st.margins.length : 0;
+  st.minMargin = st.margins.length ? Math.min(...st.margins) : null;
+  st.avgMarginTop1 = st.marginTop1.length ? st.marginTop1.reduce((a, b) => a + b, 0) / st.marginTop1.length : 0;
+  st.roiAvg = st.roiEvalCnt ? st.roiEvalSum / st.roiEvalCnt : null;
+  return st;
+}
+
+function formatEvalReport(st, opts = {}) {
+  const L = [];
+  const t = st.targets || 0;
+  L.push(`■ 자동 식별 평가 (Leave-one-out) — ${new Date().toLocaleString('ko-KR')}`);
+  L.push(`대상: 부품 ${st.parts}개 · 사진 ${st.photos}장 · 평가한 사진 ${t}장 (부품 ${st.testedParts}개)`);
+  if (st.singlePhotoParts) L.push(`⚠️ 사진 1장뿐인 부품 ${st.singlePhotoParts}개(${st.singlePhotosSkipped}장)는 자기 사진을 빼면 비교 대상이 없어 평가에서 제외했습니다. 이런 부품은 실제 정확도를 측정할 수 없어 위험이 더 큽니다.`);
+  L.push(`⚠️ 같은 부품의 다른 사진(동일·유사 조건)으로 평가하므로 실제 재촬영(조명·각도·배경 변화)보다 정확도가 높게 나올 수 있습니다. 실제 성능은 '미등록·조건 표본 평가'로 확인하세요.`);
+  L.push('');
+  L.push(`Top-1 정확도: ${fmtPct(st.top1, t)} (${st.top1}/${t}) · Top-3: ${fmtPct(st.top3, t)} (${st.top3}/${t})`);
+  L.push(`정상 확정 ${st.strongOk} · 확정 오식별 ${st.strongWrong} · 유사 후보 처리 ${st.candidate} · 미등록 처리 ${st.none}`);
+  L.push(`확정 오식별률: ${fmtPct(st.strongWrong, t)} · 확정 판정 중 오식별 비율: ${fmtPct(st.strongWrong, st.strongOk + st.strongWrong)}`);
+  L.push(`1차 후보 필터: 사용 ${st.coarseUsed}회 중 정답 누락 ${st.filterMiss}회 (${fmtPct(st.filterMiss, st.coarseUsed)})`);
+  L.push(`처리 시간(사진 1장, 평가 기준): 평균 ${st.avgMs.toFixed(0)}ms · 최대 ${st.maxMs.toFixed(0)}ms`);
+  L.push(`1·2순위 점수 차이(특징점 수): 평균 ${st.avgMargin.toFixed(1)} · 중앙값 ${st.medianMargin == null ? '-' : st.medianMargin.toFixed(1)} · 최소 ${st.minMargin == null ? '-' : st.minMargin} · 1순위 정답일 때 평균 ${st.avgMarginTop1.toFixed(1)}`);
+  L.push('');
+  L.push('— 핵심 영역(ROI) 적용 전/후 —');
+  L.push(`Top-1: 미적용 ${fmtPct(st.noRoiTop1, t)} → 적용 ${fmtPct(st.top1, t)} · 확정 ${st.noRoiStrongOk} → ${st.strongOk} · 확정 오식별 ${st.noRoiStrongWrong} → ${st.strongWrong} · 판정이 바뀐 사진 ${st.roiChanged}/${st.roiCompared}`);
+  L.push(`핵심 영역 평가율(가림·범위밖 제외): ${st.roiTotal ? fmtPct(st.roiCovered, st.roiTotal) : '-'} · 평균 일치율 ${st.roiAvg == null ? '-' : Math.round(st.roiAvg * 100) + '%'}`);
+  L.push('');
+  L.push('— cleanFeat(정리본 특징점) 적용 전/후 (둘 다 ROI 미적용) —');
+  L.push(`Top-1: 미적용 ${fmtPct(st.cleanTop1Off, t)} → 적용 ${fmtPct(st.noRoiTop1, t)} · 확정 오식별 ${st.cleanStrongWrongOff} → ${st.noRoiStrongWrong} · 판정 변경 ${st.cleanVerdictChanged}/${st.cleanCompared}`);
+  L.push(`cleanFeat로 Top-1이 된 사진 ${st.cleanTop1Gain}장 · Top-1을 잃은 사진 ${st.cleanTop1Loss}장`);
+  L.push('');
+  if (st.pairs.size) {
+    L.push('— 혼동 부품 쌍(정답 → 1순위) —');
+    [...st.pairs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([k, n]) => L.push(`  ${k} : ${n}회`));
+    L.push('');
+  }
+  if (st.byModel.size) {
+    L.push('— 모델별 Top-1 —');
+    [...st.byModel.entries()].forEach(([m, v]) => L.push(`  ${m}: ${v.top1}/${v.n} (${fmtPct(v.top1, v.n)})`));
+    L.push('');
+  }
+  if (st.digest.length) {
+    L.push('— 눈여겨볼 사진(오식별·1순위 불일치 예시) —');
+    st.digest.forEach(d => L.push(`  ${d.photo}: ${d.cls === 'strongWrong' ? '확정 오식별' : d.cls === 'candidate' ? '유사 후보' : d.cls === 'none' ? '미등록' : '정상 확정'} · 정답순위 ${d.rank || '없음'} · 1순위 ${d.pred} (${d.matches}점, 차이 ${d.gap}${d.roi != null ? `, ROI ${Math.round(d.roi * 100)}%` : ''})`));
+    L.push('');
+  }
+  return L.join('\n');
+}
+
+// 조건·미등록 표본 평가: 사용자가 고른 사진들로 실제 재촬영 성능을 측정한다
+async function evaluateSamples(samples, opts = {}) {
+  const o = Object.assign({ roi: true, parts: null }, opts);
+  const pool = featEntriesOf(o.parts || partsDB);
+  const rows = [];
+  for (const s of samples) {
+    const stage = coarseSelectEntries(s.feat, pool);
+    const both = scoreEntriesBoth(s.feat, stage.entries);
+    const srcImg = s.cropSrc || s.thumb;
+    const out = o.roi && srcImg ? await applyRoiStage(both.withClean, s.feat.aspect, srcImg, {}) : (() => { const v = verdictOf(both.withClean); return { scores: both.withClean, verdict: v, verdictBeforeRoi: v, roiEval: null, roiScore: null, roiEvaluated: 0, roiCoverage: { evaluated: 0, total: 0 } }; })();
+    const vOff = verdictOf(both.withoutClean);
+    const vNoRoi = verdictOf(both.withClean);
+    const top = out.verdict.top;
+    rows.push({
+      name: s.name, expect: s.expect || '',
+      verdict: out.verdict.strongMatch ? 'strong' : out.verdict.candidateMatch ? 'candidate' : 'none',
+      verdictNoRoi: vNoRoi.strongMatch ? 'strong' : vNoRoi.candidateMatch ? 'candidate' : 'none',
+      top: top ? fmtPart(top.part) : '없음', matches: top ? top.matches : 0,
+      pointScore: top ? Number((top.pointScore || 0).toFixed(3)) : 0,
+      gap: Number((out.verdict.matchGap || 0).toFixed(2)),
+      roi: out.roiScore,
+      verdictOff: vOff.strongMatch ? 'strong' : vOff.candidateMatch ? 'candidate' : 'none',
+      filterMode: stage.mode, filterMiss: stage.mode === 'coarse' && !stage.alignedPartIds.has(top ? top.part.id : ''),
+      ms: 0
+    });
+  }
+  return rows;
+}
+
+// ===== v2.3.3: 저장 구조 비교(실측) — 실제 저장 바이트를 세어 비교표를 만든다 =====
+function byteLenUtf8(str) { return new TextEncoder().encode(String(str)).length; }
+async function gzipByteLength(str) {
+  try {
+    if (typeof CompressionStream !== 'function') return null;
+    const input = new Blob([new TextEncoder().encode(String(str))]);
+    const gz = input.stream().pipeThrough(new CompressionStream('gzip'));
+    const buf = await new Response(gz).arrayBuffer();
+    return buf.byteLength;
+  } catch { return null; }
+}
+function binaryFeatBytes(f, quant) {
+  const pts = Array.isArray(f.points) ? f.points : [];
+  const dim = pts[0] && Array.isArray(pts[0].v) ? pts[0].v.length : 0;
+  const perPoint = 4 + dim * (quant ? 1 : 4);
+  const grid = Array.isArray(f.grid) ? f.grid.length : 0;
+  return 12 + pts.length * perPoint + grid + 8;
+}
+function shrinkFeatPoints(f, keep) {
+  const c = JSON.parse(JSON.stringify(f));
+  if (Array.isArray(c.points) && c.points.length > keep) c.points = c.points.slice(0, keep);
+  return c;
+}
+async function runStorageBench(opts = {}) {
+  const parts = opts.parts || partsDB;
+  const acc = { photos: 0, base: 0, lean: 0, gz: 0, gzN: 0, bin32: 0, bin8: 0, thumbs: 0, clean: 0, roi: 0, meta: 0, roi140: 0, roi100: 0, roi80: 0, roi60: 0, pts: 0 };
+  const perPart = [];
+  for (const p of parts) {
+    let pb = 0, pn = 0;
+    acc.meta += byteLenUtf8(JSON.stringify({ id: p.id, model: p.model, part: p.part, number: p.number, manufacturer: p.manufacturer, boardShape: p.boardShape, connectors: p.connectors, mountingHoles: p.mountingHoles, compatible: p.compatible, notes: p.notes }));
+    for (const t of (p.thumbs || [])) if (typeof t === 'string' && t) acc.thumbs += byteLenUtf8(t);
+    for (const f of (p.features || [])) {
+      if (!f || !Array.isArray(f.points)) continue;
+      acc.photos++; pn++;
+      const base = JSON.stringify(f);
+      const bb = byteLenUtf8(base);
+      acc.base += bb; pb += bb;
+      acc.pts += f.points.length;
+      const lean = JSON.parse(base);
+      if (lean.correct) delete lean.correct.rois;
+      delete lean.photoIds;
+      if (lean.cleanFeat) { acc.clean += byteLenUtf8(JSON.stringify(lean.cleanFeat)); delete lean.cleanFeat; }
+      acc.lean += byteLenUtf8(JSON.stringify(lean));
+      const gz = await gzipByteLength(base);
+      if (gz != null) { acc.gz += gz; acc.gzN++; }
+      acc.bin32 += binaryFeatBytes(f, false);
+      acc.bin8 += binaryFeatBytes(f, true);
+      const rois = (f.rois || []).filter(r => r && r.feat);
+      rois.forEach(r => {
+        acc.roi += byteLenUtf8(JSON.stringify(r));
+        const pts = (r.feat.points || []).length;
+        const dim = (r.feat.points && r.feat.points[0] && r.feat.points[0].v || []).length;
+        const meanPts = pts ? byteLenUtf8(JSON.stringify(r.feat)) / pts : 295;
+        [[140, 'roi140'], [100, 'roi100'], [80, 'roi80'], [60, 'roi60']].forEach(([k, key]) => {
+          const keep = Math.min(k, pts);
+          acc[key] += Math.round(meanPts * keep) + byteLenUtf8(JSON.stringify({ ...r, feat: null }));
+        });
+      });
+    }
+    if (pn) perPart.push({ p, n: pn, bytes: pb, perPhoto: Math.round(pb / pn) });
+  }
+  acc.gzAvg = acc.gzN ? acc.gz / acc.gzN : null;
+  acc.parts = parts.length;
+  acc.photosWithFeat = acc.photos;
+  acc.perPartAvg = perPart.length ? perPart.reduce((a, x) => a + x.bytes, 0) / perPart.length : 0;
+  return acc;
+}
+function formatStorageReport(a) {
+  const MB = 1e6, MiB = 1024 * 1024;
+  const kb = n => `${(n / 1000).toFixed(1)}KB`;
+  const m = n => `${(n / MB).toFixed(2)}MB`;
+  const L = [];
+  L.push(`■ 저장 구조 비교 (실측 ${a.photos}장 · 부품 ${a.parts}개)`);
+  L.push(`사진 1장 평균: 특징점 ${(a.base / Math.max(1, a.photos) / 1000).toFixed(1)}KB · 썸네일 ${((a.thumbs / Math.max(1, a.photos)) / 1000).toFixed(1)}KB · 부품 메타 ${(a.meta / Math.max(1, a.parts)).toFixed(0)}B`);
+  L.push(`현재 JSON 전체: ${m(a.base)} (부품당 ${kb(a.perPartAvg)})`);
+  L.push(`불필요 구조 제거(cleanFeat·correct.rois·photoIds): ${m(a.lean)} (${fmtPct(a.base - a.lean, a.base)} 절감)`);
+  L.push(`무손실 압축(gzip 실측, DB 저장 상한 아님): ${a.gzAvg == null ? '측정 불가' : m(a.gz)} (${a.gzAvg == null ? '-' : fmtPct(a.base - a.gz, a.base) + ' 절감, pglz는 이보다 작을 수 있음'})`);
+  L.push(`바이너리 직렬화(좌표 uint16 + v float32): ${m(a.bin32)} (${fmtPct(a.base - a.bin32, a.base)} 절감, bytea 기준)`);
+  L.push(`int8 양자화(좌표 uint16 + v int8): ${m(a.bin8)} (${fmtPct(a.base - a.bin8, a.base)} 절감, bytea 기준 · 정확도 재측정 필요)`);
+  L.push(`썸네일(DB 저장분): ${m(a.thumbs)} · 핵심 영역 특징점: ${m(a.roi)}`);
+  L.push(`핵심 영역 140/100/80/60점: ${m(a.roi140)} / ${m(a.roi100)} / ${m(a.roi80)} / ${m(a.roi60)}`);
+  const perPart = (a.base + a.thumbs + a.meta) / Math.max(1, a.parts);
+  L.push('');
+  L.push(`부품 1개(사진 ${(a.photos / Math.max(1, a.parts)).toFixed(1)}장) 기준 DB ${(perPart / 1000).toFixed(0)}KB`);
+  [100, 500, 1000, 3000].forEach(n => L.push(`  부품 ${n}개 → DB ${m(perPart * n)} (${(perPart * n / MiB).toFixed(1)}MiB)`));
+  return L.join('\n');
+}
+
+// ===== v2.3.3: 자동 정리 4점 단계 확장 =====
+function expandQuadOutward(quad, factor) {
+  const q = (quad || []).map(p => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
+  if (q.length !== 4) return q;
+  const cx = q.reduce((s, p) => s + p.x, 0) / 4, cy = q.reduce((s, p) => s + p.y, 0) / 4;
+  const f = Math.max(1, Number(factor) || 1);
+  return q.map(p => ({ x: Math.max(0, Math.min(1, cx + (p.x - cx) * f)), y: Math.max(0, Math.min(1, cy + (p.y - cy) * f)) }));
+}
+function quadTouchesBorders(quad, eps = 0.005) {
+  const q = quad || [];
+  let n = 0;
+  q.forEach(p => { if (p.x <= eps || p.x >= 1 - eps || p.y <= eps || p.y >= 1 - eps) n++; });
+  return n;
+}
+
+// --- v2.3.3: 평가 UI 배선 ---
+let lastEvalText = '';
+function setEvalStatus(msg) { const el = $('evalStatus'); if (el) el.textContent = msg || ''; }
+function showEvalOut(text) {
+  lastEvalText = text || '';
+  const box = $('evalOut');
+  if (!box) return;
+  box.hidden = !text;
+  box.textContent = text || '';
+}
+$('btnEvalLoo').onclick = async () => {
+  if (!isAdmin) return toast('관리자만 실행할 수 있습니다');
+  const pool = featEntriesOf(partsDB);
+  if (pool.length < 2) return toast('평가할 등록 사진이 부족합니다 (특징점이 있는 사진 2장 이상 필요)');
+  const btn = $('btnEvalLoo');
+  btn.disabled = true;
+  showEvalOut('');
+  try {
+    const parts = partsDB.slice();
+    const st = await runLeaveOneOutEval({ parts, roi: true, maxTargets: 600, onProgress: (i, n) => setEvalStatus(`평가 중… ${i}/${n}`) });
+    const text = formatEvalReport(st);
+    const bench = await runStorageBench({ parts });
+    showEvalOut(text + '\n\n' + formatStorageReport(bench));
+    setEvalStatus(`평가 완료 — ${st.targets}장`);
+    toast('식별 성능 평가 완료');
+  } catch (err) {
+    setEvalStatus('');
+    toast('평가 실패: ' + err.message);
+  } finally { btn.disabled = false; }
+};
+$('btnEvalSample').onclick = () => { if (!isAdmin) return toast('관리자만 실행할 수 있습니다'); $('fileEvalSamples').click(); };
+$('fileEvalSamples').onchange = async e => {
+  const files = [...(e.target.files || [])]; e.target.value = '';
+  if (!files.length) return;
+  if (!isAdmin) return toast('관리자만 실행할 수 있습니다');
+  showEvalOut('');
+  const btn = $('btnEvalSample'); btn.disabled = true;
+  try {
+    const samples = [];
+    for (let i = 0; i < files.length; i++) {
+      setEvalStatus(`표본 준비 중… ${i + 1}/${files.length}`);
+      const src = await processImageFile(files[i]);
+      const feat = await extractFeatures(src, 260);
+      const thumb = await scaleImage(src, 220, 0.7);
+      samples.push({ name: files[i].name || `표본 ${i + 1}`, feat, thumb });
+    }
+    setEvalStatus('표본 평가 중…');
+    const rows = await evaluateSamples(samples, { parts: partsDB.slice(), roi: true });
+    const L = [];
+    L.push(`■ 미등록·조건 표본 평가 — ${new Date().toLocaleString('ko-KR')}`);
+    L.push(`표본 ${rows.length}장 · 등록 부품 ${new Set(featEntriesOf(partsDB).map(x => x.p.id)).size}개`);
+    L.push('※ 미등록 보드 표본이라면 "확정"으로 나온 수가 그대로 미등록 오확정입니다. 등록된 보드 표본이라면 1순위 부품이 정답인지 확인하세요.');
+    L.push('');
+    const label = v => v === 'strong' ? '확정' : v === 'candidate' ? '유사 후보' : '미등록';
+    rows.forEach(r => {
+      L.push(`${r.name}`);
+      L.push(`   1순위 ${r.top} · ${r.matches}점(정규화 ${r.pointScore}) · 차이 ${r.gap}${r.roi != null ? ` · 핵심영역 ${Math.round(r.roi * 100)}%` : ''}`);
+      L.push(`   판정 ${label(r.verdict)} (ROI 미적용 ${label(r.verdictNoRoi)} · cleanFeat·ROI 미적용 ${label(r.verdictOff)})${r.filterMode === 'coarse' ? ' · 1차 필터 사용' : ''}`);
+    });
+    const strong = rows.filter(r => r.verdict === 'strong').length;
+    const cand = rows.filter(r => r.verdict === 'candidate').length;
+    const none = rows.filter(r => r.verdict === 'none').length;
+    L.push('');
+    L.push(`합계: 확정 ${strong} · 유사 후보 ${cand} · 미등록 ${none} → 미등록 표본 기준 오확정률 ${fmtPct(strong, rows.length)}`);
+    showEvalOut(L.join('\n'));
+    setEvalStatus(`표본 평가 완료 — ${rows.length}장`);
+  } catch (err) {
+    toast('표본 평가 실패: ' + err.message);
+  } finally { btn.disabled = false; setEvalStatus(''); }
+};
+$('btnStorageBench').onclick = async () => {
+  if (!isAdmin) return toast('관리자만 실행할 수 있습니다');
+  const btn = $('btnStorageBench'); btn.disabled = true;
+  try {
+    setEvalStatus('저장 구조 계산 중…');
+    const a = await runStorageBench();
+    showEvalOut(formatStorageReport(a));
+    setEvalStatus('');
+  } catch (err) { toast('계산 실패: ' + err.message); setEvalStatus(''); }
+  finally { btn.disabled = false; }
+};
+$('btnEvalCopy').onclick = () => {
+  if (!lastEvalText) return toast('먼저 평가를 실행해 주세요');
+  const box = $('evalOut');
+  box.hidden = false;
+  box.focus();
+  try { box.select(); } catch {}
+  toast('결과를 선택했습니다 — 길게 눌러 복사하세요');
+};
+$('cleanExpandBtn').onclick = async () => {
+  if (!cleanState.quad) return;
+  const next = expandQuadOutward(cleanState.quad, 1.05);
+  if (quadTouchesBorders(next, 0.002) >= 2 && quadTouchesBorders(cleanState.quad, 0.002) >= 2) {
+    return toast('더 넓히면 사진 가장자리(기판 바깥)까지 포함됩니다 — 4점 수동 조정을 이용하세요');
+  }
+  cleanState.quad = next.map(p => ({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) }));
+  if (!$('cleanManualWrap').hidden) placeCleanHandles();
+  await updateCleanPreview();
+  toast('4점을 5% 넓혔습니다 — 미리보기를 확인하세요');
+};
 
 // --- Boot ---
 (async () => {
