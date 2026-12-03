@@ -2216,18 +2216,46 @@ const IDENT = {
   candidateMinMatches: 5, candidateMinTotal: 38, candidateLowTotal: 4,
   closeSecondMinMatches: 5, closeSecondGap: 3, closeSecondRatio: 0.05,
   promoteRoi: 0.8, promoteMinGap: 2,
-  roiDemoteOne: 0.30, roiDemoteCoverageLow: 0.22, roiDemoteDefault: 0.35
+  roiDemoteOne: 0.30, roiDemoteCoverageLow: 0.22, roiDemoteDefault: 0.35,
+  // v2.3.3: '유사 후보'에도 절대적 구조 근거를 요구한다 (2026-12-03 실측으로 결정)
+  //  근거: 다른 보드 쌈 378쌍 vs 같은 보드 쌈 150쌍 실측에서, 다른 보드의 일치점은 1~2사분면에 몰리고 spread(일치점 공간 범위) 중앙값 0.028,
+  //       같은 보드(현장 사진)는 matches>=5일 때 quad>=3 또는 spread>=0.15를 만족했다. (조건: matches>=20이면 구조 근거가 이미 충분)
+  structFreeMatches: 20, structMinQuad: 3, structMinSpread: 0.15
 };
+function structuralEvidenceOk(s) {
+  if (!s) return false;
+  if (s.quadCover == null && s.spread == null) return true; // 근거 지표가 없는 구버전 비교 결과는 기존처럼 허용
+  if (s.matches >= IDENT.structFreeMatches) return true;
+  return (Number(s.quadCover) || 0) >= IDENT.structMinQuad || (Number(s.spread) || 0) >= IDENT.structMinSpread;
+}
 function verdictOf(scores) {
   const top = scores[0] || null, second = scores[1] || null;
-  if (!top) return { top: null, second: null, partCount: 0, matchGap: 0, ratioGap: 0, closeSecond: false, strongMatch: false, candidateMatch: false };
+  if (!top) return { top: null, second: null, partCount: 0, matchGap: 0, ratioGap: 0, closeSecond: false, strongMatch: false, candidateMatch: false, scores, gateRejected: 0 };
   const matchGap = top.matches - (second?.matches || 0);
   const ratioGap = (top.pointScore || 0) - (second?.pointScore || 0);
-  const closeSecond = Boolean(second && second.matches >= IDENT.closeSecondMinMatches && (matchGap <= IDENT.closeSecondGap || ratioGap < IDENT.closeSecondRatio));
   const strongMatch = top.matches >= IDENT.strongMinMatches && top.pointScore >= IDENT.strongMinPoint &&
     (scores.length === 1 ? top.matches >= IDENT.strongSingleMinMatches : (matchGap >= IDENT.strongMinGap && ratioGap >= IDENT.strongMinRatioGap));
-  const candidateMatch = !strongMatch && (top.matches >= IDENT.candidateMinMatches || (top.matches >= IDENT.candidateLowTotal && top.total >= IDENT.candidateMinTotal));
-  return { top, second, partCount: scores.length, matchGap, ratioGap, closeSecond, strongMatch, candidateMatch };
+  const candLevel = s => Boolean(s) && (s.matches >= IDENT.candidateMinMatches || (s.matches >= IDENT.candidateLowTotal && s.total >= IDENT.candidateMinTotal));
+  let gateRejected = 0;
+  let candidateMatch = false;
+  let arr = scores;
+  if (!strongMatch) {
+    // 후보 수준 점수가 있어도 구조 근거가 부족하면 '유사 후보'로 표시하지 않고, 근거를 갖춘 다음 후보를 찾는다
+    let pickIdx = -1;
+    for (let i = 0; i < Math.min(scores.length, 4); i++) {
+      const s = scores[i];
+      if (!candLevel(s)) break;
+      if (structuralEvidenceOk(s)) { pickIdx = i; break; }
+      gateRejected++;
+    }
+    if (pickIdx === 0) candidateMatch = true;
+    else if (pickIdx > 0) { arr = [scores[pickIdx], ...scores.filter((_, i) => i !== pickIdx)]; candidateMatch = true; }
+  }
+  const t2 = arr[0] || null, s2 = arr[1] || null;
+  const gap2 = t2 ? (t2.matches - (s2?.matches || 0)) : 0;
+  const rgap2 = t2 ? ((t2.pointScore || 0) - (s2?.pointScore || 0)) : 0;
+  const closeSecond = Boolean(s2 && s2.matches >= IDENT.closeSecondMinMatches && structuralEvidenceOk(s2) && (gap2 <= IDENT.closeSecondGap || rgap2 < IDENT.closeSecondRatio));
+  return { top: t2, second: s2, partCount: arr.length, matchGap: gap2, ratioGap: rgap2, closeSecond, strongMatch, candidateMatch, scores: arr, gateRejected };
 }
 function applyRoiVerdict(v, roiEval) {
   const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
@@ -2415,12 +2443,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           if (e.cleanCmp === undefined) { try { e.cleanCmp = compareFeats(targetFeat260, e.f.cleanFeat); } catch { e.cleanCmp = null; } }
           const cm = e.cleanCmp;
           if (cm && (cm.matches - 2) > s.matches) {
-            s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null };
+            s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio };
           }
         }
-        if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null });
+        if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread });
         if (!rec.best || s.matches > rec.best.matches || (s.matches === rec.best.matches && s.total > rec.best.total)) {
-          rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, pcbUsed: false };
+          rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, pcbUsed: false, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio };
         }
       }
       return order.filter(r => r.best).map(r => ({ part: r.part, ...r.best, imgScores: r.imgScores }));
@@ -2495,6 +2523,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
 
     let v = verdictOf(scores);
     if (!v.top) return null;
+    if (v.scores && v.scores !== scores) scores = v.scores;
     let top = v.top, second = v.second;
     let matchGap = v.matchGap, ratioGap = v.ratioGap, closeSecond = v.closeSecond;
     let strongMatch = v.strongMatch, candidateMatch = v.candidateMatch;
@@ -2546,6 +2575,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       }
     }
     v = verdictOf(scores);
+    if (v.scores && v.scores !== scores) scores = v.scores;
     top = v.top; second = v.second;
     matchGap = v.matchGap; ratioGap = v.ratioGap; closeSecond = v.closeSecond;
     strongMatch = v.strongMatch; candidateMatch = v.candidateMatch;
@@ -2641,7 +2671,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         <div class="result-part-title">1순위: ${esc(top.part.model)} · ${esc(top.part.part)}</div>
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
-        <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 (단자·커넥터 부위 근접 촬영 권장)</div>
+        <div class="result-meta" style="color:var(--warn)">판정 근거: 특징점 ${top.matches}개 일치 · 공간 일치 ${top.quadCover != null ? `${top.quadCover}/4분면` : '-'} (단자·커넥터 부위 근접 촬영 권장)</div>
         ${roiNoteHtml}
         ${closeSecond ? `<div class="result-meta" style="margin-top:8px;padding:10px;background:var(--warn-soft);border-radius:10px"><b>2순위 유사 후보:</b> ${esc(second.part.model)} · ${esc(second.part.part)} (특징점 ${second.matches}개)${featSummary(second.part) ? `<br>특징: ${esc(featSummary(second.part))}` : ''}<br>두 기판이 유사하므로 단자·인쇄번호를 실물과 대조해 주세요.</div>` : ''}
         <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
@@ -2649,11 +2679,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         ${qHtml}${cmpHtml('1순위 후보 사진')}`;
     } else {
       const qualityIssue = qHints.length > 0;
+      const gateNote = v.gateRejected ? `<div class="result-meta" style="color:var(--muted)">후보로 올라온 부품 ${v.gateRejected}개는 일치점의 공간 범위(구조 근거)가 부족해 제외했습니다 — 우연한 일치로 판단했습니다.</div>` : '';
       rHeader.className = 'result-header err';
-      rHeader.textContent = qualityIssue ? '3. 식별 불가 — 촬영 품질 문제 가능' : '3. 미등록 부품 의심';
+      rHeader.textContent = qualityIssue ? '3. 식별 불가 — 촬영 품질 문제 가능' : '3. 식별 불가 — 미등록 부품 의심';
       rBody.innerHTML = qualityIssue
         ? `<p class="muted" style="margin:0 0 8px">사진 품질 때문에 비교가 어렵습니다 (일치 특징점 ${top.matches}개). 아래 촬영 안내대로 다시 찍어 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`
-        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
+        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>${gateNote}<div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
     }
 
     if (!isAutoFrame) {
@@ -6199,9 +6230,9 @@ function scoreEntriesBoth(queryFeat, entries) {
   const put = (map, e, s) => {
     let rec = map.get(e.p.id);
     if (!rec) { rec = { part: e.p, best: null, imgScores: [] }; map.set(e.p.id, rec); }
-    if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null });
+    if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread });
     if (!rec.best || s.matches > rec.best.matches || (s.matches === rec.best.matches && s.total > rec.best.total)) {
-      rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null };
+      rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio };
     }
   };
   for (const e of entries) {
@@ -6211,7 +6242,7 @@ function scoreEntriesBoth(queryFeat, entries) {
     if (e.f && e.f.cleanFeat) {
       try {
         const cm = compareFeats(queryFeat, e.f.cleanFeat);
-        if (cm.matches - 2 > s.matches) s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null };
+        if (cm && (cm.matches - 2) > s.matches) s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio };
       } catch {}
     }
     put(withClean, e, s);
@@ -6258,7 +6289,7 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const
   const roiEval = v.top ? (roiEvals.get(v.top.part.id) || null) : null;
   const rv = applyRoiVerdict({ strongMatch: v.strongMatch, candidateMatch: v.candidateMatch, top: v.top, second: v.second, matchGap: v.matchGap, partCount: v.partCount }, roiEval);
   return {
-    scores: arr,
+    scores: (v.scores && v.scores.length ? v.scores : arr),
     verdict: { ...v, strongMatch: rv.strongMatch, candidateMatch: rv.candidateMatch },
     verdictBeforeRoi: v0,
     roiEval, roiScore: rv.roiScore, roiEvaluated: roiEvals.size,

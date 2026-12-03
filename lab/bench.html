@@ -289,6 +289,48 @@ window.runRuleEval = async function () {
   return out;
 };
 
+// 실제 현장 판정 결과 재현: 등록 AD13·AD11 두 부품에 대해 AD13/AD11/T-CON 사진·변형을 질의
+window.runFieldDecision = async function () {
+  const w = await window.appReady;
+  const names = ['ad13_1804', 'ad11_1806', 'tcon_1847'];
+  const variants = ['base', 'rot', 'dark', 'far', 'persp', 'q50'];
+  const parts = [];
+  for (const n of names.slice(0, 2)) {
+    const src = await imgDataUrl('./field/' + n + '_base.jpg');
+    const feat = await w.extractFeatures(src, 260);
+    parts.push({
+      id: 'p-' + n, model: '7PAN-8G', part: n === 'ad13_1804' ? 'AD보드 (안드로이드 13)' : 'AD보드 (안드로이드 11)',
+      images: [src], thumbs: [src], features: [{ ...feat, photoId: 'ph-' + n, rois: [] }], status: 'approved', updated_at: '2026-12-03T00:00:00.000Z'
+    });
+  }
+  const rows = [];
+  for (const n of names) {
+    for (const v of variants) {
+      const src = await imgDataUrl('./field/' + n + '_' + v + '.jpg');
+      const feat = await w.extractFeatures(src, 260);
+      const thumb = await w.scaleImage(src, 220, 0.7);
+      const res = await w.evaluateSamples([{ name: n + ':' + v, feat, thumb, cropSrc: src }], { parts, roi: true });
+      const r = res[0];
+      if (!r) continue;
+      rows.push({ q: n + ':' + v, verdict: r.verdict, verdictNoRoi: r.verdictNoRoi, top: r.top, matches: r.matches, gap: r.gap, roi: r.roi == null ? null : Number(r.roi.toFixed(3)) });
+    }
+  }
+  const cnt = g => ({
+    n: g.length,
+    strong: g.filter(r => r.verdict === 'strong').length,
+    candidate: g.filter(r => r.verdict === 'candidate').length,
+    none: g.filter(r => r.verdict === 'none').length,
+    strongNoRoi: g.filter(r => r.verdictNoRoi === 'strong').length,
+    candidateNoRoi: g.filter(r => r.verdictNoRoi === 'candidate').length
+  });
+  const tcon = rows.filter(r => r.q.startsWith('tcon'));
+  const ad13 = rows.filter(r => r.q.startsWith('ad13'));
+  const ad11 = rows.filter(r => r.q.startsWith('ad11'));
+  return { rows, tcon: cnt(tcon), ad13: cnt(ad13), ad11: cnt(ad11),
+    ad13Top1: ad13.filter(r => r.top === '7PAN-8G · AD보드 (안드로이드 13)').length,
+    ad11Top1: ad11.filter(r => r.top === '7PAN-8G · AD보드 (안드로이드 11)').length };
+};
+
 // 핵심 영역(ROI) 일치율이 낮게 나오는 원인 분리: 질의 크롬(crop) 특징점 해상도 200 vs 260
 window.runRoiSize = async function () {
   const w = await window.appReady;
