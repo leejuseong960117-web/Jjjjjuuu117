@@ -1845,10 +1845,14 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const scanAspect = Number(targetFeat260.aspect) || 1;
 
     // PCB 영역 자동 검출: 배경(테이블/바지)을 잘라낸 크롭에서도 특징점을 추출해 병행 비교
-    let scanPcbFeat = null, scanPcbBox = null;
+    let scanPcbFeat = null, scanPcbFeat340 = null, scanPcbBox = null;
     try {
       const pcb = await detectPcbCrop(photoDataUrl);
-      if (pcb) { scanPcbBox = pcb.box; scanPcbFeat = await extractFeatures(pcb.dataUrl, 260); }
+      if (pcb) {
+        scanPcbBox = pcb.box;
+        scanPcbFeat = await extractFeatures(pcb.dataUrl, 260);
+        scanPcbFeat340 = await extractFeatures(pcb.dataUrl, 340);
+      }
     } catch {}
 
     const scores = [];
@@ -1885,8 +1889,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           if (!refSrc) continue;
           const refPcb = await pcbFeatureOf(refSrc);
           if (!refPcb?.feat) continue;
-          const sp = compareFeats(scanPcbFeat, refPcb.feat);
-          if (sp.matches > pcbBest) { pcbBest = sp.matches; pcbIdx = idx; }
+          const sp1 = compareFeats(scanPcbFeat, refPcb.feat);
+          const sp2 = compareFeats(refPcb.feat, scanPcbFeat);
+          const sp3 = scanPcbFeat340 ? compareFeats(scanPcbFeat340, refPcb.feat) : sp1;
+          const sp4 = scanPcbFeat340 ? compareFeats(refPcb.feat, scanPcbFeat340) : sp1;
+          const spBest = Math.max(sp1.matches, sp2.matches, sp3.matches, sp4.matches);
+          if (spBest > pcbBest) { pcbBest = spBest; pcbIdx = idx; }
         }
         if (pcbIdx >= 0 && pcbBest >= cand.matches + 2) {
           cand.matches = pcbBest;
