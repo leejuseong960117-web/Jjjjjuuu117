@@ -372,6 +372,14 @@
   .clean-bar{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch;margin:6px 0 2px}
   .clean-bar .btn{font-size:13px;min-height:42px;padding:6px 10px}
   .clean-status{font-size:11.5px;color:var(--muted);margin:4px 0 0;line-height:1.5}
+  /* v2.3.8: 등록 화면 데이터 품질 안전장치 */
+  .dup-warn{display:block;margin:8px 0 0;padding:9px 11px;border:1px solid #E6B23A;border-radius:10px;background:#FFF7E0;color:#6B4A00;font-size:12.5px;line-height:1.55}
+  .dup-warn b{display:block;margin-bottom:3px;font-size:12.5px}
+  .dup-warn .dup-actions{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .dup-warn button{font-size:11.5px;padding:5px 9px;min-height:30px}
+  .ocr-suggest{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 0}
+  .ocr-suggest .ocr-note{font-size:11.5px;color:var(--muted)}
+  .ocr-suggest .ocr-chip{border:1px solid var(--primary);background:#EAF3FF;color:var(--primary);font-weight:700;font-size:12.5px;padding:7px 10px;min-height:34px;border-radius:999px}
   .thumb-ctrl2{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:3px}
   .thumb-ctrl2 button{min-height:27px;height:27px;padding:0 2px;font-size:10.5px;border-radius:7px;border:1px solid #e2e8f0;background:#fff;color:#475569;font-weight:800}
   .thumb-ctrl2 button.on{background:var(--primary-soft);border-color:#bfdbfe;color:var(--primary)}
@@ -556,6 +564,7 @@
         <button type="button" class="btn btn-secondary" id="btnCleanBg">배경: 흰색</button>
       </div>
       <p class="clean-status" id="cleanSummary">기판을 자동으로 찾아 정면으로 펴고 배경을 지웁니다. 사진 카드의 ✨ 버튼을 누르면 원본과 비교한 뒤 한 장씩 적용할 수 있고, ↩ 버튼으로 원본을 되살립니다.</p>
+      <div class="dup-warn" id="dupBoardWarn" role="status" hidden></div>
 
       <label for="regModel">제품 모델 <span class="req">*</span></label>
       <div id="quickModelChips" class="chips">
@@ -583,6 +592,7 @@
           </div>
           <label for="regNumber">PCB 인쇄번호</label>
           <input id="regNumber" placeholder="예: XF.A311D2.A">
+          <div class="ocr-suggest" id="ocrSuggest" hidden></div>
 
           <label for="regManufacturer">제조사</label>
           <input id="regManufacturer" placeholder="예: 오맥스, OEM 제조사">
@@ -612,7 +622,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.7</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.8</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -1825,6 +1835,8 @@ function resetAddForm() {
   $('addFormTitle').textContent = '신규 부품 등록';
   $('regModel').value = '7PAN-8G';
   ['regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).value = '');
+  // v2.3.8: 이전 초안의 경고·추천이 남지 않도록 초기화
+  try { renderDupBoardWarn(null); renderOcrSuggest(null); ocrSuggestSeq++; } catch {}
   renderRegThumbs();
 }
 
@@ -2369,6 +2381,50 @@ function engRms(ps, fn) {
   return m ? Math.sqrt(s / m) : null;
 }
 
+// ===== v2.3.8: 기하 유도 재대응 =====
+// 질의(a)의 점을 1차 변환으로 등록(b) 쪽에 투영하고, 반경 R 안의 등록 점 중 기술자 MSE가 TH 이하인
+// 최선 점을 찾아 '맞은 점'으로 센다. 상호 최근접·비율 검사에서 떨어졌지만 기하적으로는 일치하는 점을 회수한다.
+// 좌표계는 compareFeats와 같은 등방(isotropic) 정규 좌표를 쓴다.
+function guidedMatchCount(a, b, T, R, TH) {
+  if (!T || !a || !b) return 0;
+  const aspA = Number(T.aspA) || Number(a.aspect) || 1;
+  const aspB = Number(T.aspB) || Number(b.aspect) || 1;
+  const toIso = (pt, asp) => asp >= 1 ? { x: pt.x, y: pt.y / asp } : { x: pt.x * asp, y: pt.y };
+  const A = a.points, B = b.points;
+  const Bq = B.map(p => toIso(p, aspB));
+  const proj = (p) => {
+    if (T.model === 'hom' && Array.isArray(T.H) && T.H.length === 9) {
+      const q = engApplyH3(T.H, p.x, p.y);
+      return q || { x: T.ca * p.x - T.sa * p.y + T.tx, y: T.sa * p.x + T.ca * p.y + T.ty };
+    }
+    if (T.model === 'aff' && Array.isArray(T.A) && T.A.length === 6) {
+      const m = T.A;
+      return { x: m[0] * p.x + m[1] * p.y + m[2], y: m[3] * p.x + m[4] * p.y + m[5] };
+    }
+    return { x: T.ca * p.x - T.sa * p.y + T.tx, y: T.sa * p.x + T.ca * p.y + T.ty };
+  };
+  const d2 = R * R;
+  let cnt = 0;
+  for (let i = 0; i < A.length; i++) {
+    const p = toIso(A[i], aspA);
+    const u = proj(p);
+    if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
+    let best = Infinity;
+    const va = A[i].v;
+    for (let j = 0; j < Bq.length; j++) {
+      const q = Bq[j], dx = q.x - u.x, dy = q.y - u.y;
+      if (dx * dx + dy * dy > d2) continue;
+      const vb = B[j].v;
+      let sum = 0;
+      for (let k = 0; k < va.length; k++) { const e = va[k] - vb[k]; sum += e * e; }
+      const mse = sum / va.length;
+      if (mse < best) best = mse;
+    }
+    if (best <= TH) cnt++;
+  }
+  return cnt;
+}
+
 function compareFeats(a, b) {
   if (!a || !b || !Array.isArray(a.points) || !Array.isArray(b.points)) return { matches: 0, pointScore: 0, total: 0 };
   // Compatibility check: if descriptor length mismatches (v1 81-dim vs v2 49-dim), return 0 so caller falls back or re-extracts
@@ -2377,6 +2433,7 @@ function compareFeats(a, b) {
   }
   let matches = 0, pointScore = 0, transform = null;
   let pairCount = 0, inlierRatio = 0, spread = 0, quadCover = 0, meanResidual = null;
+  let guidedMatches = 0;   // v2.3.8: 기하 유도 재대응으로 다시 센 일치점 (조건부)
   if (a.points.length >= 6 && b.points.length >= 6) {
     // v2.3.0 가속: 동일 알고리즘(전차원 + 상호 최근접) 유지, ** 연산 제거·for 루프 인라인화
     const dim = a.points[0].v.length;
@@ -2504,6 +2561,17 @@ function compareFeats(a, b) {
         }
       }
       inlierRatio = nP ? matches / nP : 0;
+      // ===== v2.3.8: 기하 유도 재대응(guided matching) =====
+      // 1차 RANSAC 변환으로 질의 점을 등록 쪽으로 투영해, 반경 안에서 기술자가 다시 맞는 점을 센다.
+      // 실측(2026-12-04, 1,431쌍)에서 다음 조건을 모두 만족할 때만 적용했다:
+      //  · 1차 인라이어 5점 이상 · 일치점 공간 범위(spread) 0.15 이상 · 재적합 rms 0.022 이하
+      //  · 투영 반경 0.03(등방 좌표) · 기술자 MSE 0.25 이하
+      // 값은 guidedMatches로만 돌려주고 일치점(matches)·순위·ROI 계산은 건드리지 않는다.
+      // (1,431쌍 실측: 같은 조건이면 같은 보드 10→16처럼 오르지만, 서로 다른 보드도 5→11~20까지 올라
+      //  판정 기준값에 직접 넣으면 오수용이 늘었다. 그래서 '확정 보강' 단계에서만 쓴다.)
+      if (transform && matches >= 5 && spread >= 0.15 && (transform.rms == null || transform.rms <= 0.022)) {
+        guidedMatches = guidedMatchCount(a, b, transform, 0.03, 0.25);
+      }
     } else {
       for (const [p, q] of pairs) {
         let n = 0;
@@ -2524,7 +2592,7 @@ function compareFeats(a, b) {
   const total = Math.round((pointScore * 0.78 + colorScore * 0.15 + aspectScore * 0.07) * 100);
   // v2.3.1(D9): 서로 다른 샘플링 크기(260 vs 340)끼리의 비교임을 호출자에게 알린다
   const scaleMismatch = Boolean(a.size && b.size && a.size !== b.size);
-  return { matches, pointScore, total, transform, scaleMismatch, pairCount, inlierRatio, spread, quadCover, meanResidual, colorScore, aspectScore };
+  return { matches, pointScore, total, transform, scaleMismatch, pairCount, inlierRatio, spread, quadCover, meanResidual, colorScore, aspectScore, guidedMatches };
 }
 
 // ===== v2.3.3: 판정 규칙 단일화 (현장 스캔과 관리자 자동 평가가 같은 기준을 쓰도록) =====
@@ -2680,6 +2748,24 @@ function applyRoiVerdict(v, roiEval, qualityOk) {
     strongMatch = true;
   }
   return { strongMatch, candidateMatch, roiScore, roiGate: qualityOk === false ? 'low-quality-transform' : null };
+}
+
+// ===== v2.3.8: 기하 유도 재대응으로 '확정'을 보강하는 조건 =====
+// 목적: 번호표·스티커에 가려 1차 대응이 9~10점에 머문 같은 기판을 확정으로 올린다.
+// 조건(1,431쌍 실측으로 정함):
+//  · 이미 유사 후보로 잡힌 상위 후보이고, 1차 일치점이 경계 구간(9~12점)이다
+//  · guided >= 13 이고, 1차보다 4점 이상 더 많은 근거를 보탰다
+//  · 핵심 영역(ROI)이 평가됐다면 불일치로 반대하지 않는다(0.5 이상) — ROI가 '다른 부품'이라고 하면 올리지 않는다
+// 확정→유사 강등, 순위 교체, 판정 임계값에는 관여하지 않는다.
+function guidedConfirmOk(cand, roiScore) {
+  if (!cand) return false;
+  const g = Number(cand.guided) || 0;
+  const m = Number(cand.matches) || 0;
+  if (g < 13) return false;
+  if (m < IDENT.minSimilarMatches || m > 12) return false;
+  if (g - m < 4) return false;
+  if (roiScore != null && roiScore < IDENT.roiCorroborate) return false;
+  return true;
 }
 
 // ===== v2.3.0: 1차 코스 필터 (저장된 grid 8×8×3 → 4×4×3 회전 불변 서명) =====
@@ -2852,12 +2938,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           if (e.cleanCmp === undefined) { try { e.cleanCmp = compareFeats(targetFeat260, e.f.cleanFeat); } catch { e.cleanCmp = null; } }
           const cm = e.cleanCmp;
           if (cm && (cm.matches - 2) > s.matches) {
-            s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio };
+            s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio, guidedMatches: cm.guidedMatches || 0 };
           }
         }
-        if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread });
+        if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread, guided: s.guidedMatches || 0 });
         if (!rec.best || s.matches > rec.best.matches || (s.matches === rec.best.matches && s.total > rec.best.total)) {
-          rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, pcbUsed: false, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio };
+          rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, pcbUsed: false, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio, guided: s.guidedMatches || 0 };
         }
       }
       return order.filter(r => r.best).map(r => ({ part: r.part, ...r.best, imgScores: r.imgScores }));
@@ -2915,6 +3001,8 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           const tries = [compareFeats(scanPcbFeat, refPcb.feat), compareFeats(refPcb.feat, scanPcbFeat)];
           let win = tries[0];
           for (const s of tries) if (s.matches > win.matches || (s.matches === win.matches && s.total > win.total)) win = s;
+          // v2.3.8: 두 방향 중 더 많은 유도 일치를 '보강 근거'로 보관 (방향에 따라 값이 다르다)
+          win.guidedBoth = Math.max(tries[0].guidedMatches || 0, tries[1].guidedMatches || 0);
           if (win.matches > pcbBest) { pcbBest = win.matches; pcbIdx = idx; pcbWin = win; }
         }
         if (pcbIdx >= 0 && (pcbBest >= cand.matches + 2 || pcbBest >= IDENT.strongMinMatches)) {
@@ -2927,6 +3015,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
             if (pcbWin.spread != null) cand.spread = pcbWin.spread;
             if (pcbWin.quadCover != null) cand.quadCover = pcbWin.quadCover;
             if (pcbWin.inlierRatio != null) cand.inlierRatio = pcbWin.inlierRatio;
+            cand.guided = win.guidedBoth != null ? Math.max(cand.guided || 0, win.guidedBoth) : (pcbWin.guidedMatches || 0);
           }
           cand.pcbUsed = true;
           cand.pcbImgIdx = pcbIdx;
@@ -3017,6 +3106,18 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       candidateMatch = false;
       refCandidate = top;
     }
+    // v2.3.8: 기하 유도 재대응 보강 — 가림·원거리로 1차 일치가 9~12점에 머문 같은 기판을 확정으로
+    let guidedConfirm = false;
+    if (!strongMatch && candidateMatch && guidedConfirmOk(top, roiScore)) {
+      strongMatch = true;
+      guidedConfirm = true;
+    }
+    const guidedNoteHtml = guidedConfirm
+      ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#eef6ff;border:1px solid #cfe3ff;border-radius:10px">🧩 일부가 가려지거나 기울어 1차 일치가 ${top.matches}점이었습니다. 남은 점들의 기하 대응으로 근거를 보강해 확정했습니다${top.guided ? ` (유도 일치 ${top.guided}점)` : ''}.</div>`
+      : '';
+    const guidedNoteStaffHtml = guidedConfirm
+      ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#eef6ff;border:1px solid #cfe3ff;border-radius:10px">🧩 번호표·스티커에 일부가 가려졌거나 기울어도, 남은 부분의 일치로 확인했습니다.</div>`
+      : '';
     // v2.3.7: 인쇄번호 대조 결과를 확정/유사 안내에 반영 (근거: rec.exact / rec.revision 만)
     if (ocrFix && ocrFix.decision) {
       const d = ocrFix.decision;
@@ -3111,6 +3212,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         staffHtml = `
           <div class="staff-hero ok"><div class="staff-verdict">✓ 확정 식별</div><div class="staff-part">${esc(top.part.model)} · ${esc(top.part.part)}</div></div>
           ${staffSpecsHtml}
+          ${guidedNoteStaffHtml}
           <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
           ${qHtml}${staffRefHtml}`;
       } else if (candidateMatch) {
@@ -3160,6 +3262,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
         <div class="result-meta" style="color:var(--ok)">판정 근거: 회전·크기 보정 특징점 ${top.matches}개 기하학 일치${top.pcbUsed ? ' (PCB 영역 크롭 병행 비교)' : ''}</div>
+        ${guidedNoteHtml}
         ${roiNoteHtml}
         <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
         ${roiGuidanceHtml(roiEval)}
@@ -5424,7 +5527,7 @@ function removePhotoAt(idx) {
 async function handleAddPhotoFiles(files) {
   if (!files || !files.length) return;
   saveDraft();
-  let added = 0, limited = 0, dup = 0;
+  let added = 0, limited = 0, dup = 0, firstAdded = null;
   for (const f of files) {
     if (addPhotos.length >= 15) { limited++; continue; }
     try {
@@ -5453,12 +5556,147 @@ async function handleAddPhotoFiles(files) {
       addRoisByPhotoId[pid] = [];
       regSelectedPhotoId = pid;
       added++;
+      if (!firstAdded) firstAdded = { src: dataUrl, feat: feat };
     } catch (err) { toast('사진 처리 실패: ' + err.message); }
   }
   renderRegThumbs(); await persistDraftPhotos(); saveDraft();
   if (limited > 0) toast(`사진은 최대 15장입니다 — ${limited}장은 추가하지 못했습니다`);
   else if (added > 0) toast(`사진 ${addPhotos.length}장 준비됨`);
   else if (dup > 0) toast('이미 추가된 사진과 같은 파일입니다');
+  // ===== v2.3.8: 등록 데이터 품질 안전장치 (저장을 막지 않고 알리기만 한다) =====
+  if (firstAdded) {
+    try {
+      checkSimilarRegisteredBoard(firstAdded.feat, editId || null)
+        .then(hit => { if (hit) renderDupBoardWarn(hit); })
+        .catch(() => {});
+    } catch {}
+    try { suggestPrintNumber(firstAdded.src); } catch {}
+  }
+}
+
+// ===== v2.3.8: (1) 중복/유사 기판 사전 경고 =====
+// 새로 추가한 사진을 기존 등록 부품과 빠르게 비교해, 매우 유사한 기판이 이미 있으면 저장 전에 알린다.
+// 저장을 막지는 않는다(다른 리비전·같은 레이아웃일 수 있으므로 판단은 관리자 몫).
+// 임계값 근거(2026-12-04 실측, 1,431쌍): 같은 기판 상위 15%가 22점 이상, 서로 다른 기판은 최대 21점.
+const DUP_BOARD_MIN_MATCHES = 22;
+const DUP_BOARD_MAX_ENTRIES = 40;
+
+async function checkSimilarRegisteredBoard(feat, excludeId) {
+  if (!feat || !Array.isArray(feat.points) || !feat.points.length) return null;
+  const pool = [];
+  for (const p of partsDB) {
+    if (excludeId && p.id === excludeId) continue;
+    if (p.status === 'pending') continue;
+    const n = Math.max((p.features || []).length, (p.images || []).length);
+    for (let i = 0; i < n; i++) {
+      const f = p.features && p.features[i];
+      if (f && f.v === 2 && Array.isArray(f.points) && f.points.length) pool.push({ p: p, idx: i, f: f });
+    }
+  }
+  if (!pool.length) return null;
+  let entries = pool;
+  try {
+    const st = coarseSelectEntries(feat, pool);
+    if (st && st.entries && st.entries.length) entries = st.entries;
+  } catch {}
+  if (entries.length > DUP_BOARD_MAX_ENTRIES) {
+    const tSig = gridSignature(feat);
+    entries = entries.map(e => ({ e: e, cs: tSig ? coarseScore(tSig, e.f) : 0 }))
+      .sort((a, b) => b.cs - a.cs).slice(0, DUP_BOARD_MAX_ENTRIES).map(x => x.e);
+  }
+  let both;
+  try { both = scoreEntriesBoth(feat, entries); } catch { return null; }
+  const top = (both && both.withClean && both.withClean[0]) || null;
+  if (!top) return null;
+  if ((top.matches || 0) < DUP_BOARD_MIN_MATCHES) return null;
+  if (!structuralEvidenceOk(top)) return null;
+  return { part: top.part, matches: top.matches, idx: top.bestImgIdx };
+}
+
+function renderDupBoardWarn(hit) {
+  const box = $('dupBoardWarn');
+  if (!box) return;
+  if (!hit) { box.hidden = true; box.replaceChildren(); return; }
+  const name = `${hit.part.model || '미분류'} · ${hit.part.part || ''}`.trim();
+  box.replaceChildren();
+  const b = document.createElement('b');
+  b.textContent = '⚠️ 이미 등록된 부품과 매우 유사합니다';
+  const t = document.createElement('div');
+  t.textContent = `"${name}" 과(와) 기판이 거의 같습니다. 같은 기판을 다른 이름으로 또 등록하면 스캔할 때 엉짱한 이름이 뜨거나 확정이 흔들립니다. 기존 부품에 사진을 추가해야 하는지 확인해 주세요.`;
+  const acts = document.createElement('div'); acts.className = 'dup-actions';
+  const openB = document.createElement('button');
+  openB.type = 'button'; openB.className = 'btn btn-secondary';
+  openB.textContent = '기존 부품 열기';
+  openB.onclick = () => {
+    listNav.level = 'detail'; listNav.partId = hit.part.id; listNav.from = 'parts';
+    switchTab('list');
+  };
+  const keepB = document.createElement('button');
+  keepB.type = 'button'; keepB.className = 'btn btn-ghost';
+  keepB.textContent = '다른 부품으로 계속 등록';
+  keepB.onclick = () => renderDupBoardWarn(null);
+  acts.append(openB, keepB);
+  box.append(b, t, acts);
+  box.hidden = false;
+}
+
+// ===== v2.3.8: (2) 인쇄번호 OCR 자동 추천 =====
+// 사진이 추가되고 인쇄번호 칸이 비어 있을 때만, 앞쪽 크롭 2개로 짧게 읽어 후보를 칩으로 제안한다.
+// 사용자가 이미 입력한 값은 절대 덮어쓰지 않는다(적용 순간에도 다시 검사).
+let ocrSuggestSeq = 0;
+
+function renderOcrSuggest(state) {
+  const box = $('ocrSuggest');
+  if (!box) return;
+  box.replaceChildren();
+  if (!state) { box.hidden = true; return; }
+  if (state.loading) {
+    const n = document.createElement('span'); n.className = 'ocr-note';
+    n.textContent = '🔍 사진에서 인쇄번호를 읽는 중…';
+    box.append(n); box.hidden = false; return;
+  }
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'chip ocr-chip';
+  btn.textContent = `[추천: ${state.text} — 탭하여 입력]`;
+  btn.onclick = () => {
+    const cur = $('regNumber');
+    if (cur && cur.value.trim()) { toast('이미 입력된 인쇄번호가 있어 바꾸지 않았습니다'); renderOcrSuggest(null); return; }
+    if (cur) cur.value = state.text;
+    try { saveDraft(); } catch {}
+    renderOcrSuggest(null);
+    toast('인쇄번호 추천을 적용했습니다');
+  };
+  const note = document.createElement('span'); note.className = 'ocr-note';
+  note.textContent = '사진에서 읽은 값입니다. 다르면 직접 입력하세요.';
+  box.append(btn, note);
+  box.hidden = false;
+}
+
+// 인쇄번호 후보 중 '입력칸에 추천할 만한' 것 하나를 고르는 순수 함수 (시험용으로 분리)
+function pickPrintSuggestion(toks) {
+  const arr = Array.isArray(toks) ? toks : [];
+  return arr.filter(t => t && t.norm && String(t.norm).length >= 6 && (Number(t.score) || 0) >= 3)[0] || null;
+}
+
+async function suggestPrintNumber(photoSrc) {
+  if (!photoSrc) return;
+  if (!navigator.onLine) return;
+  const cur = $('regNumber');
+  if (!cur || cur.value.trim()) return;   // 이미 입력한 값은 건드리지 않는다
+  const seq = ++ocrSuggestSeq;
+  renderOcrSuggest({ loading: true });
+  try {
+    const res = await runOcrOnPhoto(photoSrc, { maxCrops: 2, timeLimitMs: 7000 });
+    if (seq !== ocrSuggestSeq) return;
+    if ($('regNumber') && $('regNumber').value.trim()) { renderOcrSuggest(null); return; }
+    const toks = (res && Array.isArray(res.tokens) && res.tokens.length) ? res.tokens : findPrintTokens((res && res.text) || '');
+    const best = pickPrintSuggestion(toks);
+    if (!best) { renderOcrSuggest(null); return; }
+    renderOcrSuggest({ text: best.raw });
+    toast(`인쇄번호 추천: ${best.raw} — 상세 정보에서 탭하면 입력됩니다`);
+  } catch (err) {
+    if (seq === ocrSuggestSeq) renderOcrSuggest(null);
+  }
 }
 
 // --- Part List (v2.3.0: 3단계 구조 — 모델 → 부품 → 상세, 사진은 상세에서만) ---
@@ -6355,6 +6593,8 @@ $('cleanApplyBtn').onclick = async () => {
 };
 $('cleanModal').addEventListener('click', e => { if (e.target === $('cleanModal')) closeCleanModal(); });
 ['regModel', 'regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).addEventListener('input', saveDraft));
+// v2.3.8: 인쇄번호를 직접 입력하면 사진에서 읽은 추천은 더 이상 보여주지 않는다
+$('regNumber').addEventListener('input', () => { if ($('regNumber').value.trim()) renderOcrSuggest(null); });
 
 // Prepare thumbs & pre-extracted features when saving part
 // v2.3.1: 공용 저장은 **원본** 기준. 정리본은 features[i].correct(4점·출력크기) 메타에서 재생성한다.
@@ -7115,9 +7355,9 @@ function scoreEntriesBoth(queryFeat, entries) {
   const put = (map, e, s) => {
     let rec = map.get(e.p.id);
     if (!rec) { rec = { part: e.p, best: null, imgScores: [] }; map.set(e.p.id, rec); }
-    if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread });
+    if (s.matches > 0) rec.imgScores.push({ idx: e.idx, matches: s.matches, pointScore: s.pointScore, total: s.total, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread, guided: s.guidedMatches || 0 });
     if (!rec.best || s.matches > rec.best.matches || (s.matches === rec.best.matches && s.total > rec.best.total)) {
-      rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio };
+      rec.best = { matches: s.matches, pointScore: s.pointScore, total: s.total, bestImgIdx: e.idx, transform: s.transform || null, quadCover: s.quadCover, spread: s.spread, inlierRatio: s.inlierRatio, guided: s.guidedMatches || 0 };
     }
   };
   for (const e of entries) {
@@ -7127,7 +7367,7 @@ function scoreEntriesBoth(queryFeat, entries) {
     if (e.f && e.f.cleanFeat) {
       try {
         const cm = compareFeats(queryFeat, e.f.cleanFeat);
-        if (cm && (cm.matches - 2) > s.matches) s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio };
+        if (cm && (cm.matches - 2) > s.matches) s = { matches: cm.matches - 2, pointScore: Math.max(0, (cm.pointScore || 0) - 0.02), total: Math.max(s.total || 0, cm.total || 0), transform: s.transform || null, quadCover: cm.quadCover, spread: cm.spread, inlierRatio: cm.inlierRatio, guidedMatches: cm.guidedMatches || 0 };
       } catch {}
     }
     put(withClean, e, s);
@@ -7178,9 +7418,12 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const
     candidateMatch = false;
     refCandidate = v.top;
   }
+  // v2.3.8: 기하 유도 재대응 보강 (현장과 같은 규칙)
+  let strongMatch = rv.strongMatch, guidedConfirm = false;
+  if (!strongMatch && candidateMatch && guidedConfirmOk(v.top, rv.roiScore)) { strongMatch = true; guidedConfirm = true; }
   return {
     scores: (v.scores && v.scores.length ? v.scores : arr),
-    verdict: { ...v, strongMatch: rv.strongMatch, candidateMatch }, refCandidate,
+    verdict: { ...v, strongMatch, candidateMatch }, refCandidate, guidedConfirm,
     verdictBeforeRoi: v0,
     roiEval, roiScore: rv.roiScore, roiEvaluated: roiEvals.size,
     roiCoverage: Array.from(roiEvals.values()).filter(x => x).reduce((a, x) => ({ evaluated: a.evaluated + (x.evaluated || 0), total: a.total + (x.results || []).length }), { evaluated: 0, total: 0 })
