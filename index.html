@@ -3786,7 +3786,8 @@ function cleanOutSize(img, quad) {
   const k = Math.min(1, 1100 / Math.max(1, Math.max(outW, outH)));
   return { outW: Math.max(32, Math.round(outW * k)), outH: Math.max(32, Math.round(outH * k)) };
 }
-// 정리할 영역 바깥 바로 옆이 기판색이면 → 기판 안쪽을 잘라내는 중이다 (잘림 사고 방지)function assessQuadClipping(img, quad) {
+// 정리할 영역 바깥 바로 옆이 기판색이면 → 기판 안쪽을 잘라내는 중이다 (잘림 사고 방지)
+function assessQuadClipping(img, quad) {
   try {
     const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
     const s = Math.min(1, 160 / Math.max(W0, H0));
