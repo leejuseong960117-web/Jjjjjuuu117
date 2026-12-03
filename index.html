@@ -1371,8 +1371,8 @@ function bilinearSample(g, w, h, x, y) {
   );
 }
 
-async function extractFeatures(src, targetSize = 260) {
-  const cacheKey = `${targetSize}::${src}`;
+async function extractFeatures(src, targetSize = 260, maxPts = 140) {
+  const cacheKey = `${targetSize}:${maxPts}::${src}`;
   if (featureCache.has(cacheKey)) return featureCache.get(cacheKey);
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -1441,8 +1441,8 @@ async function extractFeatures(src, targetSize = 260) {
             }
             const sc = a * b - d * d - 0.045 * (a + b) ** 2;
             if (sc > 8e4) {
-              const inRoi = (x >= 0.10 * w && x <= 0.90 * w && y >= 0.10 * h && y <= 0.90 * h);
-              corners.push({ x, y, sc: sc * (inRoi ? 1.45 : 0.75) });
+              const inRoi = (x >= 0.14 * w && x <= 0.86 * w && y >= 0.14 * h && y <= 0.86 * h);
+              corners.push({ x, y, sc: sc * (inRoi ? 1.65 : 0.70) });
             }
           }
         }
@@ -1451,7 +1451,7 @@ async function extractFeatures(src, targetSize = 260) {
         // Orientation-Normalized Bilinear 7x7 Descriptors (2.2px step)
         const points = [];
         for (const p of corners) {
-          if (points.some(q => (p.x - q.px) ** 2 + (p.y - q.py) ** 2 < 36)) continue;
+          if (points.some(q => (p.x - q.px) ** 2 + (p.y - q.py) ** 2 < 25)) continue;
           let gxSum = 0, gySum = 0;
           for (let dy = -4; dy <= 4; dy++) {
             for (let dx = -4; dx <= 4; dx++) {
@@ -1474,7 +1474,7 @@ async function extractFeatures(src, targetSize = 260) {
           const sd = Math.sqrt(v.reduce((s, z) => s + (z - mean) ** 2, 0) / v.length);
           if (sd < 10) continue;
           points.push({ x: Number((p.x / w).toFixed(4)), y: Number((p.y / h).toFixed(4)), px: p.x, v: v.map(z => Number(((z - mean) / sd).toFixed(2))) });
-          if (points.length >= 90) break;
+          if (points.length >= maxPts) break;
         }
         points.forEach(pt => delete pt.px);
 
@@ -1518,33 +1518,38 @@ function compareFeats(a, b) {
         const d = dist(p, q);
         if (d < first) { second = first; first = d; j = k; } else if (d < second) second = d;
       });
-      if (j >= 0 && back[j] === i && first < 0.44 && first < second * 0.78) pairs.push([p, b.points[j]]);
+      if (j >= 0 && back[j] === i && first < 0.56 && first < second * 0.84) pairs.push([p, b.points[j]]);
     });
 
     if (a.v === 2 && b.v === 2 && pairs.length >= 4) {
+      // Isotropic coordinates (aspect-corrected) so 90/180 deg rotation works across portrait/landscape
+      const aspA = Number(a.aspect) || 1;
+      const aspB = Number(b.aspect) || 1;
+      const toIso = (pt, asp) => asp >= 1 ? { x: pt.x, y: pt.y / asp } : { x: pt.x * asp, y: pt.y };
+      const isoPairs = pairs.map(([p, q]) => [toIso(p, aspA), toIso(q, aspB)]);
       // 2D Similarity RANSAC (Rotation + Scale + Translation)
-      const nP = pairs.length;
-      const trials = Math.min(90, nP * 5);
+      const nP = isoPairs.length;
+      const trials = Math.min(180, nP * 8);
       for (let t = 0; t < trials; t++) {
         const i1 = (t * 7) % nP;
-        const i2 = (t * 13 + 1) % nP;
+        const i2 = (t * 13 + 1 + Math.floor(t / nP)) % nP;
         if (i1 === i2) continue;
-        const [p1, q1] = pairs[i1], [p2, q2] = pairs[i2];
+        const [p1, q1] = isoPairs[i1], [p2, q2] = isoPairs[i2];
         const dx = p2.x - p1.x, dy = p2.y - p1.y;
         const du = q2.x - q1.x, dv = q2.y - q1.y;
         const d1 = dx * dx + dy * dy, d2 = du * du + dv * dv;
         if (d1 < 1e-4 || d2 < 1e-4) continue;
         const sc = Math.sqrt(d2 / d1);
-        if (sc < 0.45 || sc > 2.2) continue;
+        if (sc < 0.40 || sc > 2.5) continue;
         const ca = (dx * du + dy * dv) / d1, sa = (dx * dv - dy * du) / d1;
         const tx = q1.x - (ca * p1.x - sa * p1.y);
         const ty = q1.y - (sa * p1.x + ca * p1.y);
         let inl = 0;
         for (let k = 0; k < nP; k++) {
-          const [pk, qk] = pairs[k];
+          const [pk, qk] = isoPairs[k];
           const px = ca * pk.x - sa * pk.y + tx;
           const py = sa * pk.x + ca * pk.y + ty;
-          if ((px - qk.x) ** 2 + (py - qk.y) ** 2 < 0.045 ** 2) inl++;
+          if ((px - qk.x) ** 2 + (py - qk.y) ** 2 < 0.055 ** 2) inl++;
         }
         if (inl > matches) matches = inl;
       }
@@ -1557,7 +1562,7 @@ function compareFeats(a, b) {
         matches = Math.max(matches, n);
       }
     }
-    pointScore = matches / Math.min(a.points.length, b.points.length);
+    pointScore = Math.min(1, matches / Math.max(12, Math.min(a.points.length, b.points.length, 90)));
   }
   let diff = 0;
   for (let i = 0; i < (a.grid?.length || 0); i++) diff += Math.abs(a.grid[i] - b.grid[i]);
