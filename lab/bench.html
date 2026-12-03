@@ -207,7 +207,7 @@ window.runEvidence = async function () {
       });
     }
   }
-  const q = (arr, p) => { if (!arr.length) return null; const a = arr.slice().sort((x, y) => x - y); const k = Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p))); return Number(a[k].toFixed(3)); };
+  const q = (arr, p) => { const b = arr.filter(v => v != null && Number.isFinite(v)); if (!b.length) return null; const a = b.slice().sort((x, y) => x - y); const k = Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p))); return Number(a[k].toFixed(3)); };
   const stat = arr => ({ n: arr.length, min: q(arr, 0), p10: q(arr, 0.1), p25: q(arr, 0.25), med: q(arr, 0.5), p75: q(arr, 0.75), p90: q(arr, 0.9), max: q(arr, 0.99) });
   const groups = { same: rows.filter(r => r.same), cross: rows.filter(r => !r.same) };
   const tconCross = rows.filter(r => !r.same && (r.a.startsWith('tcon') || r.b.startsWith('tcon')));
