@@ -6147,9 +6147,11 @@ function renderPhotoMixSummary() {
   const nCheck = states.filter(s => s === 'check').length;
   const nIns = states.filter(s => s === 'insufficient').length;
   const nOk = states.filter(s => s === 'ok').length;
+  const nUnknown = states.filter(s => s === 'unknown').length;
   box.replaceChildren();
+  if (nUnknown === ids.length) { box.hidden = true; return; }   // 아직 비교하지 않은 초안은 박스를 띄우지 않는다
   const head = document.createElement('b');
-  head.textContent = `사진 상태: 정상 ${nOk} · 확인 필요 ${nCheck} · 비교 불충분 ${nIns}`;
+  head.textContent = `사진 상태: 정상 ${nOk} · 확인 필요 ${nCheck} · 비교 불충분 ${nIns}${nUnknown ? ` · 미확인 ${nUnknown}` : ''}`;
   box.append(head);
   if (nCheck) {
     const ul = document.createElement('div');
