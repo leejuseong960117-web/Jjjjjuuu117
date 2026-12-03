@@ -1863,6 +1863,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     for (const p of targetPool) {
       ensurePartPhotoMeta(p);
       let best = { matches: 0, pointScore: 0, total: 0, bestImgIdx: 0, transform: null, pcbUsed: false };
+      const imgScores = [];
       const imgCount = Math.max(p.images?.length || 0, p.features?.length || 0);
       for (let idx = 0; idx < imgCount; idx++) {
         let f = p.features?.[idx];
@@ -1874,11 +1875,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         const s1 = compareFeats(targetFeat260, f);
         const s2 = compareFeats(targetFeat340, f);
         const sc = (s2.matches > s1.matches || (s2.matches === s1.matches && s2.total > s1.total)) ? s2 : s1;
+        if (sc.matches > 0) imgScores.push({ idx, matches: sc.matches, transform: sc.transform || null });
         if (sc.matches > best.matches || (sc.matches === best.matches && sc.total > best.total)) {
           best = { ...sc, bestImgIdx: idx, transform: sc.transform || null, pcbUsed: false };
         }
       }
-      if (imgCount > 0) scores.push({ part: p, ...best });
+      if (imgCount > 0) scores.push({ part: p, ...best, imgScores });
     }
 
     scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
@@ -1922,13 +1924,24 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       return null;
     }
 
-    // 핵심 구분 영역을 기하학 변환으로 스캔 사진의 실제 대응 위치에 투영해 비교
-    let roiEval = null, roiEvalSecond = null;
-    if (!isAutoFrame && (candidateMatch || strongMatch || closeSecond) && top.transform) {
-      try { roiEval = await evaluatePartRois(top.part, top.bestImgIdx, photoDataUrl, scanAspect, top.transform); } catch {}
+    // 핵심 구분 영역은 "가장 잘 맞는 사진"이 아니라 "영역이 지정된 사진 중 가장 잘 맞는 사진"의 기하학 변환으로 비교한다
+    function pickRoiFrame(cand) {
+      if (!cand) return null;
+      const withRoi = (cand.imgScores || []).filter(x => x.transform && roisOf(cand.part, x.idx).some(r => r && r.feat));
+      withRoi.sort((a, b) => b.matches - a.matches);
+      if (withRoi.length) return withRoi[0];
+      return null;
     }
-    if (!isAutoFrame && closeSecond && second && second.transform && second.part !== top.part) {
-      try { roiEvalSecond = await evaluatePartRois(second.part, second.bestImgIdx, photoDataUrl, scanAspect, second.transform); } catch {}
+    let roiEval = null, roiEvalSecond = null, roiPhotoIdx = -1, roiSecondIdx = -1;
+    const topRoiFrame = pickRoiFrame(top);
+    if (!isAutoFrame && (candidateMatch || strongMatch || closeSecond) && (topRoiFrame || top.transform)) {
+      roiPhotoIdx = topRoiFrame ? topRoiFrame.idx : top.bestImgIdx;
+      try { roiEval = await evaluatePartRois(top.part, roiPhotoIdx, photoDataUrl, scanAspect, topRoiFrame ? topRoiFrame.transform : top.transform); } catch {}
+    }
+    const secondRoiFrame = pickRoiFrame(second);
+    if (!isAutoFrame && closeSecond && second && second.part !== top.part && (secondRoiFrame || second.transform)) {
+      roiSecondIdx = secondRoiFrame ? secondRoiFrame.idx : second.bestImgIdx;
+      try { roiEvalSecond = await evaluatePartRois(second.part, roiSecondIdx, photoDataUrl, scanAspect, secondRoiFrame ? secondRoiFrame.transform : second.transform); } catch {}
     }
     const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
     // 유사 보드 오인식 방지: 구분 영역이 충분히 평가되었는데 일치하지 않으면 확정 판정을 내린다
