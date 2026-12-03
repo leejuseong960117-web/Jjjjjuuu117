@@ -1924,8 +1924,9 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       strongMatch = false;
       candidateMatch = true;
     }
-    // 구분 영역이 강하게 일치하면 후보를 확정으로 승격 (1·2순위 격차 조건은 유지)
-    if (!strongMatch && candidateMatch && roiScore != null && roiScore >= 0.8 && top.matches >= 9 && matchGap >= 2) {
+    // 구분 영역이 강하게 일치하면 후보를 확정으로 승격 (충분한 기하학 일치 + 1·2순위 격차 조건 유지)
+    if (!strongMatch && candidateMatch && roiScore != null && roiScore >= 0.8 &&
+        top.matches >= (scores.length === 1 ? 12 : 11) && top.pointScore >= 0.14 && matchGap >= 2) {
       strongMatch = true;
     }
 
@@ -2289,7 +2290,10 @@ async function detectPcbCrop(src) {
         x = Math.max(0, x); y = Math.max(0, y);
         w = Math.min(1 - x, w); h = Math.min(1 - y, h);
         const areaN = w * h;
-        if (areaN < 0.20 || areaN > 0.92 || w < 0.18 || h < 0.12) return resolve(null);
+        if (w < 0.14 || h < 0.10 || areaN < 0.12) return resolve(null);
+        // Board fills the frame: the whole photo is the PCB crop
+        const fullFrame = areaN > 0.92;
+        if (fullFrame) { x = 0; y = 0; w = 1; h = 1; }
         const sc = Math.min(1, 1100 / Math.max(W * w, H * h));
         const c2 = document.createElement('canvas');
         c2.width = Math.max(32, Math.round(W * w * sc));
@@ -2297,7 +2301,7 @@ async function detectPcbCrop(src) {
         c2.getContext('2d').drawImage(img, Math.round(x * W), Math.round(y * H), Math.round(w * W), Math.round(h * H), 0, 0, c2.width, c2.height);
         const dataUrl = c2.toDataURL('image/jpeg', 0.88);
         c.width = 1; c.height = 1; c2.width = 1; c2.height = 1;
-        resolve({ dataUrl, box: { x, y, w, h }, areaRatio: Number(areaN.toFixed(3)) });
+        resolve({ dataUrl, box: { x, y, w, h }, areaRatio: Number((w * h).toFixed(3)), fullFrame });
       } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
