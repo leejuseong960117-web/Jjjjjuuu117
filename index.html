@@ -258,6 +258,97 @@
   .badge-approved{background:var(--ok-soft);color:var(--ok);border:1px solid #bbf7d0}
   .fav-btn{background:none;border:0;font-size:20px;cursor:pointer;padding:4px;min-height:36px}
 
+  /* Photo cards (registration) */
+  .thumb-card{display:flex;flex-direction:column;gap:4px}
+  .thumb-top{display:flex;align-items:center;justify-content:space-between;gap:2px}
+  .thumb-idx{font-size:11px;font-weight:800;color:var(--muted)}
+  .thumb-roi-badge{
+    font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:999px;
+    background:var(--primary-soft);color:var(--primary);border:1px solid #dbeafe;white-space:nowrap;
+  }
+  .thumb-roi-badge.none{background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0}
+  .thumb-ctrl{display:grid;grid-template-columns:26px 26px 1fr 26px;gap:3px}
+  .thumb-ctrl button{
+    min-height:28px;height:28px;padding:0;font-size:12px;border-radius:7px;
+    border:1px solid #e2e8f0;background:#fff;color:#475569;display:grid;place-items:center;
+  }
+  .thumb-ctrl button:active{background:#e2e8f0}
+  .thumb-ctrl .tc-roi{font-size:11px;font-weight:800;color:var(--primary);background:var(--primary-soft);border-color:#dbeafe}
+  .thumb-ctrl .tc-del{color:var(--err);background:#fee2e2;border-color:#fecaca}
+
+  /* ROI editor modal (full screen sheet) */
+  #roiModal{align-items:stretch;padding:0}
+  .roi-sheet{
+    background:#f8fafc;width:100%;max-width:560px;height:100%;max-height:100%;
+    margin:0 auto;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);
+  }
+  .roi-head{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#fff;
+    border-bottom:1px solid var(--border);
+  }
+  .roi-head h3{margin:0;font-size:16px;font-weight:800}
+  .roi-head .roi-count{font-size:12px;color:var(--muted);font-weight:700}
+  .roi-photo-strip{display:flex;gap:6px;padding:8px 12px;overflow-x:auto;background:#fff;border-bottom:1px solid var(--border)}
+  .roi-strip-item{
+    position:relative;flex:0 0 auto;width:62px;height:62px;border-radius:10px;overflow:hidden;
+    border:2px solid transparent;background:#0f172a;padding:0;
+  }
+  .roi-strip-item img{width:100%;height:100%;object-fit:cover;display:block}
+  .roi-strip-item[aria-pressed="true"]{border-color:var(--primary);box-shadow:0 0 0 2px rgba(37,99,235,.2)}
+  .roi-strip-item .n{
+    position:absolute;left:3px;bottom:2px;font-size:10px;font-weight:800;color:#fff;
+    background:rgba(15,23,42,.72);border-radius:5px;padding:0 4px;
+  }
+  .roi-strip-item .c{
+    position:absolute;right:2px;top:2px;font-size:9.5px;font-weight:800;color:#fff;
+    background:var(--primary);border-radius:999px;padding:0 4px;
+  }
+  .roi-toolbar{display:flex;align-items:center;gap:6px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .roi-mode-btn{
+    flex:1 1 130px;min-height:38px;padding:6px 10px;font-size:12.5px;font-weight:800;border-radius:10px;
+    border:1px solid #cbd5e1;background:#f8fafc;color:#475569;
+  }
+  .roi-mode-btn[aria-pressed="true"]{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.25)}
+  .roi-zoom{display:flex;align-items:center;gap:4px}
+  .roi-zoom button{min-height:34px;height:34px;padding:0 10px;font-size:13px;border-radius:9px}
+  .roi-zoom .z{font-size:12px;font-weight:800;color:var(--muted);min-width:38px;text-align:center}
+  #roiViewport{
+    position:relative;flex:1 1 auto;min-height:200px;overflow:hidden;background:#0f172a;
+    touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain;
+  }
+  #roiStage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+  #roiStageImg{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+  #roiLayer{position:absolute;inset:0;pointer-events:none}
+  #roiLayer.pan .roi-box{pointer-events:none}
+  .roi-box{
+    position:absolute;border:2px solid #38bdf8;background:rgba(56,189,248,.16);
+    border-radius:5px;box-sizing:border-box;pointer-events:auto;touch-action:none;
+  }
+  .roi-box.sel{border-color:#fbbf24;background:rgba(251,191,36,.2);box-shadow:0 0 0 2px rgba(251,191,36,.35)}
+  .roi-box .tag{
+    position:absolute;left:-2px;top:-19px;background:#0284c7;color:#fff;font-size:10.5px;font-weight:800;
+    padding:1px 5px;border-radius:5px;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;
+  }
+  .roi-box.sel .tag{background:#d97706}
+  .roi-box .w{font-size:9px;opacity:.85;margin-left:3px}
+  .roi-handle{
+    position:absolute;right:-9px;bottom:-9px;width:20px;height:20px;border-radius:50%;
+    background:#fbbf24;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.35);touch-action:none;
+  }
+  .roi-panel{background:#fff;border-top:1px solid var(--border);padding:10px 12px 12px;max-height:38vh;overflow-y:auto}
+  .roi-panel-empty{font-size:12.5px;color:var(--muted);margin:0;line-height:1.5}
+  .roi-field-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .roi-panel label{margin:6px 0 3px;font-size:12px}
+  .roi-panel input,.roi-panel textarea,.roi-panel select{margin-bottom:2px;padding:9px 11px;font-size:14px;min-height:40px}
+  .roi-panel textarea{min-height:46px}
+  .roi-weight-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
+  .roi-weight-row button{min-height:38px;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;background:#f8fafc;color:#475569;border-radius:10px;font-weight:800}
+  .roi-weight-row button[aria-pressed="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
+  .roi-panel-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .roi-panel-actions button{min-height:42px;font-size:13px}
+  .roi-hint{font-size:11.5px;color:var(--muted);margin:6px 0 0;line-height:1.45}
+
   [hidden]{display:none!important}
 </style>
 </head>
@@ -386,6 +477,7 @@
         <button type="button" class="btn btn-ghost" id="btnRoiMark" style="min-height:38px;font-size:13px">🎯 핵심 구분 영역 지정 (선택)</button>
         <span class="muted" id="roiSummary" style="margin:0;font-size:12px">미지정 (단자·커넥터·피스 구멍 등 지정 가능)</span>
       </div>
+      <p class="muted" style="font-size:11.5px;margin:2px 0 0">사진마다 따로 지정됩니다. 아래 사진 카드의 🎯 버튼이나 사진을 눌러 그 사진의 영역을 편집하세요.</p>
 
       <details>
         <summary>상세 정보 입력 (선택 사항)</summary>
@@ -614,6 +706,56 @@
   </div>
 </div>
 
+<!-- ROI Editor Modal (per-photo, unlimited regions, pan/zoom + mark modes) -->
+<div id="roiModal" class="modal-backdrop">
+  <div class="roi-sheet">
+    <div class="roi-head">
+      <div>
+        <h3>🎯 핵심 구분 영역</h3>
+        <div class="roi-count" id="roiHeadCount">사진 1 · 영역 0개</div>
+      </div>
+      <button type="button" class="btn btn-primary" id="roiDoneBtn" style="min-height:38px;padding:6px 16px;font-size:13.5px;width:auto">완료</button>
+    </div>
+    <div class="roi-photo-strip" id="roiPhotoStrip"></div>
+    <div class="roi-toolbar">
+      <button type="button" class="roi-mode-btn" id="roiModePan" aria-pressed="true">✋ 이동·확대</button>
+      <button type="button" class="roi-mode-btn" id="roiModeMark" aria-pressed="false">🎯 영역 지정·편집</button>
+      <div class="roi-zoom">
+        <button type="button" class="btn btn-secondary" id="roiZoomOut">➖</button>
+        <span class="z" id="roiZoomText">1.0x</span>
+        <button type="button" class="btn btn-secondary" id="roiZoomIn">➕</button>
+        <button type="button" class="btn btn-secondary" id="roiZoomReset">1:1</button>
+      </div>
+    </div>
+    <div id="roiViewport">
+      <div id="roiStage">
+        <img id="roiStageImg" alt="핵심 영역 지정 사진" draggable="false">
+        <div id="roiLayer"></div>
+      </div>
+    </div>
+    <div class="roi-panel" id="roiPanel">
+      <p class="roi-panel-empty" id="roiPanelEmpty">🎯 영역 지정·편집 모드에서 사진을 탭하면 새 영역이 추가됩니다. 박스를 끌어 위치를, 우하단 손잡이를 끌어 크기를 바꿀 수 있습니다.</p>
+      <div id="roiEditFields" hidden>
+        <label for="roiLabel">영역 명칭</label>
+        <input id="roiLabel" placeholder="예: HDMI 단자, 방열판, FFC 커넥터">
+        <label for="roiNote">구분 특징 메모 (선택)</label>
+        <textarea id="roiNote" placeholder="예: 좌측 하단 HDMI 3개 배열, 상단과 다른 배치"></textarea>
+        <label>중요도</label>
+        <div class="roi-weight-row" id="roiWeightRow">
+          <button type="button" class="roi-w" data-w="3">매우 높음(3)</button>
+          <button type="button" class="roi-w" data-w="2">높음(2)</button>
+          <button type="button" class="roi-w" data-w="1">보통(1)</button>
+        </div>
+        <div class="roi-panel-actions">
+          <button type="button" class="btn btn-danger" id="roiDeleteOne">선택 영역 삭제</button>
+          <button type="button" class="btn btn-secondary" id="roiClearAll">전체 초기화</button>
+        </div>
+      </div>
+      <p class="roi-hint">이동·확대 모드: 두 손가락 핀치 또는 ➖/➕ 버튼으로 확대, 한 손가락으로 이동합니다.</p>
+    </div>
+  </div>
+</div>
+
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -658,6 +800,9 @@ let recentScans = [];
 let imageBlobCache = new Map();
 let editId = null;
 let addPhotos = [];
+let addPhotoIds = [];
+let addRoisByPhotoId = Object.create(null);
+let regSelectedPhotoId = null;
 let scanTargetPhoto = null;
 let currentTab = 'scan';
 let selectedFilter = 'ALL';
@@ -1134,6 +1279,7 @@ async function syncWithServer(forceFull = false) {
           image_bytes: r.image_bytes || 0, status: r.status || 'approved',
           updated_at: r.updated_at, deleted_at: r.deleted_at
         };
+        ensurePartPhotoMeta(mapped);
         if (r.is_deleted) {
           map.delete(r.id);
           trashMap.set(r.id, mapped);
@@ -1201,6 +1347,7 @@ async function loadDB() {
     } catch {}
   }
   partsDB = (Array.isArray(storedParts) && storedParts.length) ? storedParts : (isServerMode() ? [] : [...seedData]);
+  partsDB.forEach(p => { try { ensurePartPhotoMeta(p); } catch {} });
 
   let storedTrash = await idbGet('kv', 'trash');
   if (!storedTrash) {
@@ -1238,12 +1385,14 @@ async function wipeAccountLocalData() {
 // --- Draft Auto-Save & Restore ---
 function saveDraft() {
   try {
+    syncPhotoMetaArrays();
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       model: $('regModel').value, part: $('regPart').value, number: $('regNumber').value,
       manufacturer: $('regManufacturer').value, shape: $('regShape').value,
       connectors: $('regConnectors').value, holes: $('regHoles').value,
       compat: $('regCompat').value, notes: $('regNotes').value,
-      photos: addPhotos, editId
+      photos: addPhotos, photoIds: addPhotoIds, roisByPhotoId: addRoisByPhotoId,
+      selectedPhotoId: regSelectedPhotoId, editId
     }));
   } catch {}
 }
@@ -1262,6 +1411,13 @@ function restoreDraft() {
     if (d.notes) $('regNotes').value = d.notes;
     if (Array.isArray(d.photos) && d.photos.length) {
       addPhotos = d.photos;
+      addPhotoIds = Array.isArray(d.photoIds) ? d.photoIds.slice(0, addPhotos.length) : [];
+      addRoisByPhotoId = (d.roisByPhotoId && typeof d.roisByPhotoId === 'object') ? d.roisByPhotoId : Object.create(null);
+      syncPhotoMetaArrays();
+      Object.keys(addRoisByPhotoId).forEach(k => {
+        if (Array.isArray(addRoisByPhotoId[k])) addRoisByPhotoId[k] = addRoisByPhotoId[k].map((r, i) => normRoi(r, i));
+      });
+      regSelectedPhotoId = d.selectedPhotoId && addPhotoIds.includes(d.selectedPhotoId) ? d.selectedPhotoId : addPhotoIds[0] || null;
       renderRegThumbs();
     }
     editId = d.editId || null;
@@ -1270,11 +1426,34 @@ function restoreDraft() {
 }
 function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
 function resetAddForm() {
-  editId = null; addPhotos = []; addRois = []; addPhotoHashes.clear();
+  editId = null; addPhotos = []; addPhotoIds = []; addRoisByPhotoId = Object.create(null); regSelectedPhotoId = null;
+  addPhotoHashes.clear();
   if ($('roiSummary')) $('roiSummary').textContent = '미지정 (단자·커넥터·피스 구멍 등 지정 가능)';
   $('addFormTitle').textContent = '신규 부품 등록';
   $('regModel').value = '7PAN-8G';
   ['regPart', 'regNumber', 'regManufacturer', 'regShape', 'regConnectors', 'regHoles', 'regCompat', 'regNotes'].forEach(id => $(id).value = '');
+  renderRegThumbs();
+}
+
+// Loads an existing part's photos + per-photo ROIs into the editor (legacy rois migrate to the 1st photo)
+function loadPartIntoEditor(p) {
+  ensurePartPhotoMeta(p);
+  const srcList = Array.isArray(p.images) ? p.images : [];
+  addRoisByPhotoId = Object.create(null);
+  const photos = [], ids = [];
+  const n = Math.max(srcList.length, (p.features || []).length);
+  for (let i = 0; i < n; i++) {
+    const src = srcList[i] || p.thumbs?.[i] || '';
+    if (!src) continue;
+    const f = (p.features || [])[i];
+    const pid = (f && f.photoId) || newPhotoId();
+    photos.push(src);
+    ids.push(pid);
+    addRoisByPhotoId[pid] = ((f && f.rois) || []).map((r, k) => normRoi(r, k));
+  }
+  addPhotos = photos;
+  addPhotoIds = ids;
+  regSelectedPhotoId = addPhotoIds[0] || null;
   renderRegThumbs();
 }
 
@@ -1354,6 +1533,58 @@ async function processImageFile(file) {
 async function hashStringSha256(str) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// --- Photo ID / ROI Data Model (v2.2) ---
+const ROI_WEIGHTS = { 3: 3.0, 2: 1.8, 1: 1.0 };
+function roiWeight(r) {
+  const w = Number(r && r.weight);
+  return ROI_WEIGHTS[w] || ROI_WEIGHTS[1];
+}
+function newPhotoId() {
+  return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+}
+function normRoi(r, i) {
+  const out = {
+    id: (r && r.id) || ('r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
+    label: (r && r.label) || `구분영역 ${i + 1}`,
+    note: (r && r.note) || '',
+    weight: [1, 2, 3].includes(Number(r && r.weight)) ? Number(r.weight) : 1,
+    x: Number(r && r.x) || 0, y: Number(r && r.y) || 0,
+    w: Number(r && r.w) || 0.2, h: Number(r && r.h) || 0.2
+  };
+  if (r && r.feat) out.feat = r.feat;
+  return out;
+}
+// Reads old parts (rois only on features[0]) and upgrades them in place to the photoId model.
+function ensurePartPhotoMeta(p) {
+  if (!p) return p;
+  const n = Math.max((p.images || []).length, (p.features || []).length);
+  if (!Array.isArray(p.features)) p.features = [];
+  for (let i = 0; i < n; i++) {
+    let f = p.features[i];
+    if (!f || typeof f !== 'object') {
+      f = { v: 2, points: [], grid: [], aspect: 1, lapVar: 0, meanLuma: 0 };
+      p.features[i] = f;
+    }
+    if (!f.photoId) f.photoId = `p_legacy_${String(p.id || 'x').slice(0, 12)}_${i}`;
+    if (!Array.isArray(f.rois)) f.rois = [];
+    f.rois = f.rois.map((r, k) => normRoi(r, k));
+  }
+  if (n > 0) {
+    const ids = p.features.slice(0, n).map(f => f.photoId);
+    if (!Array.isArray(p.features[0].photoIds) || p.features[0].photoIds.join('|') !== ids.join('|')) {
+      p.features[0].photoIds = ids;
+    }
+  }
+  return p;
+}
+function roisOf(part, idx) {
+  const f = part && part.features && part.features[idx];
+  return f && Array.isArray(f.rois) ? f.rois : [];
+}
+function totalRoiCount(part) {
+  return (part?.features || []).reduce((s, f) => s + ((f && Array.isArray(f.rois)) ? f.rois.length : 0), 0);
 }
 
 // --- Visual Feature Extraction & Similarity (v2: Rotation/Scale/Brightness Invariant + 2D Similarity RANSAC) ---
@@ -1504,7 +1735,7 @@ function compareFeats(a, b) {
   if (a.points.length && b.points.length && a.points[0].v.length !== b.points[0].v.length) {
     return { matches: 0, pointScore: 0, total: 0, versionMismatch: true };
   }
-  let matches = 0, pointScore = 0;
+  let matches = 0, pointScore = 0, transform = null;
   if (a.points.length >= 6 && b.points.length >= 6) {
     const dist = (u, v) => { let s = 0; for (let i = 0; i < u.v.length; i++) s += (u.v[i] - v.v[i]) ** 2; return s / u.v.length; };
     const back = b.points.map(q => {
@@ -1531,6 +1762,7 @@ function compareFeats(a, b) {
       // 2D Similarity RANSAC (Rotation + Scale + Translation)
       const nP = isoPairs.length;
       const trials = Math.min(180, nP * 8);
+      let bestTransform = null;
       for (let t = 0; t < trials; t++) {
         const i1 = (t * 7) % nP;
         const i2 = (t * 13 + 1 + Math.floor(t / nP)) % nP;
@@ -1552,8 +1784,12 @@ function compareFeats(a, b) {
           const py = sa * pk.x + ca * pk.y + ty;
           if ((px - qk.x) ** 2 + (py - qk.y) ** 2 < 0.055 ** 2) inl++;
         }
-        if (inl > matches) matches = inl;
+        if (inl > matches) {
+          matches = inl;
+          bestTransform = { ca, sa, tx, ty, scale: Math.hypot(ca, sa), aspA, aspB };
+        }
       }
+      if (bestTransform) transform = bestTransform;
     } else {
       for (const [p, q] of pairs) {
         let n = 0;
@@ -1570,7 +1806,7 @@ function compareFeats(a, b) {
   const colorScore = a.grid?.length ? Math.max(0, 1 - diff / (a.grid.length * 255)) : 0;
   const aspectScore = (a.aspect && b.aspect) ? Math.min(a.aspect, b.aspect) / Math.max(a.aspect, b.aspect) : 0.5;
   const total = Math.round((pointScore * 0.78 + colorScore * 0.15 + aspectScore * 0.07) * 100);
-  return { matches, pointScore, total };
+  return { matches, pointScore, total, transform };
 }
 
 let isScanningBusy = false;
@@ -1606,10 +1842,19 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     }
     if (isAutoFrame) $('cameraGuideTip').textContent = '부품을 사각형 안에 맞추면 자동 식별합니다';
     const targetFeat340 = await extractFeatures(photoDataUrl, 340);
+    const scanAspect = Number(targetFeat260.aspect) || 1;
+
+    // PCB 영역 자동 검출: 배경(테이블/바지)을 잘라낸 크롭에서도 특징점을 추출해 병행 비교
+    let scanPcbFeat = null, scanPcbBox = null;
+    try {
+      const pcb = await detectPcbCrop(photoDataUrl);
+      if (pcb) { scanPcbBox = pcb.box; scanPcbFeat = await extractFeatures(pcb.dataUrl, 260); }
+    } catch {}
 
     const scores = [];
     for (const p of targetPool) {
-      let best = { matches: 0, pointScore: 0, total: 0, bestImgIdx: 0 };
+      ensurePartPhotoMeta(p);
+      let best = { matches: 0, pointScore: 0, total: 0, bestImgIdx: 0, transform: null, pcbUsed: false };
       const imgCount = Math.max(p.images?.length || 0, p.features?.length || 0);
       for (let idx = 0; idx < imgCount; idx++) {
         let f = p.features?.[idx];
@@ -1622,24 +1867,66 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         const s2 = compareFeats(targetFeat340, f);
         const sc = (s2.matches > s1.matches || (s2.matches === s1.matches && s2.total > s1.total)) ? s2 : s1;
         if (sc.matches > best.matches || (sc.matches === best.matches && sc.total > best.total)) {
-          best = { ...sc, bestImgIdx: idx };
+          best = { ...sc, bestImgIdx: idx, transform: sc.transform || null, pcbUsed: false };
         }
       }
       if (imgCount > 0) scores.push({ part: p, ...best });
     }
 
     scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
+
+    // PCB 크롭 병행 비교 (상위 3개 후보만, 배경의 영향 제거)
+    if (scanPcbFeat && scores.length) {
+      for (const cand of scores.slice(0, 3)) {
+        const p = cand.part;
+        let pcbBest = 0, pcbIdx = -1;
+        for (let idx = 0; idx < Math.max(p.images?.length || 0, p.features?.length || 0); idx++) {
+          const refSrc = p.thumbs?.[idx] || (p.images?.[idx] ? await resolveImageSrc(p.images[idx]) : '');
+          if (!refSrc) continue;
+          const refPcb = await pcbFeatureOf(refSrc);
+          if (!refPcb?.feat) continue;
+          const sp = compareFeats(scanPcbFeat, refPcb.feat);
+          if (sp.matches > pcbBest) { pcbBest = sp.matches; pcbIdx = idx; }
+        }
+        if (pcbIdx >= 0 && pcbBest >= cand.matches + 2) {
+          cand.matches = pcbBest;
+          cand.pcbUsed = true;
+          if (pcbIdx === cand.bestImgIdx) cand.pcbBoosted = true;
+        }
+      }
+      scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
+    }
+
     const top = scores[0], second = scores[1];
     if (!top) return null;
 
     const matchGap = top.matches - (second?.matches || 0);
     const ratioGap = top.pointScore - (second?.pointScore || 0);
     const closeSecond = Boolean(second && second.matches >= 5 && (matchGap <= 3 || ratioGap < 0.05));
-    const strongMatch = top.matches >= 11 && top.pointScore >= 0.14 && (scores.length === 1 ? top.matches >= 12 : (matchGap >= 3 && ratioGap >= 0.04));
-    const candidateMatch = !strongMatch && (top.matches >= 5 || (top.matches >= 4 && top.total >= 38));
+    let strongMatch = top.matches >= 11 && top.pointScore >= 0.14 && (scores.length === 1 ? top.matches >= 12 : (matchGap >= 3 && ratioGap >= 0.04));
+    let candidateMatch = !strongMatch && (top.matches >= 5 || (top.matches >= 4 && top.total >= 38));
 
     if (isAutoFrame && !strongMatch) {
       return null;
+    }
+
+    // 핵심 구분 영역을 기하학 변환으로 스캔 사진의 실제 대응 위치에 투영해 비교
+    let roiEval = null, roiEvalSecond = null;
+    if (!isAutoFrame && (candidateMatch || strongMatch || closeSecond) && top.transform) {
+      try { roiEval = await evaluatePartRois(top.part, top.bestImgIdx, photoDataUrl, scanAspect, top.transform); } catch {}
+    }
+    if (!isAutoFrame && closeSecond && second && second.transform && second.part !== top.part) {
+      try { roiEvalSecond = await evaluatePartRois(second.part, second.bestImgIdx, photoDataUrl, scanAspect, second.transform); } catch {}
+    }
+    const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
+    // 유사 보드 오인식 방지: 구분 영역이 충분히 평가되었는데 일치하지 않으면 확정 판정을 내린다
+    if (strongMatch && roiEval && roiEval.evaluated >= 2 && roiScore != null && roiScore < 0.35) {
+      strongMatch = false;
+      candidateMatch = true;
+    }
+    // 구분 영역이 강하게 일치하면 후보를 확정으로 승격 (1·2순위 격차 조건은 유지)
+    if (!strongMatch && candidateMatch && roiScore != null && roiScore >= 0.8 && top.matches >= 9 && matchGap >= 2) {
+      strongMatch = true;
     }
 
     const topRefImg = top.part.thumbs?.[top.bestImgIdx] || await resolveImageSrc(top.part.images?.[top.bestImgIdx]);
@@ -1647,18 +1934,11 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
 
     // Optional ROI check when candidates are close or ambiguous
     let roiNoteHtml = '';
-    const rois = top.part.features?.[0]?.rois;
-    if (!isAutoFrame && (candidateMatch || closeSecond) && Array.isArray(rois) && rois.length) {
-      try {
-        const roiHits = [];
-        for (const r of rois) {
-          const cropped = await cropNormalizedRegion(photoDataUrl, r);
-          const cFeat = await extractFeatures(cropped, 200);
-          const sc = compareFeats(cFeat, r.feat);
-          roiHits.push(`${r.label}(${sc.matches}점)`);
-        }
-        if (roiHits.length) roiNoteHtml = `<div class="result-meta" style="color:var(--primary)">🎯 핵심 영역 집중 비교: ${esc(roiHits.join(', '))}</div>`;
-      } catch {}
+    if (roiEval) {
+      roiNoteHtml = roiEvidenceHtml(roiEval);
+      if (roiEvalSecond && roiEvalSecond.score != null) {
+        roiNoteHtml += `<div class="result-meta" style="color:var(--muted)">2순위 ${esc(second.part.model)} · ${esc(second.part.part)} 핵심 영역 일치 ${Math.round(roiEvalSecond.score * 100)}%</div>`;
+      }
     }
 
     // Quality & re-shoot guidance
@@ -1695,12 +1975,15 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const featSummary = p => [p.boardShape, p.connectors, p.mountingHoles].filter(Boolean).join(' · ');
 
     if (strongMatch) {
-      rHeader.className = 'result-header ok'; rHeader.textContent = '1. 일치 가능성 높음';
+      rHeader.className = 'result-header ok'; rHeader.textContent = '1. 확정 식별';
       rBody.innerHTML = `
         <div class="result-part-title">${esc(top.part.model)} · ${esc(top.part.part)}</div>
         ${top.part.number ? `<div class="result-meta">인쇄번호: <b>${esc(top.part.number)}</b></div>` : ''}
         ${featSummary(top.part) ? `<div class="result-meta">구분 특징: ${esc(featSummary(top.part))}</div>` : ''}
-        <div class="result-meta" style="color:var(--ok)">판정 근거: 회전·크기 보정 특징점 ${top.matches}개 기하학 일치</div>
+        <div class="result-meta" style="color:var(--ok)">판정 근거: 회전·크기 보정 특징점 ${top.matches}개 기하학 일치${top.pcbUsed ? ' (PCB 영역 크롭 병행 비교)' : ''}</div>
+        ${roiNoteHtml}
+        <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
+        ${roiGuidanceHtml(roiEval)}
         ${qHtml}${cmpHtml('등록 사진 (클릭 시 확대)')}`;
     } else if (candidateMatch) {
       rHeader.className = 'result-header warn';
@@ -1713,10 +1996,15 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         ${roiNoteHtml}
         ${closeSecond ? `<div class="result-meta" style="margin-top:8px;padding:10px;background:var(--warn-soft);border-radius:10px"><b>2순위 유사 후보:</b> ${esc(second.part.model)} · ${esc(second.part.part)} (특징점 ${second.matches}개)${featSummary(second.part) ? `<br>특징: ${esc(featSummary(second.part))}` : ''}<br>두 기판이 유사하므로 단자·인쇄번호를 실물과 대조해 주세요.</div>` : ''}
         <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
+        ${roiGuidanceHtml(roiEval)}
         ${qHtml}${cmpHtml('1순위 후보 사진')}`;
     } else {
-      rHeader.className = 'result-header err'; rHeader.textContent = '3. 식별 불가 또는 미등록 부품';
-      rBody.innerHTML = `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>미등록 부품이거나 각도·조명·초점 차이일 수 있으니, 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}`;
+      const qualityIssue = qHints.length > 0;
+      rHeader.className = 'result-header err';
+      rHeader.textContent = qualityIssue ? '3. 식별 불가 — 촬영 품질 문제 가능' : '3. 미등록 부품 의심';
+      rBody.innerHTML = qualityIssue
+        ? `<p class="muted" style="margin:0 0 8px">사진 품질 때문에 비교가 어렵습니다 (일치 특징점 ${top.matches}개). 아래 촬영 안내대로 다시 찍어 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`
+        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
     }
 
     if (!isAutoFrame) {
@@ -1727,8 +2015,8 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       repBtn.onclick = () => submitMisidReport(photoDataUrl, (strongMatch || candidateMatch) ? top.part : null);
       rBody.append(repBtn);
 
-      if (!strongMatch && navigator.onLine) {
-        autoCrossCheckOcr(photoDataUrl, [top.part, second?.part].filter(Boolean));
+      if (navigator.onLine) {
+        autoCrossCheckOcr(photoDataUrl, [top.part, second?.part].filter(Boolean), top.part, strongMatch);
       }
     }
 
@@ -1814,7 +2102,6 @@ function captureLiveFrame() {
   const out = c.toDataURL('image/jpeg', 0.8); c.width = 1; c.height = 1; return out;
 }
 
-let addRois = [];
 const addPhotoHashes = new Set();
 
 function cropNormalizedRegion(dataUrl, r) {
@@ -1833,48 +2120,280 @@ function cropNormalizedRegion(dataUrl, r) {
   });
 }
 
-async function runOcrOnPhoto(photoDataUrl) {
-  if (!navigator.onLine) throw new Error('오프라인 상태');
-  await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-  const cropped = await new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
-      const sx = Math.round(w0 * 0.08), sy = Math.round(h0 * 0.08);
-      const sw = Math.max(1, Math.round(w0 * 0.84)), sh = Math.max(1, Math.round(h0 * 0.84));
-      const sc = Math.min(1, 1000 / Math.max(sw, sh));
-      const c = document.createElement('canvas');
-      c.width = Math.max(32, Math.round(sw * sc)); c.height = Math.max(32, Math.round(sh * sc));
-      const ctx = c.getContext('2d');
-      ctx.filter = 'contrast(1.25) grayscale(1)';
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
-      const out = c.toDataURL('image/jpeg', 0.9);
-      c.width = 1; c.height = 1; resolve(out);
-    };
-    img.onerror = () => reject(new Error('이미지 로드 실패'));
-    img.src = photoDataUrl;
-  });
-  const ocrPromise = window.Tesseract.recognize(cropped, 'eng');
-  const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), 12000));
-  const res = await Promise.race([ocrPromise, timeoutPromise]);
-  return res?.data?.text || '';
+// --- Geometry helpers: similarity transform ↔ normalized ROI boxes ---
+function invertTransform(T) {
+  if (!T) return null;
+  const s2 = T.ca * T.ca + T.sa * T.sa;
+  if (s2 < 1e-6) return null;
+  const A = T.ca / s2, B = T.sa / s2;
+  return {
+    ca: A, sa: -B,
+    tx: -(A * T.tx + B * T.ty),
+    ty: (B * T.tx - A * T.ty),
+    scale: 1 / Math.sqrt(s2),
+    aspA: T.aspB, aspB: T.aspA
+  };
+}
+const toIsoPt = (x, y, asp) => (asp >= 1 ? { x, y: y / asp } : { x: x * asp, y });
+const fromIsoPt = (x, y, asp) => (asp >= 1 ? { x, y: y * asp } : { x: x / asp, y });
+// Projects a registered photo's ROI into the scan photo's pixel frame using the RANSAC transform.
+// The projected box is the axis-aligned bounding box of the rotated rectangle.
+function projectRoiBox(roi, T, dstAspect) {
+  if (!roi || !T) return null;
+  const srcAspect = Number(T.aspA) || 1;
+  const c = toIsoPt(roi.x + roi.w / 2, roi.y + roi.h / 2, srcAspect);
+  const qx = T.ca * c.x - T.sa * c.y + T.tx;
+  const qy = T.sa * c.x + T.ca * c.y + T.ty;
+  const center = fromIsoPt(qx, qy, dstAspect);
+  const iw = (srcAspect >= 1 ? roi.w : roi.w * srcAspect) * T.scale;
+  const ih = (srcAspect >= 1 ? roi.h / srcAspect : roi.h) * T.scale;
+  const ca = Math.abs(T.ca), sa = Math.abs(T.sa);
+  const bw = iw * ca + ih * sa;
+  const bh = iw * sa + ih * ca;
+  let w, h;
+  if (dstAspect >= 1) { w = bw; h = bh * dstAspect; } else { w = bw / dstAspect; h = bh; }
+  w = Math.max(0.02, Math.min(1, w)); h = Math.max(0.02, Math.min(1, h));
+  let x = center.x - w / 2, y = center.y - h / 2;
+  x = Math.max(0, Math.min(1 - w, x)); y = Math.max(0, Math.min(1 - h, y));
+  const inside = (center.x > -0.1 && center.x < 1.1 && center.y > -0.1 && center.y < 1.1);
+  return { x: Number(x.toFixed(4)), y: Number(y.toFixed(4)), w: Number(w.toFixed(4)), h: Number(h.toFixed(4)), centerInside: inside };
 }
 
-async function autoCrossCheckOcr(photoDataUrl, candidates) {
+// --- Weighted ROI evaluation on a scan photo (uses the RANSAC geometry) ---
+async function evaluatePartRois(part, photoIdx, scanDataUrl, scanAspect, transformScanToReg) {
+  const rois = roisOf(part, photoIdx).filter(r => r && r.feat);
+  if (!rois.length) return null;
+  const Tinv = invertTransform(transformScanToReg);
+  if (!Tinv) return { score: null, evaluated: 0, skipped: rois.length, results: [], reason: 'no-transform' };
+  const results = [];
+  let wSum = 0, sSum = 0;
+  for (const r of rois) {
+    const box = projectRoiBox(r, Tinv, scanAspect);
+    if (!box || !box.centerInside) {
+      results.push({ label: r.label, weight: r.weight || 1, matches: 0, ratio: 0, skipped: true });
+      continue;
+    }
+    let sc = { matches: 0, pointScore: 0 };
+    try {
+      const cropped = await cropNormalizedRegion(scanDataUrl, box);
+      const cFeat = await extractFeatures(cropped, 200);
+      sc = compareFeats(cFeat, r.feat);
+    } catch {}
+    const ratio = Math.min(1, sc.matches / 5);
+    const w = roiWeight(r);
+    wSum += w; sSum += w * ratio;
+    results.push({ label: r.label, weight: r.weight || 1, matches: sc.matches, ratio, skipped: false, box });
+  }
+  const evaluated = results.filter(x => !x.skipped).length;
+  return { score: wSum > 0 ? sSum / wSum : null, evaluated, skipped: results.length - evaluated, results };
+}
+
+function roiEvidenceHtml(ev) {
+  if (!ev) return '';
+  if (ev.reason === 'no-transform') {
+    return '<div class="result-meta" style="color:var(--muted)">🎯 핵심 영역 비교: 기하학 변환을 찾지 못해 생략했습니다</div>';
+  }
+  if (!ev.results.length) return '';
+  const pct = ev.score != null ? Math.round(ev.score * 100) : 0;
+  const items = ev.results.map(x => `${esc(x.label)}${x.skipped ? '(가림·범위밖)' : ` ${x.matches}점·중요도${x.weight}`}`).join(' · ');
+  return `<div class="result-meta" style="color:var(--primary)">🎯 핵심 영역 일치 ${pct}% (평가 ${ev.evaluated}/${ev.results.length}) — ${items}</div>`;
+}
+
+function roiGuidanceHtml(ev) {
+  if (!ev || !ev.results.length) return '';
+  const missed = ev.results.filter(x => !x.skipped && x.ratio < 0.5).map(x => x.label);
+  const hidden = ev.results.filter(x => x.skipped).map(x => x.label);
+  const tips = [];
+  if (missed.length) tips.push(`${missed.join(', ')} 부위가 일치하지 않았습니다. 그 부위를 가까이 촬영해 주세요.`);
+  if (hidden.length) tips.push(`${hidden.join(', ')} 부위가 화면 밖이거나 가려졌습니다. 해당 부위가 보이게 촬영해 주세요.`);
+  if (!tips.length) return '';
+  return `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:var(--warn-soft);border:1px solid #fde68a;border-radius:10px">🎯 추가 촬영 권장: ${esc(tips.join(' '))}</div>`;
+}
+
+// --- PCB (board) region detection: ignores table / clothes background ---
+async function detectPcbCrop(src) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const W = img.naturalWidth || 1, H = img.naturalHeight || 1;
+        const gw = 96, gh = Math.max(24, Math.round((96 * H) / W));
+        const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, gw, gh);
+        const px = ctx.getImageData(0, 0, gw, gh).data;
+        const luma = new Float32Array(gw * gh);
+        for (let i = 0; i < gw * gh; i++) luma[i] = 0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2];
+        const boardPix = new Uint8Array(gw * gh);
+        for (let y = 0; y < gh; y++) {
+          for (let x = 0; x < gw; x++) {
+            const i = y * gw + x, k = 4 * i;
+            const r = px[k], g = px[k + 1], b = px[k + 2];
+            const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+            const L = luma[i];
+            const greenish = g > r + 9 && g > b + 9 && g > 42 && g < 220;
+            const bluish = b > r + 14 && b > g + 5 && b > 42 && b < 220;
+            const darkBoard = L < 80 && L > 15 && (mx - mn) > 10;
+            boardPix[i] = (greenish || bluish || darkBoard) ? 1 : 0;
+          }
+        }
+        const BS = 6;
+        const bw = Math.ceil(gw / BS), bh = Math.ceil(gh / BS);
+        const blk = new Uint8Array(bw * bh);
+        for (let by = 0; by < bh; by++) {
+          for (let bx = 0; bx < bw; bx++) {
+            let cnt = 0, tot = 0, edge = 0;
+            for (let y = by * BS; y < Math.min(gh, by * BS + BS); y++) {
+              for (let x = bx * BS; x < Math.min(gw, bx * BS + BS); x++) {
+                const i = y * gw + x; tot++;
+                cnt += boardPix[i];
+                if (x > 0 && y > 0) {
+                  const gx = Math.abs(luma[i] - luma[i - 1]), gy = Math.abs(luma[i] - luma[i - gw]);
+                  if (gx + gy > 26) edge++;
+                }
+              }
+            }
+            const ratio = tot ? cnt / tot : 0, ed = tot ? edge / tot : 0;
+            blk[by * bw + bx] = (ratio >= 0.5 || (ratio >= 0.25 && ed >= 0.32)) ? 1 : 0;
+          }
+        }
+        // Largest connected component (4-neighbour)
+        const seen = new Uint8Array(bw * bh);
+        let bestBox = null, bestArea = 0;
+        for (let by = 0; by < bh; by++) {
+          for (let bx = 0; bx < bw; bx++) {
+            const s0 = by * bw + bx;
+            if (!blk[s0] || seen[s0]) continue;
+            const q = [s0]; seen[s0] = 1;
+            let area = 0, x0 = bx, x1 = bx, y0 = by, y1 = by;
+            while (q.length) {
+              const cur = q.pop(); area++;
+              const cy = Math.floor(cur / bw), cx = cur % bw;
+              if (cx < x0) x0 = cx; if (cx > x1) x1 = cx;
+              if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
+              const nb = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]];
+              for (const [nx, ny] of nb) {
+                if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+                const ni = ny * bw + nx;
+                if (blk[ni] && !seen[ni]) { seen[ni] = 1; q.push(ni); }
+              }
+            }
+            if (area > bestArea) { bestArea = area; bestBox = { x0, x1, y0, y1 }; }
+          }
+        }
+        if (!bestBox) return resolve(null);
+        const mX = 0.02, mY = 0.02;
+        let x = bestBox.x0 / bw - mX, y = bestBox.y0 / bh - mY;
+        let w = (bestBox.x1 + 1) / bw - bestBox.x0 / bw + mX * 2;
+        let h = (bestBox.y1 + 1) / bh - bestBox.y0 / bh + mY * 2;
+        x = Math.max(0, x); y = Math.max(0, y);
+        w = Math.min(1 - x, w); h = Math.min(1 - y, h);
+        const areaN = w * h;
+        if (areaN < 0.20 || areaN > 0.92 || w < 0.18 || h < 0.12) return resolve(null);
+        const sc = Math.min(1, 1100 / Math.max(W * w, H * h));
+        const c2 = document.createElement('canvas');
+        c2.width = Math.max(32, Math.round(W * w * sc));
+        c2.height = Math.max(32, Math.round(H * h * sc));
+        c2.getContext('2d').drawImage(img, Math.round(x * W), Math.round(y * H), Math.round(w * W), Math.round(h * H), 0, 0, c2.width, c2.height);
+        const dataUrl = c2.toDataURL('image/jpeg', 0.88);
+        c.width = 1; c.height = 1; c2.width = 1; c2.height = 1;
+        resolve({ dataUrl, box: { x, y, w, h }, areaRatio: Number(areaN.toFixed(3)) });
+      } catch { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+const pcbCropCache = new Map();
+async function pcbFeatureOf(src) {
+  if (!src) return null;
+  if (pcbCropCache.has(src)) return pcbCropCache.get(src);
+  let out = null;
+  try {
+    const crop = await detectPcbCrop(src);
+    if (crop) out = { box: crop.box, feat: await extractFeatures(crop.dataUrl, 260) };
+  } catch {}
+  pcbCropCache.set(src, out);
+  return out;
+}
+
+// High-resolution, rotation-tolerant OCR crop builder
+function buildOcrCrop(dataUrl, deg = 0) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
+        const sx = Math.round(w0 * 0.06), sy = Math.round(h0 * 0.06);
+        const sw = Math.max(8, Math.round(w0 * 0.88)), sh = Math.max(8, Math.round(h0 * 0.88));
+        const sc = Math.min(1.8, 1400 / Math.max(sw, sh));
+        const dw = Math.max(32, Math.round(sw * sc)), dh = Math.max(32, Math.round(sh * sc));
+        const swap = deg === 90 || deg === 270;
+        const c = document.createElement('canvas');
+        c.width = swap ? dh : dw; c.height = swap ? dw : dh;
+        const ctx = c.getContext('2d');
+        ctx.filter = 'contrast(1.3) grayscale(1)';
+        ctx.translate(c.width / 2, c.height / 2);
+        ctx.rotate((deg * Math.PI) / 180);
+        ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+        const out = c.toDataURL('image/jpeg', 0.92);
+        c.width = 1; c.height = 1;
+        resolve(out);
+      } catch (err) { reject(err); }
+    };
+    img.onerror = () => reject(new Error('이미지 로드 실패'));
+    img.src = dataUrl;
+  });
+}
+
+async function runOcrOnPhoto(photoDataUrl, opts = {}) {
+  if (!navigator.onLine) throw new Error('오프라인 상태');
+  await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  const rotations = opts.rotations || [0, 90, 180];
+  const deadline = Date.now() + (opts.timeLimitMs || 22000);
+  let best = '', bestScore = -1;
+  for (const deg of rotations) {
+    if (Date.now() > deadline) break;
+    let cropped;
+    try { cropped = await buildOcrCrop(photoDataUrl, deg); } catch { continue; }
+    try {
+      const ocrPromise = window.Tesseract.recognize(cropped, 'eng');
+      const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), Math.min(12000, Math.max(3000, deadline - Date.now()))));
+      const res = await Promise.race([ocrPromise, timeoutPromise]);
+      const text = res?.data?.text || '';
+      const tokenCount = (text.toUpperCase().match(/[A-Z0-9][A-Z0-9._-]{3,}/g) || []).length;
+      const score = tokenCount * 10 + text.length / 60;
+      if (score > bestScore) { bestScore = score; best = text; }
+    } catch {}
+  }
+  if (bestScore < 0) throw new Error('OCR 시간 초과');
+  return best;
+}
+
+async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasStrong = false) {
   const box = $('autoOcrBox');
   if (!box) return;
   if (!navigator.onLine) {
     box.textContent = '오프라인 상태라 OCR 자동 확인을 건너뛰었습니다 (이미지 스캔 결과 유지)';
     return;
   }
-  box.textContent = '🔍 유사/미식별 보조 확인: PCB 인쇄번호 OCR 검사 중...';
+  box.textContent = '🔍 보조 확인: PCB 인쇄번호 OCR 검사 중...';
   try {
-    const raw = await runOcrOnPhoto(photoDataUrl);
+    const raw = await runOcrOnPhoto(photoDataUrl, { rotations: [0, 180], timeLimitMs: 16000 });
     const cleaned = (raw || '').toUpperCase().replace(/[^A-Z0-9.-]/g, ' ');
     const pool = [...candidates, ...partsDB.filter(p => p.status !== 'pending' && !candidates.includes(p))];
     const matched = pool.find(p => p.number && p.number.length >= 4 && cleaned.includes(p.number.toUpperCase()));
     if (matched) {
-      box.innerHTML = `<span style="color:var(--ok);font-weight:700">✓ OCR 교차 검증 일치: 인쇄번호 "${esc(matched.number)}" (${esc(matched.model)} · ${esc(matched.part)})</span>`;
+      if (topPart && matched.id !== topPart.id) {
+        box.innerHTML = `<span style="color:var(--err);font-weight:700">⚠️ OCR 충돌: 인쇄번호 "${esc(matched.number)}"는 다른 부품(${esc(matched.model)} · ${esc(matched.part)})을 가리킵니다. 이미지 비교 1순위는 ${esc(topPart.model)} · ${esc(topPart.part)}입니다. 실물 인쇄번호를 꼭 대조하세요.</span>`;
+        if (wasStrong) {
+          const h = $('resultHeader');
+          if (h) { h.className = 'result-header warn'; h.textContent = '2. 유사 부품 발견 — OCR 충돌로 확정 보류'; }
+        }
+      } else {
+        box.innerHTML = `<span style="color:var(--ok);font-weight:700">✓ OCR 교차 검증 일치: 인쇄번호 "${esc(matched.number)}" (${esc(matched.model)} · ${esc(matched.part)})</span>`;
+      }
     } else {
       const tokens = cleaned.split(/\s+/).filter(t => t.length >= 5 && /[A-Z]/.test(t) && /\d/.test(t)).slice(0, 3);
       box.textContent = tokens.length ? `OCR 판독 문자: ${tokens.join(', ')} (일치 인쇄번호 없음)` : 'OCR에서 뚜렷한 인쇄번호를 찾지 못했습니다 (이미지 스캔 결과 유지)';
@@ -1909,190 +2428,457 @@ async function submitMisidReport(photoDataUrl, matchedPart) {
   } catch (err) { toast('신고 전송 실패: ' + err.message); }
 }
 
-$('btnRoiMark').onclick = async () => {
-  if (!addPhotos.length) return toast('먼저 부품을 촬영하거나 사진을 추가해 주세요');
-  const firstSrc = addPhotos[0].startsWith('data:') ? addPhotos[0] : await resolveImageSrc(addPhotos[0]);
-  if (!firstSrc) return toast('첫 번째 사진을 불러올 수 없습니다');
-  openListModal('🎯 핵심 구분 영역 지정 (선택)', body => {
-    body.innerHTML = `<p class="muted" style="margin:0 0 8px">두 손가락으로 확대·축소하거나 +/- 버튼으로 확대한 뒤 구분 포인트(단자·커넥터·피스 구멍)를 터치하세요. (최대 3개)</p>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
-        <div style="display:flex;gap:6px">
-          <button type="button" class="btn btn-secondary" id="btnRoiZoomOut" style="min-height:34px;padding:4px 10px;font-size:13px">➖ 축소</button>
-          <button type="button" class="btn btn-secondary" id="btnRoiZoomReset" style="min-height:34px;padding:4px 10px;font-size:13px">1.0x</button>
-          <button type="button" class="btn btn-secondary" id="btnRoiZoomIn" style="min-height:34px;padding:4px 10px;font-size:13px">➕ 확대</button>
-        </div>
-        <span class="muted" id="roiZoomText" style="font-size:12px;font-weight:700">1.0x</span>
-      </div>
-      <div id="roiViewport" style="position:relative;width:100%;max-height:50vh;overflow:hidden;border-radius:12px;border:1px solid var(--border);background:#0f172a;touch-action:none;user-select:none">
-        <div id="roiStage" style="position:relative;width:100%;transform-origin:0 0;will-change:transform">
-          <img id="roiCanvasImg" src="${firstSrc}" draggable="false" style="width:100%;display:block;cursor:crosshair;pointer-events:none" alt="구분 영역 지정">
-          <div id="roiMarkersLayer" style="position:absolute;inset:0;pointer-events:none"></div>
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
-        <input id="roiLabelInput" placeholder="영역 이름 (예: HDMI 단자, FFC 커넥터)" style="flex:1;min-width:0">
-        <button type="button" class="btn btn-secondary" id="btnClearRois" style="min-height:40px;flex-shrink:0;white-space:nowrap;padding:0 14px">초기화</button>
-      </div>`;
-    const viewport = body.querySelector('#roiViewport');
-    const stage = body.querySelector('#roiStage');
-    const imgEl = body.querySelector('#roiCanvasImg');
-    const zoomText = body.querySelector('#roiZoomText');
-    let scale = 1, panX = 0, panY = 0;
+// ===== Core 구분 영역 editor (photo-specific photoId, unlimited regions) =====
+function syncPhotoMetaArrays() {
+  while (addPhotoIds.length < addPhotos.length) addPhotoIds.push(newPhotoId());
+  if (addPhotoIds.length > addPhotos.length) addPhotoIds.length = addPhotos.length;
+  addPhotoIds.forEach(id => { if (!Array.isArray(addRoisByPhotoId[id])) addRoisByPhotoId[id] = []; });
+}
+function regRoiList(photoId) {
+  if (!Array.isArray(addRoisByPhotoId[photoId])) addRoisByPhotoId[photoId] = [];
+  return addRoisByPhotoId[photoId];
+}
+function regPhotoSrcById(photoId) {
+  const i = addPhotoIds.indexOf(photoId);
+  return i >= 0 ? addPhotos[i] : null;
+}
+async function regPhotoResolvedById(photoId) {
+  const s = regPhotoSrcById(photoId);
+  if (!s) return '';
+  return s.startsWith('data:') ? s : await resolveImageSrc(s);
+}
+function updateRoiSummary() {
+  const el = $('roiSummary');
+  if (!el) return;
+  syncPhotoMetaArrays();
+  const pairs = addPhotoIds.map((id, i) => ({ i, n: regRoiList(id).length })).filter(x => x.n > 0);
+  const total = pairs.reduce((s, x) => s + x.n, 0);
+  el.textContent = total
+    ? `${total}개 영역 지정됨 (${pairs.map(x => `${x.i + 1}번 사진 ${x.n}개`).join(', ')})`
+    : '미지정 (단자·커넥터·피스 구멍 등 지정 가능)';
+}
 
-    const clampPan = () => {
-      const vw = viewport.clientWidth || 300;
-      const vh = viewport.clientHeight || 240;
-      const sw = imgEl.offsetWidth * scale;
-      const sh = imgEl.offsetHeight * scale;
-      if (sw <= vw) panX = (vw - sw) / 2;
-      else panX = Math.min(0, Math.max(vw - sw, panX));
-      if (sh <= vh) panY = (vh - sh) / 2;
-      else panY = Math.min(0, Math.max(vh - sh, panY));
-    };
-    const applyTransform = () => {
-      clampPan();
-      stage.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
-      zoomText.textContent = `${scale.toFixed(1)}x`;
-    };
-    const setZoom = (nextScale, focusClientX, focusClientY) => {
-      const clamped = Math.max(1, Math.min(4, Number(nextScale.toFixed(2))));
-      const vpRect = viewport.getBoundingClientRect();
-      const fx = focusClientX != null ? (focusClientX - vpRect.left) : vpRect.width / 2;
-      const fy = focusClientY != null ? (focusClientY - vpRect.top) : vpRect.height / 2;
-      const ratio = clamped / scale;
-      panX = fx - (fx - panX) * ratio;
-      panY = fy - (fy - panY) * ratio;
-      scale = clamped;
-      if (scale === 1) { panX = 0; panY = 0; }
-      applyTransform();
-    };
+const roiState = {
+  photoId: null, mode: 'pan', scale: 1, panX: 0, panY: 0, selId: null,
+  pointers: new Map(), gesture: null, marquee: null, bound: false
+};
 
-    const renderMarkers = () => {
-      const layer = body.querySelector('#roiMarkersLayer'); layer.replaceChildren();
-      addRois.forEach(r => {
-        const box = document.createElement('div');
-        box.style.cssText = `position:absolute;left:${r.x*100}%;top:${r.y*100}%;width:${r.w*100}%;height:${r.h*100}%;border:2px solid #2563eb;background:rgba(37,99,235,0.18);border-radius:6px;box-sizing:border-box`;
-        box.innerHTML = `<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px;white-space:nowrap">${esc(r.label)}</span>`;
-        layer.append(box);
-      });
-      $('roiSummary').textContent = addRois.length ? `${addRois.length}개 영역 지정됨 (${addRois.map(r => r.label).join(', ')})` : '미지정';
-    };
-    renderMarkers();
+function roiApplyTransform() {
+  const vp = $('roiViewport'), st = $('roiStage');
+  if (!vp || !st) return;
+  const vw = vp.clientWidth, vh = vp.clientHeight;
+  const sw = st.offsetWidth * roiState.scale, sh = st.offsetHeight * roiState.scale;
+  if (sw <= vw) roiState.panX = (vw - sw) / 2;
+  else roiState.panX = Math.min(0, Math.max(vw - sw, roiState.panX));
+  if (sh <= vh) roiState.panY = (vh - sh) / 2;
+  else roiState.panY = Math.min(0, Math.max(vh - sh, roiState.panY));
+  st.style.transform = `translate3d(${roiState.panX}px, ${roiState.panY}px, 0) scale(${roiState.scale})`;
+  $('roiZoomText').textContent = `${roiState.scale.toFixed(1)}x`;
+}
+function roiZoomTo(next, focusX, focusY) {
+  const vp = $('roiViewport');
+  const clamped = Math.max(1, Math.min(4, Number(Number(next).toFixed(2))));
+  const rect = vp.getBoundingClientRect();
+  const fx = focusX != null ? focusX - rect.left : rect.width / 2;
+  const fy = focusY != null ? focusY - rect.top : rect.height / 2;
+  const ratio = clamped / roiState.scale;
+  roiState.panX = fx - (fx - roiState.panX) * ratio;
+  roiState.panY = fy - (fy - roiState.panY) * ratio;
+  roiState.scale = clamped;
+  if (clamped === 1) { roiState.panX = 0; roiState.panY = 0; }
+  roiApplyTransform();
+}
 
-    const addRoiAtPoint = async (clientX, clientY) => {
-      if (addRois.length >= 3) return toast('핵심 영역은 최대 3개까지 지정할 수 있습니다');
-      const rect = imgEl.getBoundingClientRect();
-      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
-      const cx = (clientX - rect.left) / rect.width;
-      const cy = (clientY - rect.top) / rect.height;
-      const rw = 0.22, rh = 0.22;
-      const r = {
-        label: body.querySelector('#roiLabelInput').value.trim() || `구분영역 ${addRois.length + 1}`,
-        x: Number(Math.max(0, Math.min(1 - rw, cx - rw / 2)).toFixed(3)),
-        y: Number(Math.max(0, Math.min(1 - rh, cy - rh / 2)).toFixed(3)),
-        w: rw, h: rh
-      };
-      try {
-        const cropped = await cropNormalizedRegion(firstSrc, r);
-        r.feat = await extractFeatures(cropped, 200);
-        addRois.push(r);
-        renderMarkers();
-        toast(`"${r.label}" 지정됨`);
-      } catch {}
-    };
+function roiSetMode(mode) {
+  roiState.mode = mode;
+  $('roiModePan').setAttribute('aria-pressed', String(mode === 'pan'));
+  $('roiModeMark').setAttribute('aria-pressed', String(mode === 'mark'));
+  $('roiLayer').classList.toggle('pan', mode === 'pan');
+  if (mode === 'pan') roiSelect(null);
+}
 
-    // Touch pinch-zoom, 1-finger pan, and tap-to-mark
-    let gesture = null;
-    viewport.ontouchstart = e => {
-      if (e.touches.length === 2) {
-        const [t1, t2] = e.touches;
-        gesture = {
-          mode: 'pinch',
-          dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
-          startScale: scale,
-          moved: true
-        };
-      } else if (e.touches.length === 1) {
-        const t = e.touches[0];
-        gesture = { mode: 'pan', startX: t.clientX, startY: t.clientY, startPanX: panX, startPanY: panY, moved: false };
-      }
-    };
-    viewport.ontouchmove = e => {
-      if (!gesture) return;
-      e.preventDefault();
-      if (gesture.mode === 'pinch' && e.touches.length === 2) {
-        const [t1, t2] = e.touches;
-        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-        const midX = (t1.clientX + t2.clientX) / 2;
-        const midY = (t1.clientY + t2.clientY) / 2;
-        setZoom(gesture.startScale * (dist / Math.max(10, gesture.dist)), midX, midY);
-      } else if (gesture.mode === 'pan' && e.touches.length === 1) {
-        const t = e.touches[0];
-        const dx = t.clientX - gesture.startX;
-        const dy = t.clientY - gesture.startY;
-        if (Math.hypot(dx, dy) > 8) gesture.moved = true;
-        if (scale > 1 && gesture.moved) {
-          panX = gesture.startPanX + dx;
-          panY = gesture.startPanY + dy;
-          applyTransform();
-        }
-      }
-    };
-    viewport.ontouchend = async e => {
-      if (!gesture) return;
-      if (gesture.mode === 'pan' && !gesture.moved && e.changedTouches.length === 1) {
-        e.preventDefault();
-        const t = e.changedTouches[0];
-        await addRoiAtPoint(t.clientX, t.clientY);
-      }
-      if (e.touches.length === 0) gesture = null;
-    };
-
-    // Desktop mouse fallback
-    let mouseDrag = null;
-    viewport.onmousedown = e => {
-      mouseDrag = { x: e.clientX, y: e.clientY, startPanX: panX, startPanY: panY, moved: false };
-    };
-    viewport.onmousemove = e => {
-      if (!mouseDrag) return;
-      const dx = e.clientX - mouseDrag.x, dy = e.clientY - mouseDrag.y;
-      if (Math.hypot(dx, dy) > 6) mouseDrag.moved = true;
-      if (scale > 1 && mouseDrag.moved) {
-        panX = mouseDrag.startPanX + dx; panY = mouseDrag.startPanY + dy; applyTransform();
-      }
-    };
-    viewport.onmouseup = async e => {
-      if (!mouseDrag) return;
-      const wasMoved = mouseDrag.moved; mouseDrag = null;
-      if (!wasMoved) await addRoiAtPoint(e.clientX, e.clientY);
-    };
-
-    body.querySelector('#btnRoiZoomIn').onclick = e => { e.stopPropagation(); setZoom(scale + 0.6); };
-    body.querySelector('#btnRoiZoomOut').onclick = e => { e.stopPropagation(); setZoom(scale - 0.6); };
-    body.querySelector('#btnRoiZoomReset').onclick = e => { e.stopPropagation(); setZoom(1); };
-    body.querySelector('#btnClearRois').onclick = e => {
-      e.preventDefault();
-      e.stopPropagation();
-      addRois = [];
-      renderMarkers();
-      toast('구분 영역 초기화됨');
-    };
+function renderRoiStrip() {
+  const strip = $('roiPhotoStrip');
+  strip.replaceChildren();
+  addPhotoIds.forEach((id, i) => {
+    const src = addPhotos[i];
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'roi-strip-item';
+    b.setAttribute('aria-pressed', String(id === roiState.photoId));
+    const img = document.createElement('img');
+    img.alt = `사진 ${i + 1}`;
+    img.src = src.startsWith('data:') ? src : '';
+    if (!src.startsWith('data:')) resolveImageSrc(src).then(s => { if (s) img.src = s; });
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = `${i + 1}`;
+    b.append(img, n);
+    const c = regRoiCount(id);
+    if (c > 0) { const cs = document.createElement('span'); cs.className = 'c'; cs.textContent = `🎯${c}`; b.append(cs); }
+    b.onclick = () => switchRoiPhoto(id);
+    strip.append(b);
   });
+}
+
+function roiBoxEl(r) {
+  const box = document.createElement('div');
+  box.className = 'roi-box' + (roiState.selId === r.id ? ' sel' : '');
+  box.dataset.roiId = r.id;
+  box.style.left = `${r.x * 100}%`; box.style.top = `${r.y * 100}%`;
+  box.style.width = `${r.w * 100}%`; box.style.height = `${r.h * 100}%`;
+  const tag = document.createElement('span');
+  tag.className = 'tag';
+  tag.textContent = `${r.label}`;
+  const w = document.createElement('span'); w.className = 'w'; w.textContent = `·${r.weight || 1}`;
+  tag.append(w);
+  const handle = document.createElement('div'); handle.className = 'roi-handle';
+  box.append(tag, handle);
+  box.addEventListener('pointerdown', e => roiBoxDown(e, r, 'move'));
+  handle.addEventListener('pointerdown', e => roiBoxDown(e, r, 'resize'));
+  return box;
+}
+function renderRoiBoxes() {
+  const layer = $('roiLayer');
+  layer.replaceChildren();
+  const list = regRoiList(roiState.photoId);
+  list.forEach(r => layer.append(roiBoxEl(r)));
+  const n = list.length;
+  const idx = addPhotoIds.indexOf(roiState.photoId);
+  $('roiHeadCount').textContent = `사진 ${idx + 1} / ${addPhotoIds.length} · 영역 ${n}개`;
+  updateRoiSummary();
+  renderRoiPanel();
+}
+function updateRoiBoxEl(r) {
+  const el = $('roiLayer').querySelector(`[data-roi-id="${r.id}"]`);
+  if (!el) return;
+  el.style.left = `${r.x * 100}%`; el.style.top = `${r.y * 100}%`;
+  el.style.width = `${r.w * 100}%`; el.style.height = `${r.h * 100}%`;
+}
+function roiSelect(id) {
+  const list = regRoiList(roiState.photoId);
+  roiState.selId = list.some(r => r.id === id) ? id : null;
+  $('roiLayer').querySelectorAll('.roi-box').forEach(el => {
+    el.classList.toggle('sel', el.dataset.roiId === roiState.selId);
+  });
+  renderRoiPanel();
+}
+function renderRoiPanel() {
+  const list = regRoiList(roiState.photoId);
+  const r = list.find(x => x.id === roiState.selId) || null;
+  $('roiPanelEmpty').hidden = Boolean(r);
+  $('roiEditFields').hidden = !r;
+  if (!r) return;
+  const lbl = $('roiLabel');
+  if (lbl.value !== r.label) lbl.value = r.label;
+  const nt = $('roiNote');
+  if (nt.value !== (r.note || '')) nt.value = r.note || '';
+  $('roiWeightRow').querySelectorAll('.roi-w').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.w) === (r.weight || 1))));
+}
+
+async function recomputeRoiFeat(r) {
+  const src = await regPhotoResolvedById(roiState.photoId);
+  if (!src) return;
+  try {
+    const cropped = await cropNormalizedRegion(src, r);
+    r.feat = await extractFeatures(cropped, 200);
+  } catch {}
+}
+function roiAddRegion(x, y, w, h) {
+  const list = regRoiList(roiState.photoId);
+  const r = {
+    id: 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    label: `구분영역 ${list.length + 1}`, note: '', weight: 1,
+    x: Number(Math.max(0, Math.min(1 - w, x)).toFixed(4)),
+    y: Number(Math.max(0, Math.min(1 - h, y)).toFixed(4)),
+    w: Number(w.toFixed(4)), h: Number(h.toFixed(4))
+  };
+  list.push(r);
+  roiState.selId = r.id;
+  renderRoiBoxes();
+  renderRoiStrip();
+  saveDraft();
+  recomputeRoiFeat(r).then(() => { if (roiState.photoId) saveDraft(); });
+  toast(`"${r.label}" 영역 추가됨 (${list.length}개)`);
+}
+function roiBoxDown(e, r, mode) {
+  if (roiState.mode !== 'mark') return;
+  e.stopPropagation(); e.preventDefault();
+  roiSelect(r.id);
+  const img = $('roiStageImg');
+  const rect = img.getBoundingClientRect();
+  const start = { x: e.clientX, y: e.clientY, ox: r.x, oy: r.y, ow: r.w, oh: r.h };
+  const move = ev => {
+    const dx = (ev.clientX - start.x) / rect.width, dy = (ev.clientY - start.y) / rect.height;
+    if (mode === 'resize') {
+      r.w = Number(Math.max(0.02, Math.min(1 - r.x, start.ow + dx)).toFixed(4));
+      r.h = Number(Math.max(0.02, Math.min(1 - r.y, start.oh + dy)).toFixed(4));
+    } else {
+      r.x = Number(Math.max(0, Math.min(1 - r.w, start.ox + dx)).toFixed(4));
+      r.y = Number(Math.max(0, Math.min(1 - r.h, start.oy + dy)).toFixed(4));
+    }
+    updateRoiBoxEl(r);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    recomputeRoiFeat(r).then(() => saveDraft());
+    saveDraft();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+}
+
+function roiDrawMarquee() {
+  const layer = $('roiLayer');
+  let m = layer.querySelector('.roi-marquee');
+  if (!roiState.marquee) { if (m) m.remove(); return; }
+  if (!m) {
+    m = document.createElement('div');
+    m.className = 'roi-marquee';
+    m.style.cssText = 'position:absolute;border:2px dashed #fbbf24;background:rgba(251,191,36,.16);border-radius:4px;pointer-events:none;box-sizing:border-box';
+    layer.append(m);
+  }
+  const s = roiState.marquee;
+  const x = Math.min(s.x0, s.x1), y = Math.min(s.y0, s.y1);
+  m.style.left = `${x * 100}%`; m.style.top = `${y * 100}%`;
+  m.style.width = `${Math.abs(s.x1 - s.x0) * 100}%`; m.style.height = `${Math.abs(s.y1 - s.y0) * 100}%`;
+}
+
+function roiBindHandlers() {
+  const vp = $('roiViewport');
+  const img = $('roiStageImg');
+  if (!roiState.bound) {
+    roiState.bound = true;
+    vp.addEventListener('pointerdown', e => {
+      if (e.target.closest('.roi-box') || e.target.closest('.roi-handle')) return;
+      roiState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (roiState.mode === 'pan') {
+        if (roiState.pointers.size === 1) {
+          roiState.gesture = { type: 'pan', startX: e.clientX, startY: e.clientY, panX: roiState.panX, panY: roiState.panY };
+        } else if (roiState.pointers.size === 2) {
+          const [a, b] = [...roiState.pointers.values()];
+          roiState.gesture = { type: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y), startScale: roiState.scale };
+        }
+        e.preventDefault();
+      } else {
+        const rect = img.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width, ny = (e.clientY - rect.top) / rect.height;
+        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+        roiState.marquee = { x0: nx, y0: ny, x1: nx, y1: ny, pointerId: e.pointerId, moved: false };
+        roiSelect(null);
+        e.preventDefault();
+      }
+    });
+    const move = e => {
+      if (roiState.pointers.has(e.pointerId)) roiState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const g = roiState.gesture;
+      if (g && g.type === 'pan' && roiState.pointers.size === 1) {
+        const p = roiState.pointers.get(e.pointerId);
+        if (!p) return;
+        roiState.panX = g.panX + (p.x - g.startX);
+        roiState.panY = g.panY + (p.y - g.startY);
+        roiApplyTransform();
+        return;
+      }
+      if (g && g.type === 'pinch' && roiState.pointers.size === 2) {
+        const [a, b] = [...roiState.pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        roiZoomTo(g.startScale * (dist / Math.max(10, g.dist)), (a.x + b.x) / 2, (a.y + b.y) / 2);
+        return;
+      }
+      if (roiState.marquee) {
+        const rect = img.getBoundingClientRect();
+        let nx = (e.clientX - rect.left) / rect.width, ny = (e.clientY - rect.top) / rect.height;
+        nx = Math.max(0, Math.min(1, nx)); ny = Math.max(0, Math.min(1, ny));
+        const s = roiState.marquee;
+        s.x1 = nx; s.y1 = ny;
+        s.moved = Math.hypot((nx - s.x0) * rect.width, (ny - s.y0) * rect.height) > 8;
+        roiDrawMarquee();
+      }
+    };
+    const up = e => {
+      roiState.pointers.delete(e.pointerId);
+      if (roiState.marquee && roiState.marquee.pointerId === e.pointerId) {
+        const m = roiState.marquee;
+        roiState.marquee = null;
+        roiDrawMarquee();
+        let x = Math.min(m.x0, m.x1), y = Math.min(m.y0, m.y1);
+        let w = Math.abs(m.x1 - m.x0), h = Math.abs(m.y1 - m.y0);
+        if (!m.moved || w < 0.03 || h < 0.03) {
+          w = 0.22; h = 0.22;
+          x = m.x0 - w / 2; y = m.y0 - h / 2;
+        }
+        roiAddRegion(x, y, w, h);
+      }
+      if (roiState.pointers.size === 0) roiState.gesture = null;
+    };
+    vp.addEventListener('pointermove', move);
+    vp.addEventListener('pointerup', up);
+    vp.addEventListener('pointercancel', up);
+    window.addEventListener('resize', () => { if ($('roiModal').style.display === 'grid') roiApplyTransform(); });
+
+    $('roiModePan').onclick = () => roiSetMode('pan');
+    $('roiModeMark').onclick = () => roiSetMode('mark');
+    $('roiZoomIn').onclick = () => roiZoomTo(roiState.scale + 0.6);
+    $('roiZoomOut').onclick = () => roiZoomTo(roiState.scale - 0.6);
+    $('roiZoomReset').onclick = () => { roiState.panX = 0; roiState.panY = 0; roiZoomTo(1); roiApplyTransform(); };
+    $('roiDoneBtn').onclick = () => closeRoiEditor();
+
+    $('roiLabel').addEventListener('input', () => {
+      const r = regRoiList(roiState.photoId).find(x => x.id === roiState.selId);
+      if (!r) return;
+      r.label = $('roiLabel').value;
+      const el = $('roiLayer').querySelector(`[data-roi-id="${r.id}"] .tag`);
+      if (el) { el.textContent = r.label; const w = document.createElement('span'); w.className = 'w'; w.textContent = `·${r.weight || 1}`; el.append(w); }
+      saveDraft();
+    });
+    $('roiNote').addEventListener('input', () => {
+      const r = regRoiList(roiState.photoId).find(x => x.id === roiState.selId);
+      if (r) { r.note = $('roiNote').value; saveDraft(); }
+    });
+    $('roiWeightRow').querySelectorAll('.roi-w').forEach(btn => {
+      btn.onclick = () => {
+        const r = regRoiList(roiState.photoId).find(x => x.id === roiState.selId);
+        if (!r) return;
+        r.weight = Number(btn.dataset.w) || 1;
+        renderRoiPanel();
+        const el = $('roiLayer').querySelector(`[data-roi-id="${r.id}"] .tag`);
+        if (el) { el.textContent = r.label; const w = document.createElement('span'); w.className = 'w'; w.textContent = `·${r.weight}`; el.append(w); }
+        saveDraft();
+      };
+    });
+    $('roiDeleteOne').onclick = () => {
+      const list = regRoiList(roiState.photoId);
+      const i = list.findIndex(x => x.id === roiState.selId);
+      if (i < 0) return;
+      const removed = list.splice(i, 1)[0];
+      roiState.selId = null;
+      renderRoiBoxes(); renderRoiStrip(); saveDraft();
+      toast(`"${removed.label}" 영역을 삭제했습니다`);
+    };
+    $('roiClearAll').onclick = async () => {
+      const list = regRoiList(roiState.photoId);
+      if (!list.length) return toast('초기화할 영역이 없습니다');
+      if (!(await confirmAction('영역 전체 초기화', `이 사진의 핵심 영역 ${list.length}개를 모두 지울까요?`, '초기화', true))) return;
+      list.length = 0;
+      roiState.selId = null;
+      renderRoiBoxes(); renderRoiStrip(); saveDraft();
+      toast('이 사진의 핵심 영역을 초기화했습니다');
+    };
+  }
+}
+
+async function switchRoiPhoto(photoId) {
+  if (!addPhotoIds.includes(photoId)) return;
+  saveDraft();
+  roiState.photoId = photoId;
+  roiState.selId = null;
+  roiState.scale = 1; roiState.panX = 0; roiState.panY = 0;
+  regSelectedPhotoId = photoId;
+  renderRoiStrip();
+  await loadRoiPhoto(photoId);
+}
+
+async function loadRoiPhoto(photoId) {
+  const img = $('roiStageImg');
+  const src = await regPhotoResolvedById(photoId);
+  if (!src) { toast('사진을 불러올 수 없습니다'); return; }
+  await new Promise(res => {
+    img.onload = () => res();
+    img.onerror = () => res();
+    img.src = src;
+  });
+  roiApplyTransform();
+  renderRoiBoxes();
+}
+
+async function openRoiEditor(photoId) {
+  syncPhotoMetaArrays();
+  if (!addPhotos.length) return toast('먼저 부품을 촬영하거나 사진을 추가해 주세요');
+  if (!photoId || !addPhotoIds.includes(photoId)) photoId = regSelectedPhotoId && addPhotoIds.includes(regSelectedPhotoId) ? regSelectedPhotoId : addPhotoIds[0];
+  roiState.photoId = photoId;
+  roiState.selId = null;
+  roiState.mode = 'pan';
+  roiState.scale = 1; roiState.panX = 0; roiState.panY = 0;
+  $('roiLabel').value = '';
+  $('roiNote').value = '';
+  $('roiModal').style.display = 'grid';
+  roiBindHandlers();
+  roiSetMode('pan');
+  renderRoiStrip();
+  await loadRoiPhoto(photoId);
+}
+
+function closeRoiEditor() {
+  $('roiModal').style.display = 'none';
+  renderRegThumbs();
+  updateRoiSummary();
+  saveDraft();
+}
+
+$('btnRoiMark').onclick = () => {
+  if (!addPhotos.length) return toast('먼저 부품을 촬영하거나 사진을 추가해 주세요');
+  openRoiEditor(regSelectedPhotoId || addPhotoIds[0]);
 };
 
 // --- Registration Photos (Sequential Processing) ---
 function renderRegThumbs() {
   const grid = $('regThumbs'); grid.replaceChildren();
-  addPhotos.forEach(async (srcOrPath, idx) => {
+  syncPhotoMetaArrays();
+  updateRoiSummary();
+  addPhotos.forEach((srcOrPath, idx) => {
+    const id = addPhotoIds[idx];
     const card = document.createElement('div'); card.className = 'thumb-card';
+    const top = document.createElement('div'); top.className = 'thumb-top';
+    const idxEl = document.createElement('span'); idxEl.className = 'thumb-idx'; idxEl.textContent = String(idx + 1);
+    const n = regRoiCount(id);
+    const badge = document.createElement('span');
+    badge.className = 'thumb-roi-badge' + (n ? '' : ' none');
+    badge.textContent = `🎯 ${n}개`;
+    top.append(idxEl, badge);
+
     const img = document.createElement('img');
-    const resolved = srcOrPath.startsWith('data:') ? srcOrPath : (await resolveImageSrc(srcOrPath));
-    if (resolved) img.src = resolved;
-    img.onclick = () => resolved && openLightbox(resolved);
-    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'thumb-del'; btn.textContent = '삭제';
-    btn.onclick = () => { addPhotos.splice(idx, 1); renderRegThumbs(); saveDraft(); };
-    card.append(img, btn); grid.append(card);
+    img.alt = `부품 사진 ${idx + 1}`;
+    img.title = '눌러서 이 사진의 핵심 영역을 지정';
+    if (srcOrPath.startsWith('data:')) img.src = srcOrPath;
+    else resolveImageSrc(srcOrPath).then(s => { if (s) img.src = s; });
+    img.onclick = () => openRoiEditor(id);
+
+    const ctrl = document.createElement('div'); ctrl.className = 'thumb-ctrl';
+    const bPrev = document.createElement('button'); bPrev.type = 'button'; bPrev.textContent = '◀'; bPrev.title = '앞으로 이동'; bPrev.disabled = idx === 0;
+    bPrev.onclick = () => movePhoto(idx, -1);
+    const bNext = document.createElement('button'); bNext.type = 'button'; bNext.textContent = '▶'; bNext.title = '뒤로 이동'; bNext.disabled = idx === addPhotos.length - 1;
+    bNext.onclick = () => movePhoto(idx, 1);
+    const bRoi = document.createElement('button'); bRoi.type = 'button'; bRoi.className = 'tc-roi'; bRoi.textContent = '🎯 영역';
+    bRoi.onclick = () => openRoiEditor(id);
+    const bDel = document.createElement('button'); bDel.type = 'button'; bDel.className = 'tc-del'; bDel.textContent = '✕'; bDel.title = '이 사진 삭제';
+    bDel.onclick = () => removePhotoAt(idx);
+    ctrl.append(bPrev, bNext, bRoi, bDel);
+
+    card.append(top, img, ctrl);
+    grid.append(card);
   });
+}
+
+function movePhoto(idx, dir) {
+  const j = idx + dir;
+  if (j < 0 || j >= addPhotos.length) return;
+  syncPhotoMetaArrays();
+  [addPhotos[idx], addPhotos[j]] = [addPhotos[j], addPhotos[idx]];
+  [addPhotoIds[idx], addPhotoIds[j]] = [addPhotoIds[j], addPhotoIds[idx]];
+  renderRegThumbs();
+  saveDraft();
+}
+
+function removePhotoAt(idx) {
+  if (idx < 0 || idx >= addPhotos.length) return;
+  syncPhotoMetaArrays();
+  const id = addPhotoIds[idx];
+  addPhotos.splice(idx, 1);
+  addPhotoIds.splice(idx, 1);
+  if (id) delete addRoisByPhotoId[id];
+  if (regSelectedPhotoId === id) regSelectedPhotoId = addPhotoIds[0] || null;
+  renderRegThumbs();
+  saveDraft();
+  toast('사진을 삭제했습니다 (이 사진의 핵심 영역도 함께 제외)');
 }
 async function handleAddPhotoFiles(files) {
   if (!files || !files.length) return;
@@ -2119,7 +2905,12 @@ async function handleAddPhotoFiles(files) {
       }
       if (isVerySimilar) toast('안내: 기존 사진과 유사한 구도입니다 (유사 보드라면 정상 등록됩니다)');
       addPhotoHashes.add(fileHash);
+      syncPhotoMetaArrays();
+      const pid = newPhotoId();
       addPhotos.push(dataUrl);
+      addPhotoIds.push(pid);
+      addRoisByPhotoId[pid] = [];
+      regSelectedPhotoId = pid;
       added++;
     } catch (err) { toast('사진 처리 실패: ' + err.message); }
   }
@@ -2205,8 +2996,8 @@ function renderPartList() {
         $('regShape').value = p.boardShape || ''; $('regConnectors').value = p.connectors || '';
         $('regHoles').value = p.mountingHoles || ''; $('regCompat').value = p.compatible || '';
         $('regNotes').value = p.notes || '';
-        addPhotos = Array.isArray(p.images) ? [...p.images] : [];
-        renderRegThumbs(); $('addFormTitle').textContent = '부품 수정'; switchTab('add');
+        loadPartIntoEditor(p);
+        $('addFormTitle').textContent = '부품 수정'; switchTab('add');
       };
       const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'btn btn-danger';
       delBtn.style.cssText = 'padding:5px 10px;min-height:34px;font-size:12px'; delBtn.textContent = '삭제';
@@ -2561,7 +3352,19 @@ $('fileScanLib').onchange = async e => {
 $('fileScanCamera').onchange = $('fileScanLib').onchange;
 
 $('btnRescan').onclick = () => { $('scanResult').style.display = 'none'; $('scanPreview').style.display = 'none'; scanTargetPhoto = null; };
-$('btnTransferToAdd').onclick = () => { if (!isAdmin) return toast('부품 등록은 관리자만 가능합니다'); editId = null; addPhotos = scanTargetPhoto ? [scanTargetPhoto] : []; renderRegThumbs(); $('addFormTitle').textContent = '신규 부품 등록'; switchTab('add'); };
+$('btnTransferToAdd').onclick = () => {
+  if (!isAdmin) return toast('부품 등록은 관리자만 가능합니다');
+  editId = null;
+  addPhotos = []; addPhotoIds = []; addRoisByPhotoId = Object.create(null); regSelectedPhotoId = null;
+  if (scanTargetPhoto) {
+    addPhotos.push(scanTargetPhoto);
+    const pid = newPhotoId();
+    addPhotoIds.push(pid); addRoisByPhotoId[pid] = []; regSelectedPhotoId = pid;
+  }
+  renderRegThumbs();
+  $('addFormTitle').textContent = '신규 부품 등록';
+  switchTab('add');
+};
 $('btnManualCode').onclick = () => {
   const q = ($('manualCode').value || '').trim().toUpperCase(); if (!q) return toast('인쇄번호를 입력하세요');
   const match = partsDB.find(p => p.status !== 'pending' && (p.number || '').toUpperCase() === q);
@@ -2582,8 +3385,11 @@ document.querySelectorAll('#quickModelChips .chip').forEach(c => { c.onclick = (
 async function buildPartMediaPayload(itemId, photoList) {
   const finalImages = [], finalThumbs = [], finalFeatures = [];
   let totalBytes = 0;
+  syncPhotoMetaArrays();
   for (let i = 0; i < photoList.length; i++) {
     const src = photoList[i];
+    const pid = addPhotoIds[i] || newPhotoId();
+    const rois = (addRoisByPhotoId[pid] || []).map((r, k) => normRoi(r, k));
     let resolvedDataUrl = src;
     if (isServerMode() && src.startsWith('data:')) {
       const res = await uploadImageToStorage(itemId, src, i);
@@ -2592,15 +3398,18 @@ async function buildPartMediaPayload(itemId, photoList) {
       finalImages.push(src);
       if (!src.startsWith('data:')) resolvedDataUrl = await resolveImageSrc(src);
     }
+    let thumb = null, ft = null;
     if (resolvedDataUrl && resolvedDataUrl.startsWith('data:')) {
-      try { finalThumbs.push(await scaleImage(resolvedDataUrl, 220, 0.58)); } catch {}
-      try {
-        const ft = await extractFeatures(resolvedDataUrl);
-        if (i === 0 && addRois.length) ft.rois = addRois;
-        finalFeatures.push(ft);
-      } catch {}
+      try { thumb = await scaleImage(resolvedDataUrl, 220, 0.58); } catch {}
+      try { ft = await extractFeatures(resolvedDataUrl); } catch {}
     }
+    if (!ft) ft = { v: 2, points: [], grid: [], aspect: 1, lapVar: 0, meanLuma: 0 };
+    ft.photoId = pid;
+    ft.rois = rois;
+    finalThumbs.push(thumb || '');
+    finalFeatures.push(ft);
   }
+  if (finalFeatures[0]) finalFeatures[0].photoIds = finalFeatures.map(f => f.photoId);
   return { finalImages, finalThumbs, finalFeatures, totalBytes };
 }
 
@@ -2798,8 +3607,13 @@ $('btnOptimizeMedia').onclick = async () => {
         if (!src) continue;
         const opt = src.startsWith('data:') ? await scaleImage(src, 880, 0.76) : src;
         thumbs.push(await scaleImage(opt, 220, 0.68));
-        feats.push(await extractFeatures(opt, 260));
+        const ft = await extractFeatures(opt, 260);
+        const old = (p.features || [])[i] || {};
+        ft.photoId = old.photoId || newPhotoId();
+        ft.rois = Array.isArray(old.rois) ? old.rois.map((r, k) => normRoi(r, k)) : [];
+        feats.push(ft);
       }
+      if (feats[0]) feats[0].photoIds = feats.map(f => f.photoId);
       if (thumbs.length) {
         p.thumbs = thumbs; p.features = feats; p.updated_at = new Date().toISOString();
         if (isServerMode()) {
@@ -2989,10 +3803,13 @@ $('btnOpenMisidReports').onclick = async () => {
               const src = await resolveImageSrc(info.path);
               if (!src) return toast('신고 사진을 불러올 수 없습니다');
               const ft = await extractFeatures(src);
+              ft.photoId = newPhotoId();
+              ft.rois = [];
               const th = await scaleImage(src, 220, 0.58);
               targetPart.images = [...(targetPart.images || []), info.path];
               targetPart.thumbs = [...(targetPart.thumbs || []), th];
               targetPart.features = [...(targetPart.features || []), ft];
+              if (targetPart.features[0]) targetPart.features[0].photoIds = targetPart.features.map(f => f.photoId);
               await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(targetPart.id)}`, {
                 method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ images: targetPart.images, thumbs: targetPart.thumbs, features: targetPart.features, updated_at: new Date().toISOString(), updated_by: sbSession.user.id })
