@@ -2343,6 +2343,7 @@ async function pcbFeatureOf(src) {
     const crop = await detectPcbCrop(src);
     if (crop) out = { box: crop.box, feat: await extractFeatures(crop.dataUrl, 260) };
   } catch {}
+  if (pcbCropCache.size > 80) pcbCropCache.clear();
   pcbCropCache.set(src, out);
   return out;
 }
