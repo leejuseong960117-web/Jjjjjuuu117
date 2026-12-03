@@ -2537,6 +2537,8 @@ function roiBoxEl(r) {
   const box = document.createElement('div');
   box.className = 'roi-box' + (roiState.selId === r.id ? ' sel' : '');
   box.dataset.roiId = r.id;
+  box.setAttribute('role', 'button');
+  box.setAttribute('aria-label', `${r.label} 영역`);
   box.style.left = `${r.x * 100}%`; box.style.top = `${r.y * 100}%`;
   box.style.width = `${r.w * 100}%`; box.style.height = `${r.h * 100}%`;
   const tag = document.createElement('span');
@@ -2545,6 +2547,8 @@ function roiBoxEl(r) {
   const w = document.createElement('span'); w.className = 'w'; w.textContent = `·${r.weight || 1}`;
   tag.append(w);
   const handle = document.createElement('div'); handle.className = 'roi-handle';
+  handle.setAttribute('role', 'button');
+  handle.setAttribute('aria-label', `${r.label} 크기 조절`);
   box.append(tag, handle);
   box.addEventListener('pointerdown', e => roiBoxDown(e, r, 'move'));
   handle.addEventListener('pointerdown', e => roiBoxDown(e, r, 'resize'));
