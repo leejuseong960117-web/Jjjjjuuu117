@@ -4169,6 +4169,14 @@ function ocrRankDecision(rec, scores, top) {
     out.note = 'ocr-revision';
     if (top && rec.revision.part.id === top.part.id) out.demote = true;
   }
+  // 1순위 부품의 등록번호와 '계열은 같고 리비전만 다른' 판독 → 그 부품으로 확정하지 않는다
+  if (top && top.part && top.part.number) {
+    const a = printKey(top.part.number), b = rec.tokens[0].key || printKey(rec.tokens[0].norm);
+    if (a.length >= 7 && b.length >= 7 && a !== b && a.slice(0, -1) === b.slice(0, -1)) {
+      out.note = 'ocr-revision';
+      out.demote = true;
+    }
+  }
   return out;
 }
 let lastOcrRes = { key: '', rec: null };
