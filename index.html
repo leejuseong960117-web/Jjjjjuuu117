@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="FIX AI">
-<link rel="manifest" href="./manifest.webmanifest?v=omax1">
-<link rel="icon" href="./icon-192.png?v=omax1" type="image/png">
-<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png?v=omax1">
+<link rel="manifest" href="./manifest.webmanifest?v=20261203v236">
+<link rel="icon" href="./icon-192.png?v=20261203v236" type="image/png">
+<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png?v=20261203v236">
 <title>FIX AI</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -612,7 +612,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.5</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.6</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -2020,6 +2020,110 @@ function bilinearSample(g, w, h, x, y) {
   );
 }
 
+// ===== v2.3.6: 결정론적 리샘플링 =====
+// 문제(2026-12-03 실측): 같은 사진·같은 코드인데 캔버스 축소 커널(GPU/소프트웨어 경로)만 바뀌어도
+// 일치점 4↔7, 사분면 2↔4, spread 0.02↔0.16 으로 흔들려 판정이 '확정 ↔ 유사'로 갈렸다.
+// 해결: drawImage 축소(브라우저 의존)를 쓰지 않고, 원본 픽셀을 1:1로만 읽어 JS 영역평균으로 줄인다.
+// (같은 픽셀 입력 → 어느 브라우저에서나 같은 Float32 결과. 타일 단위로 읽어 메모리도 제한한다)
+function engAreaPlan(srcLen, dstLen) {
+  const plan = [];
+  if (dstLen > srcLen) {
+    // 확대: 선형 보간(가중치 2개) — 글자 확대 시 계단 현상 방지
+    for (let d = 0; d < dstLen; d++) {
+      const pos = (d + 0.5) * srcLen / dstLen - 0.5;
+      const i0 = Math.max(0, Math.min(srcLen - 1, Math.floor(pos)));
+      const i1 = Math.max(0, Math.min(srcLen - 1, i0 + 1));
+      const f = Math.max(0, Math.min(1, pos - Math.floor(pos)));
+      plan.push(i0 === i1 ? [[i0, 1]] : [[i0, 1 - f], [i1, f]]);
+    }
+    return plan;
+  }
+  for (let d = 0; d < dstLen; d++) {
+    const a = d * srcLen / dstLen, b = (d + 1) * srcLen / dstLen;
+    const items = [];
+    for (let s = Math.floor(a); s < Math.ceil(b); s++) {
+      const cov = Math.min(b, s + 1) - Math.max(a, s);
+      if (cov > 1e-9) items.push([Math.max(0, Math.min(srcLen - 1, s)), cov]);
+    }
+    plan.push(items.length ? items : [[Math.max(0, Math.min(srcLen - 1, Math.floor(a))), 1]]);
+  }
+  return plan;
+}
+// img의 (sx,sy,sw,sh) 영역을 tw×th 로 영역평균 축소. rgb=false면 luma 1채널, true면 RGB 3채널.
+// 반환: Float32Array(tw*th*(rgb?3:1)) — 행 우선.
+function engAreaResample(img, tw, th, opt) {
+  opt = opt || {};
+  const rgb = !!opt.rgb;
+  const ch = rgb ? 3 : 1;
+  const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
+  const nx = opt.norm ? W0 : 1, ny = opt.norm ? H0 : 1;
+  let sx = Math.round((opt.sx == null ? 0 : opt.sx) * nx);
+  let sy = Math.round((opt.sy == null ? 0 : opt.sy) * ny);
+  let sw = Math.round((opt.sw == null ? (W0 - sx) / nx : opt.sw) * nx);
+  let sh = Math.round((opt.sh == null ? (H0 - sy) / ny : opt.sh) * ny);
+  sx = Math.max(0, Math.min(W0 - 1, sx)); sy = Math.max(0, Math.min(H0 - 1, sy));
+  sw = Math.max(1, Math.min(W0 - sx, sw)); sh = Math.max(1, Math.min(H0 - sy, sh));
+  const out = new Float32Array(tw * th * ch);
+  const xPlan = engAreaPlan(sw, tw), yPlan = engAreaPlan(sh, th);
+  // 평탄화한 열 계획 (중첩 배열 접근 제거 — quickjs에서 3배 이상 빠름)
+  let cTotal = 0;
+  for (let i = 0; i < tw; i++) cTotal += xPlan[i].length;
+  const cStart = new Int32Array(tw + 1), cIdx = new Int32Array(cTotal), cW = new Float32Array(cTotal);
+  {
+    let p = 0;
+    for (let i = 0; i < tw; i++) {
+      cStart[i] = p;
+      const it = xPlan[i];
+      for (let j = 0; j < it.length; j++) { cIdx[p] = it[j][0]; cW[p] = it[j][1]; p++; }
+    }
+    cStart[tw] = p;
+  }
+  const rowMap = new Array(sh);
+  const rowNorm = new Float32Array(th).fill(0);
+  for (let ty = 0; ty < th; ty++) { let n = 0; for (let i = 0; i < yPlan[ty].length; i++) n += yPlan[ty][i][1]; rowNorm[ty] = n > 0 ? n : 1; }
+  for (let gy = 0; gy < sh; gy++) {
+    const hits = [];
+    for (let ty = 0; ty < th; ty++) {
+      const items = yPlan[ty];
+      for (let i = 0; i < items.length; i++) if (items[i][0] === gy) { hits.push(ty, items[i][1] / rowNorm[ty]); break; }
+    }
+    rowMap[gy] = hits;
+  }
+  const tileRows = Math.max(24, Math.min(sh, 256));
+  const cvs = document.createElement('canvas');
+  const ctx = cvs.getContext('2d');
+  const rowAcc = new Float32Array(tw * ch);
+  for (let ty0 = 0; ty0 < sh; ty0 += tileRows) {
+    const tileH = Math.min(tileRows, sh - ty0);
+    cvs.width = sw; cvs.height = tileH;
+    ctx.drawImage(img, sx, sy + ty0, sw, tileH, 0, 0, sw, tileH); // 1:1 — 축소 없음
+    const px = ctx.getImageData(0, 0, sw, tileH).data;
+    for (let ry = 0; ry < tileH; ry++) {
+      rowAcc.fill(0);
+      const base = ry * sw * 4;
+      for (let i = 0; i < tw; i++) {
+        let a0 = 0, a1 = 0, a2 = 0, wsum = 0;
+        const j1 = cStart[i + 1];
+        for (let j = cStart[i]; j < j1; j++) {
+          const k = base + cIdx[j] * 4, w = cW[j];
+          if (rgb) { a0 += px[k] * w; a1 += px[k + 1] * w; a2 += px[k + 2] * w; }
+          else a0 += (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) * w;
+          wsum += w;
+        }
+        if (wsum <= 0) wsum = 1;
+        rowAcc[i * ch] = a0 / wsum;
+        if (rgb) { rowAcc[i * ch + 1] = a1 / wsum; rowAcc[i * ch + 2] = a2 / wsum; }
+      }
+      const gy = ty0 + ry, hits = rowMap[gy];
+      for (let hi = 0; hi < hits.length; hi += 2) {
+        const o = hits[hi] * tw * ch, w = hits[hi + 1];
+        for (let t = 0, tl = tw * ch; t < tl; t++) out[o + t] += rowAcc[t] * w;
+      }
+    }
+  }
+  cvs.width = 1; cvs.height = 1;
+  return out;
+}
 async function extractFeatures(src, targetSize = 260, maxPts = 140) {
   const cacheKey = `${targetSize}:${maxPts}::${src}`;
   if (featureCache.has(cacheKey)) return featureCache.get(cacheKey);
@@ -2029,19 +2133,12 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
       try {
         const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
         const scale = Math.min(1, targetSize / Math.max(w0, h0));
-        const c = document.createElement('canvas');
-        c.width = Math.max(24, Math.round(w0 * scale));
-        c.height = Math.max(24, Math.round(h0 * scale));
-        const w = c.width, h = c.height, ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        const rgba = ctx.getImageData(0, 0, w, h).data;
-        const rawG = new Float32Array(w * h);
+        const w = Math.max(24, Math.round(w0 * scale));
+        const h = Math.max(24, Math.round(h0 * scale));
+        const rawG = engAreaResample(img, w, h, {});
         let sumLuma = 0;
-        for (let k = 0; k < rawG.length; k++) {
-          const l = 0.299 * rgba[4 * k] + 0.587 * rgba[4 * k + 1] + 0.114 * rgba[4 * k + 2];
-          rawG[k] = l; sumLuma += l;
-        }
-        const meanLuma = sumLuma / rawG.length;
+        for (let k = 0; k < rawG.length; k++) sumLuma += rawG[k];
+        const meanLuma = sumLuma / rawG.length; 
 
         // Sharpness (Laplacian variance on center ROI)
         let lapSum = 0, lapSq = 0, lapCnt = 0;
@@ -2129,12 +2226,11 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
         points.forEach(pt => delete pt.px);
 
         // Center 6x6 Color & Edge Density Grid (Captures connector/IC layout)
-        const c2 = document.createElement('canvas'); c2.width = 8; c2.height = 8;
-        c2.getContext('2d').drawImage(img, w0 * 0.1, h0 * 0.1, w0 * 0.8, h0 * 0.8, 0, 0, 8, 8);
-        const d2 = c2.getContext('2d').getImageData(0, 0, 8, 8).data;
+        // v2.3.6: 결정론적 영역평균(8x8) — 캔버스 축소 커널에 따라 값이 흔들리지 않는다
+        const g8 = engAreaResample(img, 8, 8, { rgb: true, norm: true, sx: 0.1, sy: 0.1, sw: 0.8, sh: 0.8 });
         const grid = [];
-        for (let k = 0; k < d2.length; k += 4) grid.push(d2[k], d2[k + 1], d2[k + 2]);
-        c.width = 1; c.height = 1; c2.width = 1; c2.height = 1;
+        for (let k = 0; k < g8.length; k++) grid.push(Math.max(0, Math.min(255, Math.round(g8[k]))));
+
 
         const feat = { v: 2, size: targetSize, points, grid, aspect: Number((w0 / h0).toFixed(3)), lapVar: Math.round(lapVar), meanLuma: Math.round(meanLuma) };
         if (featureCache.size > 120) featureCache.clear();
@@ -2495,11 +2591,13 @@ async function resolveRoiTransform(cand) {
   const fr = withRoi[0];
   if (!fr) return null;
   const q = transformQuality(fr.transform);
-  if (q.ok) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
   const best = (cand.imgScores || []).slice().filter(x => x.transform).sort((a, b) => b.matches - a.matches)[0];
   if (!best || best.idx === fr.idx) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
   const qb = transformQuality(best.transform);
   if (!qb.ok) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+  // v2.3.6: 직접 변환이 품질 기준을 넘더라도, 같은 부품의 '최적 사진 + 상대변환'이
+  //  더 정확하면(재투영 오차가 더 작으면) 그쪽을 쓴다. (13개 조건 재촬영에서 직접 변환이
+  //  기준을 통과했지만 ROI가 0.29로 어긋난 사례 — 연결 변환이 0.78로 더 정확했다)
   try {
     const fA = cand.part.features?.[best.idx], fB = cand.part.features?.[fr.idx];
     if (!fA || !fB) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
@@ -2508,6 +2606,10 @@ async function resolveRoiTransform(cand) {
     const T = composeTransforms(best.transform, rel.transform);
     if (!T) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
     const qc = transformQuality({ rms: Math.max(qb.rms == null ? 0 : qb.rms, Number(rel.transform.rms) || 0), inliers: Math.min(qb.inliers, rel.matches) });
+    // 직접 변환과 연결 변환 중 재투영 오차가 더 작은 쪽을 쓴다 (동률이면 인라이어가 많은 쪽)
+    const useChain = !q.ok || qc.ok === false ? true :
+      (qc.rms != null && (q.rms == null || qc.rms < q.rms * 0.9 || (qc.rms <= q.rms && qc.inliers > q.inliers)));
+    if (!useChain) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
     return { idx: fr.idx, transform: T, chained: true, quality: qc };
   } catch {
     return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
@@ -2777,9 +2879,11 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       } catch {}
     }
 
-    // PCB 크롭 병행 비교 (상위 3개 후보만, 배경의 영향 제거)
+    // PCB 크롭 병행 비교 (배경의 영향 제거)
+    // v2.3.6: 상위 3개 → 8개로 확대하고, 기판끼리 비교가 이기면 공간 근거(spread/사분면)도 함께 가져온다.
+    //  (기존에는 일치점만 올리고 spread는 원본 사진 값이 남아, 같은 기판인데 구조 게이트에서 떨어졌다)
     if (scanPcbFeat && scores.length) {
-      for (const cand of scores.slice(0, 3)) {
+      for (const cand of scores.slice(0, 8)) {
         const p = cand.part;
         const idxList = (cand.imgScores || []).slice().sort((a, b) => b.matches - a.matches).slice(0, 4).map(x => x.idx);
         if (!idxList.length) idxList.push(cand.bestImgIdx);
@@ -2794,14 +2898,19 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           for (const s of tries) if (s.matches > win.matches || (s.matches === win.matches && s.total > win.total)) win = s;
           if (win.matches > pcbBest) { pcbBest = win.matches; pcbIdx = idx; pcbWin = win; }
         }
-        if (pcbIdx >= 0 && pcbBest >= cand.matches + 2) {
+        if (pcbIdx >= 0 && (pcbBest >= cand.matches + 2 || pcbBest >= IDENT.strongMinMatches)) {
           cand.matches = pcbBest;
           // D3: PCB 크롭 비교가 더 높은 일치를 찾으면 pointScore/total도 함께 갱신 (거리·배경 조건 때문에 "유사"에 머무는 문제 수정)
           if (pcbWin) {
             cand.pointScore = Math.max(cand.pointScore || 0, pcbWin.pointScore || 0);
             cand.total = Math.max(cand.total || 0, pcbWin.total || 0);
+            // v2.3.6: 기판 크롭끼리 비교한 결과의 공간 근거를 그대로 쓴다 (좌표계는 동일한 정규화 좌표)
+            if (pcbWin.spread != null) cand.spread = pcbWin.spread;
+            if (pcbWin.quadCover != null) cand.quadCover = pcbWin.quadCover;
+            if (pcbWin.inlierRatio != null) cand.inlierRatio = pcbWin.inlierRatio;
           }
           cand.pcbUsed = true;
+          cand.pcbImgIdx = pcbIdx;
           if (pcbIdx === cand.bestImgIdx) cand.pcbBoosted = true;
         }
       }
@@ -3616,96 +3725,155 @@ function roiGuidanceHtml(ev) {
 }
 
 // --- PCB (board) region detection: ignores table / clothes background ---
+// ===== v2.3.6: 기판(PCB) 영역 검출 강화 =====
+// 기존(v2.3.5) 문제: ①96px 축소를 캔버스 drawImage에 의존해 커널/GPU에 따라 블록 판정이 뒤집혔다.
+//  ②어두운 남색(앱 UI 여백·어두운 배경)을 '기판'으로 오인해 사진 전체를 크롭했다.
+//  ③빨간 뽁뽁이처럼 강한 배경색에서는 기판 성분이 배경과 붙어 bbox가 프레임 전체로 커졌다.
+// 개선: 결정론적 영역평균(128px) + PCB 색(green/blue/dark-neutral) 점수 + 3x3 스무딩/닫힘 +
+//  중앙 가중 성분 선택 + 채움률(fill) 신뢰도. 남색(UI 여백)은 명시적으로 제외한다.
+function pcbBoardScore(r, g, b, L) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  const sat = mx > 0 ? (mx - mn) / mx : 0;
+  // 남색/청회색(앱 UI 여백, 어두운 파란 배경) — 기판 아님
+  if (b > g + 8 && b > r + 14 && L < 110) return 0;
+  // 기판 코어 = 유색(녹색 PCB 우선, 청색 PCB 허용). 검정·회색(방열판/배경/테이블)은 코어가 아니다.
+  const green = (g > r + 6) && (g >= b - 4) && g > 34 && g < 238 ? 1 : 0;
+  const blue = (b > r + 14) && (b > g + 4) && L > 50 && L < 225 && sat > 0.18 ? 1 : 0;
+  return (green || blue) ? 1 : 0;
+}
+
 async function detectPcbCrop(src) {
   return new Promise(resolve => {
     const img = new Image();
     img.onload = () => {
       try {
         const W = img.naturalWidth || 1, H = img.naturalHeight || 1;
-        const gw = 96, gh = Math.max(24, Math.round((96 * H) / W));
-        const c = document.createElement('canvas'); c.width = gw; c.height = gh;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0, gw, gh);
-        const px = ctx.getImageData(0, 0, gw, gh).data;
-        const luma = new Float32Array(gw * gh);
-        for (let i = 0; i < gw * gh; i++) luma[i] = 0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2];
-        const boardPix = new Uint8Array(gw * gh);
-        for (let y = 0; y < gh; y++) {
-          for (let x = 0; x < gw; x++) {
-            const i = y * gw + x, k = 4 * i;
-            const r = px[k], g = px[k + 1], b = px[k + 2];
-            const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-            const L = luma[i];
-            const greenish = g > r + 9 && g > b + 9 && g > 42 && g < 220;
-            const bluish = b > r + 14 && b > g + 5 && b > 42 && b < 220;
-            const darkBoard = L < 80 && L > 15 && (mx - mn) > 10;
-            boardPix[i] = (greenish || bluish || darkBoard) ? 1 : 0;
-          }
+        const gw = 128, gh = Math.max(32, Math.round((128 * H) / W));
+        const px = engAreaResample(img, gw, gh, { rgb: true }); // 결정론적 영역평균
+        const luma = new Float32Array(gw * gh), score = new Float32Array(gw * gh);
+        for (let i = 0; i < gw * gh; i++) {
+          const r = px[3 * i], g = px[3 * i + 1], b = px[3 * i + 2];
+          const L = 0.299 * r + 0.587 * g + 0.114 * b;
+          luma[i] = L;
+          score[i] = pcbBoardScore(r, g, b, L);
         }
-        const BS = 6;
+        const BS = 4;
         const bw = Math.ceil(gw / BS), bh = Math.ceil(gh / BS);
-        const blk = new Uint8Array(bw * bh);
+        let blk = new Float32Array(bw * bh);
         for (let by = 0; by < bh; by++) {
           for (let bx = 0; bx < bw; bx++) {
-            let cnt = 0, tot = 0, edge = 0;
+            let sum = 0, tot = 0;
             for (let y = by * BS; y < Math.min(gh, by * BS + BS); y++) {
-              for (let x = bx * BS; x < Math.min(gw, bx * BS + BS); x++) {
-                const i = y * gw + x; tot++;
-                cnt += boardPix[i];
-                if (x > 0 && y > 0) {
-                  const gx = Math.abs(luma[i] - luma[i - 1]), gy = Math.abs(luma[i] - luma[i - gw]);
-                  if (gx + gy > 26) edge++;
-                }
-              }
+              for (let x = bx * BS; x < Math.min(gw, bx * BS + BS); x++) { sum += score[y * gw + x]; tot++; }
             }
-            const ratio = tot ? cnt / tot : 0, ed = tot ? edge / tot : 0;
-            blk[by * bw + bx] = (ratio >= 0.5 || (ratio >= 0.25 && ed >= 0.32)) ? 1 : 0;
+            blk[by * bw + bx] = tot ? sum / tot : 0;
           }
         }
-        // Largest connected component (4-neighbour)
+        // 3x3 스무딩 → 닫힘(방열판·커넥터 같은 비기판 영역으로 끊긴 기판을 잇는다)
+        const smooth = (a, thr) => {
+          const o = new Uint8Array(bw * bh);
+          for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+            let s = 0, n = 0;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+              const nx2 = x + dx, ny2 = y + dy;
+              if (nx2 < 0 || ny2 < 0 || nx2 >= bw || ny2 >= bh) continue;
+              s += a[ny2 * bw + nx2]; n++;
+            }
+            o[y * bw + x] = (s / n) >= thr ? 1 : 0;
+          }
+          return o;
+        };
+        let mask = smooth(blk, 0.30);
+        const dil = (m) => {
+          const o = new Uint8Array(bw * bh);
+          for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+            let v = 0;
+            for (let dy = -1; dy <= 1 && !v; dy++) for (let dx = -1; dx <= 1 && !v; dx++) {
+              const nx2 = x + dx, ny2 = y + dy;
+              if (nx2 >= 0 && ny2 >= 0 && nx2 < bw && ny2 < bh && m[ny2 * bw + nx2]) v = 1;
+            }
+            o[y * bw + x] = v;
+          }
+          return o;
+        };
+        const ero = (m) => {
+          const o = new Uint8Array(bw * bh);
+          for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+            let v = 1;
+            for (let dy = -1; dy <= 1 && v; dy++) for (let dx = -1; dx <= 1 && v; dx++) {
+              const nx2 = x + dx, ny2 = y + dy;
+              if (nx2 < 0 || ny2 < 0 || nx2 >= bw || ny2 >= bh || !m[ny2 * bw + nx2]) v = 0;
+            }
+            o[y * bw + x] = v;
+          }
+          return o;
+        };
+        mask = ero(dil(mask)); // 닫힘
+        // 연결 성분 — 가장 큰 성분 + 그와 맞먹는 성분들을 합친다.
+        //  (방열판·커넥터가 기판 코어를 좌우로 가르면 한쪽만 잡혀 크롭이 반쪽이 되는 문제 방지)
         const seen = new Uint8Array(bw * bh);
-        let bestBox = null, bestArea = 0;
+        const comps = [];
         for (let by = 0; by < bh; by++) {
           for (let bx = 0; bx < bw; bx++) {
             const s0 = by * bw + bx;
-            if (!blk[s0] || seen[s0]) continue;
+            if (!mask[s0] || seen[s0]) continue;
             const q = [s0]; seen[s0] = 1;
-            let area = 0, x0 = bx, x1 = bx, y0 = by, y1 = by;
+            let area = 0, sx2 = 0, sy2 = 0, x0 = bx, x1 = bx, y0 = by, y1 = by;
             while (q.length) {
               const cur = q.pop(); area++;
               const cy = Math.floor(cur / bw), cx = cur % bw;
+              sx2 += cx; sy2 += cy;
               if (cx < x0) x0 = cx; if (cx > x1) x1 = cx;
               if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
               const nb = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]];
-              for (const [nx, ny] of nb) {
-                if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
-                const ni = ny * bw + nx;
-                if (blk[ni] && !seen[ni]) { seen[ni] = 1; q.push(ni); }
+              for (let ni = 0; ni < 4; ni++) {
+                const nx2 = nb[ni][0], ny2 = nb[ni][1];
+                if (nx2 < 0 || ny2 < 0 || nx2 >= bw || ny2 >= bh) continue;
+                const k = ny2 * bw + nx2;
+                if (mask[k] && !seen[k]) { seen[k] = 1; q.push(k); }
               }
             }
-            if (area > bestArea) { bestArea = area; bestBox = { x0, x1, y0, y1 }; }
+            comps.push({ x0, x1, y0, y1, area, cx: sx2 / area / bw, cy: sy2 / area / bh });
           }
         }
-        if (!bestBox) return resolve(null);
-        const mX = 0.02, mY = 0.02;
-        let x = bestBox.x0 / bw - mX, y = bestBox.y0 / bh - mY;
-        let w = (bestBox.x1 + 1) / bw - bestBox.x0 / bw + mX * 2;
-        let h = (bestBox.y1 + 1) / bh - bestBox.y0 / bh + mY * 2;
+        if (!comps.length) return resolve(null);
+        let best = comps[0];
+        for (const c of comps) if (c.area * (1 - 0.4 * (Math.abs(c.cx - 0.5) + Math.abs(c.cy - 0.5))) >
+                                     best.area * (1 - 0.4 * (Math.abs(best.cx - 0.5) + Math.abs(best.cy - 0.5)))) best = c;
+        const merged = { x0: best.x0, x1: best.x1, y0: best.y0, y1: best.y1, area: best.area };
+        for (const c of comps) {
+          if (c === best || c.area < best.area * 0.25) continue;
+          merged.x0 = Math.min(merged.x0, c.x0); merged.x1 = Math.max(merged.x1, c.x1);
+          merged.y0 = Math.min(merged.y0, c.y0); merged.y1 = Math.max(merged.y1, c.y1);
+          merged.area += c.area;
+        }
+        best = merged;
+        const mX = 0.018, mY = 0.018;
+        let x = best.x0 / bw - mX, y = best.y0 / bh - mY;
+        let w = (best.x1 + 1) / bw - best.x0 / bw + mX * 2;
+        let h = (best.y1 + 1) / bh - best.y0 / bh + mY * 2;
         x = Math.max(0, x); y = Math.max(0, y);
         w = Math.min(1 - x, w); h = Math.min(1 - y, h);
         const areaN = w * h;
-        if (w < 0.14 || h < 0.10 || areaN < 0.12) return resolve(null);
-        // Board fills the frame: the whole photo is the PCB crop
-        const fullFrame = areaN > 0.92;
+        if (w < 0.14 || h < 0.10 || areaN < 0.10) return resolve(null);
+        // bbox 내부 기판 색 비율(채움률) — 낮으면 기판이 아니라 배경 덩어리일 가능성
+        let inSum = 0, inTot = 0;
+        for (let yy = Math.max(0, Math.floor(y * bh)); yy < Math.min(bh, Math.ceil((y + h) * bh)); yy++) {
+          for (let xx = Math.max(0, Math.floor(x * bw)); xx < Math.min(bw, Math.ceil((x + w) * bw)); xx++) { inSum += blk[yy * bw + xx]; inTot++; }
+        }
+        const fill = inTot ? inSum / inTot : 0;
+        if (fill < 0.18) return resolve(null);
+        // 기판이 프레임을 꽉 채운 경우(area≈1)에도 코어 색이 충분히 넓어야 인정한다
+        const fullFrame = areaN > 0.90 && fill > 0.45;
         if (fullFrame) { x = 0; y = 0; w = 1; h = 1; }
-        const sc = Math.min(1, 1100 / Math.max(W * w, H * h));
+        const sc = Math.min(1, 1400 / Math.max(W * w, H * h));
         const c2 = document.createElement('canvas');
         c2.width = Math.max(32, Math.round(W * w * sc));
         c2.height = Math.max(32, Math.round(H * h * sc));
         c2.getContext('2d').drawImage(img, Math.round(x * W), Math.round(y * H), Math.round(w * W), Math.round(h * H), 0, 0, c2.width, c2.height);
-        const dataUrl = c2.toDataURL('image/jpeg', 0.88);
-        c.width = 1; c.height = 1; c2.width = 1; c2.height = 1;
-        resolve({ dataUrl, box: { x, y, w, h }, areaRatio: Number((w * h).toFixed(3)), fullFrame });
+        const dataUrl = c2.toDataURL('image/jpeg', 0.9);
+        c2.width = 1; c2.height = 1;
+        resolve({ dataUrl, box: { x, y, w, h }, areaRatio: Number((w * h).toFixed(3)), fill: Number(fill.toFixed(2)), fullFrame });
       } catch { resolve(null); }
     };
     img.onerror = () => resolve(null);
@@ -3728,58 +3896,177 @@ async function pcbFeatureOf(src) {
 }
 
 // High-resolution, rotation-tolerant OCR crop builder
-function buildOcrCrop(dataUrl, deg = 0) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
-        const sx = Math.round(w0 * 0.06), sy = Math.round(h0 * 0.06);
-        const sw = Math.max(8, Math.round(w0 * 0.88)), sh = Math.max(8, Math.round(h0 * 0.88));
-        const sc = Math.min(1.8, 1400 / Math.max(sw, sh));
-        const dw = Math.max(32, Math.round(sw * sc)), dh = Math.max(32, Math.round(sh * sc));
-        const swap = deg === 90 || deg === 270;
-        const c = document.createElement('canvas');
-        c.width = swap ? dh : dw; c.height = swap ? dw : dh;
-        const ctx = c.getContext('2d');
-        ctx.filter = 'contrast(1.3) grayscale(1)';
-        ctx.translate(c.width / 2, c.height / 2);
-        ctx.rotate((deg * Math.PI) / 180);
-        ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-        const out = c.toDataURL('image/jpeg', 0.92);
-        c.width = 1; c.height = 1;
-        resolve(out);
-      } catch (err) { reject(err); }
-    };
-    img.onerror = () => reject(new Error('이미지 로드 실패'));
-    img.src = dataUrl;
-  });
+// ===== v2.3.6: 인쇄번호 고해상도 OCR =====
+// 기존(v2.3.5)은 사진 전체를 88%로 잘라 한 번에 OCR했다 → 기판이 화면의 절반만 차지하면
+//  글자 높이가 10px 안팎으로 줄어 XF.A311D2.A/B 같은 인쇄번호를 못 읽었다(2026-12-03 실측: "인쇄번호를 찾지 못했습니다").
+// 개선: ①기판 영역만 잘라 최대 1400px로 확대 ②가장 큰 흰 라벨(스티커) 영역을 3배 확대 ③기판 상단 띠(인쇄번호가 흔한 위치)
+//      를 각각 0°/180° 로 OCR하고, 인쇄번호 형태(XF.A311D2.B, PS-311D2.B-002 …)에 가장 잘 맞는 결과를 고른다.
+function engClahe(gray, w, h) {
+  // 간단한 대비 강화(전역 5~95% 스트레치 + 감마) — OCR 전처리
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[Math.min(255, Math.max(0, Math.round(gray[i])))]++;
+  let acc = 0, p5 = 0, p95 = 255;
+  const t5 = gray.length * 0.05, t95 = gray.length * 0.95;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= t5 && !p5) p5 = i; if (acc >= t95) { p95 = i; break; } }
+  const span = Math.max(12, p95 - p5);
+  const out = new Uint8ClampedArray(gray.length);
+  for (let i = 0; i < gray.length; i++) out[i] = Math.max(0, Math.min(255, (gray[i] - p5) * 255 / span));
+  return out;
 }
-
+function engCanvasFromGray(gray, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  const im = ctx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { const v = gray[i]; im.data[4 * i] = v; im.data[4 * i + 1] = v; im.data[4 * i + 2] = v; im.data[4 * i + 3] = 255; }
+  ctx.putImageData(im, 0, 0);
+  return c;
+}
+// 원본 픽셀에서 (정규화 box) 영역을 결정론적으로 잘라 회색조 캔버스로
+function engGrayCrop(img, box, maxSide, boost) {
+  const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
+  const sx = Math.max(0, Math.min(W0 - 2, Math.round(box.x * W0)));
+  const sy = Math.max(0, Math.min(H0 - 2, Math.round(box.y * H0)));
+  const sw = Math.max(2, Math.min(W0 - sx, Math.round(box.w * W0)));
+  const sh = Math.max(2, Math.min(H0 - sy, Math.round(box.h * H0)));
+  const sc = Math.min(4, maxSide / Math.max(sw, sh));
+  const tw = Math.max(24, Math.round(sw * sc)), th = Math.max(24, Math.round(sh * sc));
+  const rgb = engAreaResample(img, tw, th, { rgb: true, sx: sx, sy: sy, sw: sw, sh: sh });
+  const g = new Float32Array(tw * th);
+  for (let i = 0; i < tw * th; i++) g[i] = 0.299 * rgb[3 * i] + 0.587 * rgb[3 * i + 1] + 0.114 * rgb[3 * i + 2];
+  const gray = boost === false ? g : engClahe(g, tw, th);
+  return { canvas: engCanvasFromGray(gray, tw, th), w: tw, h: th };
+}
+async function buildOcrCrops(photoDataUrl) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('이미지 로드 실패')); i.src = photoDataUrl; });
+  const W0 = img.naturalWidth || 1, H0 = img.naturalHeight || 1;
+  let board = { x: 0, y: 0, w: 1, h: 1 };
+  try {
+    const pcb = await detectPcbCrop(photoDataUrl);
+    if (pcb && pcb.box && pcb.box.w * pcb.box.h >= 0.05 && pcb.box.w * pcb.box.h <= 0.999) board = pcb.box;
+  } catch {}
+  const crops = [];
+  // ① 기판 전체 (확대)
+  crops.push({ label: '기판 영역', box: board, maxSide: 1500 });
+  // ② 기판 상단 띠 — 인쇄번호 실크가 흔히 있는 위치
+  crops.push({ label: '기판 상단', box: { x: board.x, y: board.y, w: board.w, h: Math.max(0.10, board.h * 0.30) }, maxSide: 1500 });
+  // ③ 가장 큰 흰 라벨(스티커) — 제품 라벨/바코드
+  try {
+    const gw = 160, gh = Math.max(40, Math.round(160 * H0 / W0));
+    const rgb = engAreaResample(img, gw, gh, { rgb: true });
+    let best = null;
+    // 흰 픽셀 마스크 → 라벨 후보 박스
+    const isWhite = new Uint8Array(gw * gh);
+    for (let i = 0; i < gw * gh; i++) {
+      const r = rgb[3 * i], g = rgb[3 * i + 1], b = rgb[3 * i + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      isWhite[i] = (mx > 185 && (mx - mn) < 42) ? 1 : 0;
+    }
+    const step = 4;
+    for (let by = 0; by + step <= gh; by += 2) {
+      for (let bx = 0; bx + step <= gw; bx += 2) {
+        let c = 0;
+        for (let y = by; y < by + step; y++) for (let x = bx; x < bx + step; x++) c += isWhite[y * gw + x];
+        if (c / (step * step) > 0.9) {
+          const nb = { x: bx / gw, y: by / gh, w: step / gw, h: step / gh };
+          const wid = nb.w * W0, hei = nb.h * H0;
+          const ar = wid / Math.max(1, hei);
+          if (ar > 0.8 && ar < 14 && wid > W0 * 0.10) {
+            if (!best || nb.w * nb.h > best.w * best.h) best = nb;
+          }
+        }
+      }
+    }
+    if (best) {
+      const pad = 0.012;
+      crops.push({ label: '라벨', box: { x: Math.max(0, best.x - pad), y: Math.max(0, best.y - pad), w: Math.min(1, best.w + pad * 2), h: Math.min(1, best.h + pad * 2) }, maxSide: 1600 });
+    }
+  } catch {}
+  // 각 크롭을 0°/180° 캔버스로 만든다
+  const out = [];
+  for (const c of crops) {
+    let made;
+    try { made = engGrayCrop(img, c.box, c.maxSide); } catch { continue; }
+    out.push({ label: c.label, canvas: made.canvas, deg: 0 });
+    const rot = document.createElement('canvas'); rot.width = made.w; rot.height = made.h;
+    const rctx = rot.getContext('2d');
+    rctx.translate(made.w / 2, made.h / 2); rctx.rotate(Math.PI);
+    rctx.drawImage(made.canvas, -made.w / 2, -made.h / 2);
+    out.push({ label: c.label, canvas: rot, deg: 180 });
+  }
+  return out;
+}
+// 인쇄번호 정규화/패턴
+function normPrint(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function printKey(s) {
+  // 흔한 OCR 혼동 정리(0/O, 1/I, 5/S, 2/Z) — 계열 비교용
+  return normPrint(s).replace(/O/g, '0').replace(/I/g, '1').replace(/S/g, '5').replace(/Z/g, '2');
+}
+function findPrintTokens(text) {
+  const up = String(text || '').toUpperCase();
+  const raw = up.match(/[A-Z0-9][A-Z0-9._\-\/]{4,}/g) || [];
+  const seen = new Set(), out = [];
+  for (const t of raw) {
+    const n = normPrint(t);
+    if (n.length < 6 || n.length > 22) continue;
+    if (!/[A-Z]/.test(n) || !/\d/.test(n)) continue;
+    // 'XF.A311D2.B', 'PS-311D2.B-002' 같은 PCB 인쇄번호 형태 점수
+    let score = 0;
+    if (/^[A-Z]{2,4}\d{0,3}[A-Z]?\d{2,4}[A-Z]?\d*$/.test(n)) score += 3;
+    if (/D\d/.test(n)) score += 2;
+    if (/[A-Z]\.\d|\d\.[A-Z]/.test(t)) score += 1;
+    out.push({ raw: t, norm: n, key: printKey(n), score });
+    seen.add(n);
+  }
+  out.sort((a, b) => b.score - a.score || b.norm.length - a.norm.length);
+  return out.slice(0, 8);
+}
 async function runOcrOnPhoto(photoDataUrl, opts = {}) {
   if (!navigator.onLine) throw new Error('오프라인 상태');
   await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-  const rotations = opts.rotations || [0, 90, 180];
-  const deadline = Date.now() + (opts.timeLimitMs || 22000);
-  let best = '', bestScore = -1;
-  for (const deg of rotations) {
+  const deadline = Date.now() + (opts.timeLimitMs || 20000);
+  const crops = await buildOcrCrops(photoDataUrl);
+  let best = { text: '', score: -1, label: '' };
+  const tried = [];
+  for (const c of crops) {
     if (Date.now() > deadline) break;
-    let cropped;
-    try { cropped = await buildOcrCrop(photoDataUrl, deg); } catch { continue; }
+    const t0 = Date.now();
     try {
-      const ocrPromise = window.Tesseract.recognize(cropped, 'eng');
-      const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), Math.min(12000, Math.max(3000, deadline - Date.now()))));
+      const ocrPromise = window.Tesseract.recognize(c.canvas, 'eng');
+      const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), Math.min(9000, Math.max(2500, deadline - Date.now()))));
       const res = await Promise.race([ocrPromise, timeoutPromise]);
-      const text = res?.data?.text || '';
-      const tokenCount = (text.toUpperCase().match(/[A-Z0-9][A-Z0-9._-]{3,}/g) || []).length;
-      const score = tokenCount * 10 + text.length / 60;
-      if (score > bestScore) { bestScore = score; best = text; }
-    } catch {}
+      const text = (res && res.data && res.data.text) || '';
+      const toks = findPrintTokens(text);
+      const score = (toks.length ? toks[0].score * 10 + toks.length : 0) + Math.min(6, text.length / 120);
+      tried.push({ label: c.label, deg: c.deg, ms: Date.now() - t0, score: Number(score.toFixed(1)), tokens: toks.slice(0, 2).map(t => t.raw) });
+      if (score > best.score) best = { text, score, label: c.label + (c.deg ? ' 180°' : ''), tokens: toks };
+    } catch (e) { tried.push({ label: c.label, deg: c.deg, err: String(e && e.message || e) }); }
   }
-  if (bestScore < 0) throw new Error('OCR 시간 초과');
+  window.__fixaiOcrTried = tried;
+  if (best.score < 0) throw new Error('OCR 시간 초과');
+  if (best.tokens && best.tokens.length) best.text = best.text + ' ' + best.tokens.map(t => t.raw).join(' ');
   return best;
 }
-
+// OCR 결과와 등록 부품 인쇄번호 대조 (정확 일치 / 계열 일치·리비전 불일치 구분)
+function reconcileOcrPrint(text, pool, topPart) {
+  const toks = findPrintTokens(text);
+  if (!toks.length) return { tokens: [], exact: null, revision: null };
+  let exact = null, revision = null;
+  for (const p of pool) {
+    const pn = normPrint(p.number);
+    if (!pn || pn.length < 5) continue;
+    for (const t of toks) {
+      if (t.norm === pn || t.key === printKey(pn)) { exact = { part: p, token: t }; break; }
+      // 계열은 같고 마지막 리비전 글자만 다르면 '쌍둥이 보드' 후보
+      const a = printKey(pn), b = t.key;
+      if (a.length >= 7 && b.length >= 7) {
+        const aFam = a.slice(0, a.length - 1), bFam = b.slice(0, b.length - 1);
+        if (aFam === bFam && a.slice(-1) !== b.slice(-1)) revision = { part: p, token: t, registered: p.number };
+      }
+    }
+    if (exact) break;
+  }
+  return { tokens: toks, exact, revision };
+}
 async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasStrong = false) {
   const box = $('autoOcrBox');
   if (!box) return;
@@ -3787,28 +4074,38 @@ async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasSt
     box.textContent = '오프라인 상태라 OCR 자동 확인을 건너뛰었습니다 (이미지 스캔 결과 유지)';
     return;
   }
-  box.textContent = '🔍 보조 확인: PCB 인쇄번호 OCR 검사 중...';
+  box.textContent = '🔍 보조 확인: PCB 인쇄번호 OCR 검사 중... (기판·라벨 확대)';
   try {
-    const raw = await runOcrOnPhoto(photoDataUrl, { rotations: [0, 180], timeLimitMs: 16000 });
-    const cleaned = (raw || '').toUpperCase().replace(/[^A-Z0-9.-]/g, ' ');
+    const out = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 18000 });
     const pool = [...candidates, ...partsDB.filter(p => p.status !== 'pending' && !candidates.includes(p))];
-    const matched = pool.find(p => p.number && p.number.length >= 4 && cleaned.includes(p.number.toUpperCase()));
-    if (matched) {
-      if (topPart && matched.id !== topPart.id) {
-        box.innerHTML = `<span style="color:var(--err);font-weight:700">⚠️ OCR 충돌: 인쇄번호 "${esc(matched.number)}"는 다른 부품(${esc(matched.model)} · ${esc(matched.part)})을 가리킵니다. 이미지 비교 1순위는 ${esc(topPart.model)} · ${esc(topPart.part)}입니다. 실물 인쇄번호를 꼭 대조하세요.</span>`;
+    const rec = reconcileOcrPrint(out.text, pool, topPart);
+    const topTok = (rec.tokens[0] || {}).raw || '';
+    if (rec.exact) {
+      const m = rec.exact.part;
+      if (topPart && m.id !== topPart.id) {
+        box.innerHTML = `<span style="color:var(--err);font-weight:700">⚠️ OCR 충돌: 인쇄번호 "${esc(m.number)}"는 다른 부품(${esc(m.model)} · ${esc(m.part)})을 가리킵니다. 이미지 비교 1순위는 ${esc(topPart.model)} · ${esc(topPart.part)}입니다. 실물 인쇄번호를 꼭 대조하세요.</span>`;
         if (wasStrong) {
           const h = $('resultHeader');
           if (h) { h.className = 'result-header warn'; h.textContent = isAdmin ? '2. 유사 부품 발견 — OCR 충돌로 확정 보류' : '유사 부품 — 인쇄번호 대조 필요'; }
         }
       } else {
-        box.innerHTML = `<span style="color:var(--ok);font-weight:700">✓ OCR 교차 검증 일치: 인쇄번호 "${esc(matched.number)}" (${esc(matched.model)} · ${esc(matched.part)})</span>`;
+        box.innerHTML = `<span style="color:var(--ok);font-weight:700">✓ OCR 교차 검증 일치: 인쇄번호 "${esc(m.number)}" (${esc(m.model)} · ${esc(m.part)})</span>`;
       }
+    } else if (rec.revision) {
+      const r = rec.revision;
+      box.innerHTML = `<span style="color:var(--err);font-weight:700">⚠️ 인쇄번호 확인: OCR "${esc(r.token.raw)}" · 등록 부품(${esc(r.part.model)} · ${esc(r.part.part)})은 "${esc(r.registered)}" 입니다. 리비전이 다르므로 쌍둥이 보드일 수 있습니다 — 실물 인쇄번호를 대조하세요.</span>`;
+      if (wasStrong) {
+        const h = $('resultHeader');
+        if (h) { h.className = 'result-header warn'; h.textContent = isAdmin ? '2. 유사 부품 발견 — 인쇄번호 리비전 불일치' : '유사 부품 — 인쇄번호 대조 필요'; }
+      }
+    } else if (topTok) {
+      const topNum = topPart && topPart.number ? ` (1순위 등록 인쇄번호: ${esc(topPart.number)})` : '';
+      box.innerHTML = `<span style="color:var(--muted)">OCR 판독 인쇄번호 후보: <b>${esc(topTok)}</b>${topNum} — 일치하는 등록 인쇄번호가 없습니다. 실물과 대조해 주세요.</span>`;
     } else {
-      const tokens = cleaned.split(/\s+/).filter(t => t.length >= 5 && /[A-Z]/.test(t) && /\d/.test(t)).slice(0, 3);
-      box.textContent = tokens.length ? `OCR 판독 문자: ${tokens.join(', ')} (일치 인쇄번호 없음)` : 'OCR에서 뚜렷한 인쇄번호를 찾지 못했습니다 (이미지 스캔 결과 유지)';
+      box.textContent = 'OCR에서 뚜렷한 인쇄번호를 찾지 못했습니다 (이미지 스캔 결과 유지)';
     }
   } catch (err) {
-    if (box) box.textContent = `OCR 자동 확인 건너뜀 (${err?.message || '오류'}) — 이미지 스캔 결과 유지`;
+    if (box) box.textContent = `OCR 자동 확인 건너뜀 (${err && err.message ? err.message : '오류'}) — 이미지 스캔 결과 유지`;
   }
 }
 
