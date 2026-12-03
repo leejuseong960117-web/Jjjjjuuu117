@@ -5154,14 +5154,13 @@ async function buildPartMediaPayload(itemId, photoList) {
     const rois = (addRoisByPhotoId[pid] || []).map((r, k) => normRoi(r, k));
     const cleanRec = cleanedByPhotoId[pid];
 
-    // 1) 저장/업로드할 원본 결정
+    // 1) 저장/업로드할 원본 결정 (기존 Storage 경로는 재업로드하지 않는다)
     let originalDataUrl = null;   // dataURL로 확보된 원본 (있으면 이걸 올린다)
     if (cleanRec && !cleanRec.legacy) {
       const orig = await getPhotoOriginal(pid);
       if (orig && orig.startsWith('data:')) originalDataUrl = orig;
-    } else if (!cleanRec) {
-      if (src.startsWith('data:')) originalDataUrl = src;
-      else { const r = await resolveImageSrc(src); if (r && r.startsWith('data:')) originalDataUrl = r; }
+    } else if (!cleanRec && src.startsWith('data:')) {
+      originalDataUrl = src;
     }
     let keepLegacyImage = false;   // 구버전 등록본을 그대로 유지 (원본 없음)
     if (cleanRec && cleanRec.legacy) {
