@@ -748,8 +748,11 @@
         </div>
         <div class="roi-panel-actions">
           <button type="button" class="btn btn-danger" id="roiDeleteOne">선택 영역 삭제</button>
-          <button type="button" class="btn btn-secondary" id="roiClearAll">전체 초기화</button>
+          <button type="button" class="btn btn-secondary" id="roiResetAll">전체 초기화</button>
         </div>
+      </div>
+      <div id="roiAlwaysActions" style="display:grid;margin-top:8px">
+        <button type="button" class="btn btn-secondary" id="roiClearAll" style="min-height:40px;font-size:13px">🗑️ 이 사진의 영역 전체 초기화</button>
       </div>
       <p class="roi-hint">이동·확대 모드: 두 손가락 핀치 또는 ➖/➕ 버튼으로 확대, 한 손가락으로 이동합니다.</p>
     </div>
@@ -2554,6 +2557,15 @@ function roiBoxEl(r) {
   handle.addEventListener('pointerdown', e => roiBoxDown(e, r, 'resize'));
   return box;
 }
+function refreshThumbBadge(photoId) {
+  const i = addPhotoIds.indexOf(photoId);
+  if (i < 0) return;
+  const card = $('regThumbs').children[i];
+  if (!card) return;
+  const b = card.querySelector('.thumb-roi-badge');
+  const n = regRoiCount(photoId);
+  if (b) { b.textContent = `🎯 ${n}개`; b.classList.toggle('none', !n); }
+}
 function renderRoiBoxes() {
   const layer = $('roiLayer');
   layer.replaceChildren();
@@ -2613,6 +2625,7 @@ function roiAddRegion(x, y, w, h) {
   roiState.selId = r.id;
   renderRoiBoxes();
   renderRoiStrip();
+  refreshThumbBadge(roiState.photoId);
   saveDraft();
   recomputeRoiFeat(r).then(() => { if (roiState.photoId) saveDraft(); });
   toast(`"${r.label}" 영역 추가됨 (${list.length}개)`);
@@ -2770,18 +2783,20 @@ function roiBindHandlers() {
       if (i < 0) return;
       const removed = list.splice(i, 1)[0];
       roiState.selId = null;
-      renderRoiBoxes(); renderRoiStrip(); saveDraft();
+      renderRoiBoxes(); renderRoiStrip(); refreshThumbBadge(roiState.photoId); saveDraft();
       toast(`"${removed.label}" 영역을 삭제했습니다`);
     };
-    $('roiClearAll').onclick = async () => {
+    const clearAllForPhoto = async () => {
       const list = regRoiList(roiState.photoId);
       if (!list.length) return toast('초기화할 영역이 없습니다');
       if (!(await confirmAction('영역 전체 초기화', `이 사진의 핵심 영역 ${list.length}개를 모두 지울까요?`, '초기화', true))) return;
       list.length = 0;
       roiState.selId = null;
-      renderRoiBoxes(); renderRoiStrip(); saveDraft();
+      renderRoiBoxes(); renderRoiStrip(); refreshThumbBadge(roiState.photoId); saveDraft();
       toast('이 사진의 핵심 영역을 초기화했습니다');
     };
+    $('roiClearAll').onclick = clearAllForPhoto;
+    $('roiResetAll').onclick = clearAllForPhoto;
   }
 }
 
