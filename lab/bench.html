@@ -331,6 +331,58 @@ window.runFieldDecision = async function () {
     ad11Top1: ad11.filter(r => r.top === '7PAN-8G · AD보드 (안드로이드 11)').length };
 };
 
+// 규모(부품 100·500·1000)에서 초기 동기화 용량·후보 필터 동작·메모리 실측
+window.runScale = async function () {
+  const w = await window.appReady;
+  const data = await (await fetch('./bench.json')).json();
+  const baseFeats = [];
+  for (const p of data.parts) for (const f of (p.features || [])) if (f && f.points && f.points.length) baseFeats.push(f);
+  const jitter = (f, seed) => {
+    const c = { ...f, points: f.points.map((p, i) => ({ x: Math.min(1, Math.max(0, p.x + (((seed * 31 + i * 17) % 13) - 6) * 0.0008)), y: Math.min(1, Math.max(0, p.y + (((seed * 13 + i * 7) % 11) - 5) * 0.0008)), v: p.v })), grid: f.grid.map((z, i) => Math.max(0, Math.min(255, z + ((seed + i) % 7) - 3))) };
+    return c;
+  };
+  const makeParts = n => {
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+      const fs = [];
+      for (let k = 0; k < 5; k++) {
+        const seed = i * 7 + k;
+        fs.push({ ...jitter(baseFeats[(i + k) % baseFeats.length], seed), photoId: `q${i}_${k}`, rois: [] });
+      }
+      parts.push({ id: 'sp-' + i, model: 'M' + (i % 7), part: 'P' + i, images: [], thumbs: [], features: fs, status: 'approved', updated_at: '2026-12-03T00:00:00.000Z' });
+    }
+    return parts;
+  };
+  const mem = () => (performance && performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null);
+  const condSamples = await buildSamples(w, ['scan_01_original', 'scan_06_oblique', 'scan_07_distance', 'scan_09_mounted']);
+  const out = { baseFeats: baseFeats.length, heapStart: mem(), sizes: {}, rows: [] };
+  for (const n of [100, 200]) {
+    const t0 = performance.now();
+    const parts = makeParts(n);
+    const build = Math.round(performance.now() - t0);
+    const entries = w.featEntriesOf(parts);
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(parts.map(p => ({ features: p.features, thumbs: [] })))).length;
+    out.sizes[n] = { photos: n * 5, featuresJsonMB: Number((jsonBytes / 1e6).toFixed(2)), buildMs: build, heapMB: mem() };
+    let miss = 0, used = 0, totalMs = 0, keptSum = 0;
+    for (const s of condSamples) {
+      const tt = performance.now();
+      const stage = w.coarseSelectEntries(s.feat, entries);
+      const both = w.scoreEntriesBoth(s.feat, stage.entries);
+      totalMs += performance.now() - tt;
+      if (stage.mode === 'coarse') { used++; keptSum += stage.kept; const v = w.verdictOf(both.withClean); const trueId = parts[0].id; }
+    }
+    out.rows.push({ parts: n, photos: n * 5, mode: used ? 'coarse' : 'full', coarseUsedTimes: used, keptAvg: used ? Math.round(keptSum / used) : null, avgScanMs: Math.round(totalMs / condSamples.length), heapMB: mem() });
+  }
+  const t2 = performance.now();
+  for (let i = 0; i < 60; i++) w.compareFeats(baseFeats[i % baseFeats.length], baseFeats[(i + 1) % baseFeats.length]);
+  out.compareMs = Number(((performance.now() - t2) / 60).toFixed(2));
+  const sig = w.gridSignature(baseFeats[0]);
+  const t3 = performance.now();
+  for (let i = 0; i < 2000; i++) w.coarseScore(sig, baseFeats[i % baseFeats.length]);
+  out.coarseMs = Number(((performance.now() - t3) / 2000).toFixed(3));
+  return out;
+};
+
 // 핵심 영역(ROI) 일치율이 낮게 나오는 원인 분리: 질의 크롬(crop) 특징점 해상도 200 vs 260
 window.runRoiSize = async function () {
   const w = await window.appReady;
