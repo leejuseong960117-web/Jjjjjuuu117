@@ -2945,7 +2945,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           const d = ocrFix && ocrFix.decision;
           if (d && d.reorderId) {
             const k = scores.findIndex(s => s.part.id === d.reorderId);
-            if (k > 0) { const c = scores.splice(k, 1)[0]; scores.unshift(c); }
+            if (k > 0) { const c = scores.splice(k, 1)[0]; scores.unshift(c); ocrFix.reordered = true; }
           }
         }
       } catch { ocrFix = null; }
@@ -4195,9 +4195,12 @@ async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasSt
     }
     if (preNote === 'ocr-exact-other') {
       const m = rec.exact.part;
-      box.innerHTML = `<span style="color:var(--ok);font-weight:700">🔎 인쇄번호 대조로 1순위를 교정했습니다: 인쇄번호 "${esc(m.number)}" = ${esc(m.model)} · ${esc(m.part)}. 이미지 비교에서 1순위였던 부품 대신 이 부품으로 표시합니다. 단자·외형을 한 번 더 확인하세요.</span>`;
+      const moved = Boolean(pre && pre.reordered);
+      box.innerHTML = moved
+        ? `<span style="color:var(--ok);font-weight:700">🔎 인쇄번호 대조로 1순위를 교정했습니다: 인쇄번호 "${esc(m.number)}" = ${esc(m.model)} · ${esc(m.part)}. 이미지 비교에서 1순위였던 부품 대신 이 부품으로 표시합니다. 단자·외형을 한 번 더 확인하세요.</span>`
+        : `<span style="color:var(--ok);font-weight:700">✓ 인쇄번호 대조 일치: "${esc(m.number)}" = ${esc(m.model)} · ${esc(m.part)} (이미지 1순위와 같은 부품)</span>`;
       const h = $('resultHeader');
-      if (h) { h.className = 'result-header ok'; h.textContent = isAdmin ? '1. 확정 식별 — 인쇄번호 일치' : '인쇄번호 일치 — 이 부품으로 확인'; }
+      if (h && wasStrong) { h.className = 'result-header ok'; h.textContent = isAdmin ? '1. 확정 식별 — 인쇄번호 일치' : '인쇄번호 일치 — 이 부품으로 확인'; }
       return;
     }
     const topTok = (rec.tokens[0] || {}).raw || '';
