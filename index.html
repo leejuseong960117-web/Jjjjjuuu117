@@ -2220,7 +2220,9 @@ const IDENT = {
   // v2.3.3: '유사 후보'에도 절대적 구조 근거를 요구한다 (2026-12-03 실측으로 결정)
   //  근거: 다른 보드 쌈 378쌍 vs 같은 보드 쌈 150쌍 실측에서, 다른 보드의 일치점은 1~2사분면에 몰리고 spread(일치점 공간 범위) 중앙값 0.028,
   //       같은 보드(현장 사진)는 matches>=5일 때 quad>=3 또는 spread>=0.15를 만족했다. (조건: matches>=20이면 구조 근거가 이미 충분)
-  structFreeMatches: 20, structMinQuad: 3, structMinSpread: 0.15
+  structFreeMatches: 20, structMinQuad: 3, structMinSpread: 0.15,
+  // '유사 부품'으로 단정할 최소 일치점 수 (2026-12-03 실측: 다른 보드끼리 최대 8점, 같은 보드 정상 촬영은 9점 이상/확정 11점 이상)
+  minSimilarMatches: 9, roiCorroborate: 0.5
 };
 function structuralEvidenceOk(s) {
   if (!s) return false;
@@ -2589,6 +2591,13 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const roiVerdict = applyRoiVerdict({ strongMatch, candidateMatch, top, second, matchGap, partCount: scores.length }, roiEval);
     strongMatch = roiVerdict.strongMatch;
     candidateMatch = roiVerdict.candidateMatch;
+    // v2.3.3: 5~8점은 실측상 '다른 보드 우연 일치' 범위와 겹친다 → '유사 부품'으로 단정하지 않고 참고 후보로만 보여준다
+    //         (핵심 영역이 50% 이상 일치해 보강되면 예외로 후보 유지)
+    let refCandidate = null;
+    if (candidateMatch && top && top.matches < IDENT.minSimilarMatches && !(roiScore != null && roiScore >= IDENT.roiCorroborate)) {
+      candidateMatch = false;
+      refCandidate = top;
+    }
 
     // v2.3.1: 스캔 진단 로그 (1차 후보 필터 누락 검증·현장 문의 대응용, 메모리만·최대 30건)
     try {
@@ -2682,11 +2691,14 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     } else {
       const qualityIssue = qHints.length > 0;
       const gateNote = v.gateRejected ? `<div class="result-meta" style="color:var(--muted)">후보로 올라온 부품 ${v.gateRejected}개는 일치점의 공간 범위(구조 근거)가 부족해 제외했습니다 — 우연한 일치로 판단했습니다.</div>` : '';
+      const refNote = (typeof refCandidate !== 'undefined' && refCandidate)
+        ? `<div class="result-meta" style="margin-top:8px;padding:10px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;color:var(--muted)"><b>참고 후보(근거 부족):</b> ${esc(refCandidate.part.model)} · ${esc(refCandidate.part.part)} — 일치점 ${refCandidate.matches}개${roiScore != null ? ` · 핵심 영역 ${Math.round(roiScore * 100)}%` : ''}<br>일치 근거가 약해 '유사 부품'으로 확정하지 않았습니다. 이 부품이 맞는지 인쇄번호·단자를 실물로 대조하거나, 보드를 더 가까이 찍어 다시 스캔해 주세요.</div>`
+        : '';
       rHeader.className = 'result-header err';
       rHeader.textContent = qualityIssue ? '3. 식별 불가 — 촬영 품질 문제 가능' : '3. 식별 불가 — 미등록 부품 의심';
       rBody.innerHTML = qualityIssue
         ? `<p class="muted" style="margin:0 0 8px">사진 품질 때문에 비교가 어렵습니다 (일치 특징점 ${top.matches}개). 아래 촬영 안내대로 다시 찍어 주세요.</p><div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`
-        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top.matches}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>${gateNote}<div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
+        : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top ? top.matches : 0}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>${refNote}${gateNote}<div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
     }
 
     if (!isAutoFrame) {
