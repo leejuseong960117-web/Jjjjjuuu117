@@ -1967,41 +1967,36 @@ function compareFeats(a, b) {
   }
   let matches = 0, pointScore = 0, transform = null;
   if (a.points.length >= 6 && b.points.length >= 6) {
+    // v2.3.0 가속: 동일 알고리즘(전차원 + 상호 최근접) 유지, ** 연산 제거·for 루프 인라인화
     const dim = a.points[0].v.length;
-    const PRE = Math.min(dim, 8);
-    const distFull = (u, v) => { let s = 0; for (let i = 0; i < dim; i++) { const d = u.v[i] - v.v[i]; s += d * d; } return s / dim; };
-    const distPre = (u, v) => { let s = 0; for (let i = 0; i < PRE; i++) { const d = u.v[i] - v.v[i]; s += d * d; } return s; };
     const A = a.points, B = b.points;
     const nA = A.length, nB = B.length;
-    // v2.3.0 가속: 앞 8차원(prefix)으로 후보를 추린 뒤 전체 차원으로 검증 (960k→170k 연산/쌍)
     const back = new Int32Array(nB);
     for (let k = 0; k < nB; k++) {
-      const q = B[k];
+      const qv = B[k].v;
       let best = Infinity, idx = -1;
       for (let j = 0; j < nA; j++) {
-        const p = A[j];
+        const pv = A[j].v;
         let s = 0;
-        for (let i = 0; i < PRE; i++) { const d = p.v[i] - q.v[i]; s += d * d; }
+        for (let i = 0; i < dim; i++) { const d = pv[i] - qv[i]; s += d * d; }
+        s /= dim;
         if (s < best) { best = s; idx = j; }
       }
       back[k] = idx;
     }
     const pairs = [];
     for (let i = 0; i < nA; i++) {
-      const p = A[i];
-      let b1 = Infinity, b2 = Infinity, j1 = -1, j2 = -1;
+      const p = A[i], pv = p.v;
+      let first = Infinity, second = Infinity, k1 = -1;
       for (let k = 0; k < nB; k++) {
-        const q = B[k];
+        const qv = B[k].v;
         let s = 0;
-        for (let d = 0; d < PRE; d++) { const e = p.v[d] - q.v[d]; s += e * e; }
-        if (s < b1) { b2 = b1; j2 = j1; b1 = s; j1 = k; }
-        else if (s < b2) { b2 = s; j2 = k; }
+        for (let d = 0; d < dim; d++) { const e = pv[d] - qv[d]; s += e * e; }
+        s /= dim;
+        if (s < first) { second = first; first = s; k1 = k; }
+        else if (s < second) second = s;
       }
-      if (j1 < 0) continue;
-      let first = distFull(p, B[j1]);
-      let second = j2 >= 0 ? distFull(p, B[j2]) : Infinity;
-      if (second < first) { const t = first; first = second; second = t; const tj = j1; j1 = j2; j2 = tj; }
-      if (back[j1] === i && first < 0.56 && first < second * 0.84) pairs.push([p, B[j1]]);
+      if (k1 >= 0 && back[k1] === i && first < 0.56 && first < second * 0.84) pairs.push([p, B[k1]]);
     }
 
     if (a.v === 2 && b.v === 2 && pairs.length >= 4) {
