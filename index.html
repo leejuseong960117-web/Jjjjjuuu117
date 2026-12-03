@@ -6302,9 +6302,16 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const
   const v = verdictOf(arr);
   const roiEval = v.top ? (roiEvals.get(v.top.part.id) || null) : null;
   const rv = applyRoiVerdict({ strongMatch: v.strongMatch, candidateMatch: v.candidateMatch, top: v.top, second: v.second, matchGap: v.matchGap, partCount: v.partCount }, roiEval);
+  // v2.3.3: 현장과 같은 규칙 — 5~8점은 핵심 영역 보강이 없으면 '유사 후보'로 세지 않는다 (평가 수치를 현장과 일치시킴)
+  let candidateMatch = rv.candidateMatch;
+  let refCandidate = null;
+  if (candidateMatch && v.top && v.top.matches < IDENT.minSimilarMatches && !(rv.roiScore != null && rv.roiScore >= IDENT.roiCorroborate)) {
+    candidateMatch = false;
+    refCandidate = v.top;
+  }
   return {
     scores: (v.scores && v.scores.length ? v.scores : arr),
-    verdict: { ...v, strongMatch: rv.strongMatch, candidateMatch: rv.candidateMatch },
+    verdict: { ...v, strongMatch: rv.strongMatch, candidateMatch }, refCandidate,
     verdictBeforeRoi: v0,
     roiEval, roiScore: rv.roiScore, roiEvaluated: roiEvals.size,
     roiCoverage: Array.from(roiEvals.values()).filter(x => x).reduce((a, x) => ({ evaluated: a.evaluated + (x.evaluated || 0), total: a.total + (x.results || []).length }), { evaluated: 0, total: 0 })
