@@ -3164,6 +3164,11 @@ function regPhotoSrcById(photoId) {
   return i >= 0 ? addPhotos[i] : null;
 }
 async function regPhotoResolvedById(photoId) {
+  // 정리본이 있는 사진은 ROI·특징점이 원본 좌표계이므로 편집 화면도 원본을 보여준다
+  if (cleanedByPhotoId[photoId]) {
+    const orig = await getPhotoOriginal(photoId);
+    if (orig) return orig;
+  }
   const s = regPhotoSrcById(photoId);
   if (!s) return '';
   return s.startsWith('data:') ? s : await resolveImageSrc(s);
@@ -3228,8 +3233,10 @@ function renderRoiStrip() {
     b.setAttribute('aria-pressed', String(id === roiState.photoId));
     const img = document.createElement('img');
     img.alt = `사진 ${i + 1}`;
-    img.src = src.startsWith('data:') ? src : '';
-    if (!src.startsWith('data:')) resolveImageSrc(src).then(s => { if (s) img.src = s; });
+    if (cleanedByPhotoId[id]) {
+      getPhotoOriginal(id).then(orig => { if (orig) img.src = orig; });
+    } else if (src.startsWith('data:')) img.src = src;
+    if (!cleanedByPhotoId[id] && !src.startsWith('data:')) resolveImageSrc(src).then(s => { if (s) img.src = s; });
     const n = document.createElement('span'); n.className = 'n'; n.textContent = `${i + 1}`;
     b.append(img, n);
     const c = regRoiCount(id);
@@ -3276,7 +3283,7 @@ function renderRoiBoxes() {
   list.forEach(r => layer.append(roiBoxEl(r)));
   const n = list.length;
   const idx = addPhotoIds.indexOf(roiState.photoId);
-  $('roiHeadCount').textContent = `사진 ${idx + 1} / ${addPhotoIds.length} · 영역 ${n}개`;
+  $('roiHeadCount').textContent = `사진 ${idx + 1} / ${addPhotoIds.length} · 영역 ${n}개${cleanedByPhotoId[roiState.photoId] ? ' · 원본 기준' : ''}`;
   updateRoiSummary();
   renderRoiPanel();
 }
