@@ -175,6 +175,65 @@ window.runVariant = async function (keys) {
   return JSON.parse(JSON.stringify(res));
 };
 
+// 우연 일치/진짜 일치 분포 측정: 실제 보드 3종(AD13·AD11·T-CON) + 재촬영 변형 + 합성 기준 사진
+window.runEvidence = async function () {
+  const w = await window.appReady;
+  const data = await (await fetch('./bench.json')).json();
+  const testPart = data.parts.find(p => (p.features || []).length > 1);
+  const names = ['ad13_1804', 'ad11_1806', 'tcon_1847'];
+  const variants = ['base', 'rot', 'dark', 'far', 'persp', 'q50'];
+  const imgs = [];
+  for (const n of names) {
+    for (const v of variants) {
+      const dataUrl = await imgDataUrl('./field/' + n + '_' + v + '.jpg');
+      const feat = await w.extractFeatures(dataUrl, 260);
+      imgs.push({ id: n + ':' + v, board: n, kind: 'field', feat });
+    }
+  }
+  for (let i = 0; i < (testPart.features || []).length; i++) {
+    const f = testPart.features[i];
+    if (f && f.points && f.points.length) imgs.push({ id: 'syn:' + i, board: 'syn', kind: 'syn', feat: f });
+  }
+  const rows = [];
+  for (let i = 0; i < imgs.length; i++) {
+    for (let j = i + 1; j < imgs.length; j++) {
+      const A = imgs[i], B = imgs[j];
+      const s = w.compareFeats(A.feat, B.feat);
+      rows.push({
+        a: A.id, b: B.id, same: A.board === B.board ? 1 : 0,
+        matches: s.matches, pairs: s.pairCount, ir: Number((s.inlierRatio || 0).toFixed(3)),
+        spread: Number((s.spread || 0).toFixed(3)), quad: s.quadCover, res: s.meanResidual == null ? null : Number(s.meanResidual.toFixed(4)),
+        color: Number((s.colorScore || 0).toFixed(3)), asp: Number((s.aspectScore || 0).toFixed(3)), total: s.total
+      });
+    }
+  }
+  const q = (arr, p) => { if (!arr.length) return null; const a = arr.slice().sort((x, y) => x - y); const k = Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p))); return Number(a[k].toFixed(3)); };
+  const stat = arr => ({ n: arr.length, min: q(arr, 0), p10: q(arr, 0.1), p25: q(arr, 0.25), med: q(arr, 0.5), p75: q(arr, 0.75), p90: q(arr, 0.9), max: q(arr, 0.99) });
+  const groups = { same: rows.filter(r => r.same), cross: rows.filter(r => !r.same) };
+  const tconCross = rows.filter(r => !r.same && (r.a.startsWith('tcon') || r.b.startsWith('tcon')));
+  const out = {};
+  for (const [k, g] of Object.entries(groups)) {
+    out[k] = {
+      n: g.length,
+      matches: stat(g.map(r => r.matches)),
+      ir: stat(g.map(r => r.ir)),
+      spread: stat(g.map(r => r.spread)),
+      quad: stat(g.map(r => r.quad)),
+      color: stat(g.map(r => r.color)),
+      asp: stat(g.map(r => r.asp)),
+      hist: [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100].map((lo, idx, arr) => {
+        const hi = arr[idx + 1];
+        return { range: hi == null ? `${lo}+` : `${lo}-${hi - 1}`, n: g.filter(r => r.matches >= lo && (hi == null || r.matches < hi)).length };
+      })
+    };
+  }
+  out.tconCross = { n: tconCross.length, matches: stat(tconCross.map(r => r.matches)), ir: stat(tconCross.map(r => r.ir)), spread: stat(tconCross.map(r => r.spread)) };
+  out.crossHigh = rows.filter(r => !r.same && r.matches >= 4).sort((a, b) => b.matches - a.matches).slice(0, 40);
+  out.sameLow = rows.filter(r => r.same && r.matches < 11).sort((a, b) => a.matches - b.matches).slice(0, 30);
+  out.nImages = imgs.length;
+  return out;
+};
+
 // 핵심 영역(ROI) 일치율이 낮게 나오는 원인 분리: 질의 크롬(crop) 특징점 해상도 200 vs 260
 window.runRoiSize = async function () {
   const w = await window.appReady;

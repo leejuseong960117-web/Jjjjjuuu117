@@ -2090,6 +2090,7 @@ function compareFeats(a, b) {
     return { matches: 0, pointScore: 0, total: 0, versionMismatch: true };
   }
   let matches = 0, pointScore = 0, transform = null;
+  let pairCount = 0, inlierRatio = 0, spread = 0, quadCover = 0, meanResidual = null;
   if (a.points.length >= 6 && b.points.length >= 6) {
     // v2.3.0 가속: 동일 알고리즘(전차원 + 상호 최근접) 유지, ** 연산 제거·for 루프 인라인화
     const dim = a.points[0].v.length;
@@ -2132,6 +2133,7 @@ function compareFeats(a, b) {
       const isoPairs = pairs.map(([p, q]) => [toIso(p, aspA), toIso(q, aspB)]);
       // 2D Similarity RANSAC (Rotation + Scale + Translation)
       const nP = isoPairs.length;
+      pairCount = nP;
       const trials = Math.min(180, nP * 8);
       let bestTransform = null;
       for (let t = 0; t < trials; t++) {
@@ -2161,6 +2163,28 @@ function compareFeats(a, b) {
         }
       }
       if (bestTransform) transform = bestTransform;
+      // v2.3.3: 근거 지표 — 기하 일관성 비율·인라이어 공간 분포 (우연 일치 구분용)
+      if (bestTransform && matches > 0) {
+        const { ca, sa, tx, ty } = bestTransform;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, resSum = 0;
+        const quad = [0, 0, 0, 0];
+        for (const [pk, qk] of isoPairs) {
+          const px = ca * pk.x - sa * pk.y + tx;
+          const py = sa * pk.x + ca * pk.y + ty;
+          const dd = Math.hypot(px - qk.x, py - qk.y);
+          if (dd < 0.055) {
+            resSum += dd;
+            if (qk.x < minX) minX = qk.x; if (qk.x > maxX) maxX = qk.x;
+            if (qk.y < minY) minY = qk.y; if (qk.y > maxY) maxY = qk.y;
+            const qx = qk.x >= 0.5 ? 1 : 0, qy = qk.y >= 0.5 ? 1 : 0;
+            quad[qy * 2 + qx]++;
+          }
+        }
+        spread = (maxX > minX && maxY > minY) ? Math.max(0, (maxX - minX) * (maxY - minY)) : 0;
+        quadCover = quad.filter(v => v > 0).length;
+        meanResidual = matches ? resSum / matches : null;
+      }
+      inlierRatio = nP ? matches / nP : 0;
     } else {
       for (const [p, q] of pairs) {
         let n = 0;
@@ -2169,6 +2193,8 @@ function compareFeats(a, b) {
         }
         matches = Math.max(matches, n);
       }
+      pairCount = pairs.length;
+      inlierRatio = pairs.length ? matches / pairs.length : 0;
     }
     pointScore = Math.min(1, matches / Math.max(12, Math.min(a.points.length, b.points.length, 90)));
   }
@@ -2179,7 +2205,7 @@ function compareFeats(a, b) {
   const total = Math.round((pointScore * 0.78 + colorScore * 0.15 + aspectScore * 0.07) * 100);
   // v2.3.1(D9): 서로 다른 샘플링 크기(260 vs 340)끼리의 비교임을 호출자에게 알린다
   const scaleMismatch = Boolean(a.size && b.size && a.size !== b.size);
-  return { matches, pointScore, total, transform, scaleMismatch };
+  return { matches, pointScore, total, transform, scaleMismatch, pairCount, inlierRatio, spread, quadCover, meanResidual, colorScore, aspectScore };
 }
 
 // ===== v2.3.3: 판정 규칙 단일화 (현장 스캔과 관리자 자동 평가가 같은 기준을 쓰도록) =====
