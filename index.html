@@ -595,7 +595,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.3</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.4</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -1570,6 +1570,36 @@ async function verifyPartSaved(partId, iso) {
     return String(r.updated_at).slice(0, 19) === String(iso).slice(0, 19);
   } catch { return false; }
 }
+// v2.3.4 §6-4·5: 롤백 전에 "지금 이 경로가 실제로 쓰이고 있는지"를 서버 DB에 확인한다.
+//  - 내용 해시 경로(멱등 업로드)라서 같은 사진이 다른 저장·다른 기기에서 같은 경로를 쓴다.
+//  - 저장 응답이 유실된 상황에서 무조건 지우면, 방금 저장된 정상 원본이 사라질 수 있다.
+//  - 확인이 불가능하면(네트워크 오류) 삭제하지 않는다 — 고아 파일은 남지만 원본을 잃는 것보다 안전하다.
+async function serverReferencedPaths(partId) {
+  try {
+    const rows = await sbFetch(`/rest/v1/parts?id=eq.${encodeURIComponent(partId)}&select=images,thumbs`, { timeoutMs: 8000 });
+    if (!Array.isArray(rows)) return null;
+    const set = new Set();
+    for (const r of rows) {
+      for (const p of [].concat(r.images || [], r.thumbs || [])) {
+        if (typeof p === 'string' && p && !p.startsWith('data:')) set.add(p);
+      }
+    }
+    return set;
+  } catch { return null; }
+}
+async function safeRollbackUploads(paths, partId) {
+  const items = (paths || []).filter(p => typeof p === 'string' && p && !p.startsWith('data:'));
+  if (!items.length) return { ok: true, deleted: 0, kept: 0, reason: 'nothing' };
+  if (!isServerMode() || !isApprovedStaff()) return { ok: true, deleted: 0, kept: 0, reason: 'local' };
+  if (!navigator.onLine) return { ok: false, deleted: 0, kept: items.length, reason: 'offline' };
+  const refs = partId ? await serverReferencedPaths(partId) : null;
+  if (!refs) return { ok: false, deleted: 0, kept: items.length, reason: 'unverified' };
+  const safe = items.filter(p => !refs.has(p));
+  const keptByRef = items.length - safe.length;
+  if (!safe.length) return { ok: true, deleted: 0, kept: keptByRef, reason: 'all-referenced' };
+  const ok = await rollbackStorageImages(safe);
+  return { ok, deleted: ok ? safe.length : 0, kept: keptByRef + (ok ? 0 : safe.length), reason: ok ? 'done' : 'delete-failed' };
+}
 function reportSaveResult(ok) {
   const alertEl = $('saveAlert');
   if (ok) {
@@ -2083,6 +2113,132 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
   });
 }
 
+// ===== v2.3.4: 변환 재적합·품질 지표 =====
+// 기존 RANSAC은 '인라이어 개수'만 최대화하고 그 표본의 변환을 그대로 썼다.
+// 그 변환은 전역 판정에는 충분하지만 핵심 영역(ROI)처럼 작은 영역을 투영하면 수 % 오차가
+// 영역 폭의 10%를 넘어 크롭이 어긋난다(2026-12-03 측정: ROI 일치율 0.09~0.19).
+// → 인라이어 전체로 유사/아핀/호모그래피를 다시 적합해 재투영 오차를 줄이고, 품질을 함께 돌려준다.
+function engLsq(A, b) {
+  const n = A[0].length;
+  const M = [];
+  for (let i = 0; i < n; i++) {
+    const row = new Array(n + 1).fill(0);
+    for (let j = 0; j < n; j++) {
+      let s = 0;
+      for (let k = 0; k < A.length; k++) s += A[k][i] * A[k][j];
+      row[j] = s;
+    }
+    let s2 = 0;
+    for (let k = 0; k < A.length; k++) s2 += A[k][i] * b[k];
+    row[n] = s2;
+    M.push(row);
+  }
+  for (let col = 0; col < n; col++) {
+    let piv = col, best = Math.abs(M[col][col]);
+    for (let r = col + 1; r < n; r++) { const v = Math.abs(M[r][col]); if (v > best) { best = v; piv = r; } }
+    if (best < 1e-12) return null;
+    if (piv !== col) { const t = M[col]; M[col] = M[piv]; M[piv] = t; }
+    const p = M[col][col];
+    for (let c = col; c <= n; c++) M[col][c] /= p;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = M[r][col];
+      if (!f) continue;
+      for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
+    }
+  }
+  return M.map(r => r[n]);
+}
+// 4파라미터 유사변환: u = ca*x - sa*y + tx, v = sa*x + ca*y + ty
+function engFitSimilarity(ps) {
+  if (ps.length < 2) return null;
+  const A = [], b = [];
+  for (const p of ps) { A.push([p.x, -p.y, 1, 0]); b.push(p.u); A.push([p.y, p.x, 0, 1]); b.push(p.v); }
+  const s = engLsq(A, b);
+  return s && s.every(Number.isFinite) ? { ca: s[0], sa: s[1], tx: s[2], ty: s[3] } : null;
+}
+// 6파라미터 아핀: [a,b,c,d,e,f] (u=ax+by+c, v=dx+ey+f)
+function engFitAffine(ps) {
+  if (ps.length < 3) return null;
+  const A = [], bu = [], bv = [];
+  for (const p of ps) { A.push([p.x, p.y, 1]); bu.push(p.u); bv.push(p.v); }
+  const su = engLsq(A, bu), sv = engLsq(A, bv);
+  if (!su || !sv) return null;
+  const m = [su[0], su[1], su[2], sv[0], sv[1], sv[2]];
+  return m.every(Number.isFinite) ? m : null;
+}
+// 9계수 호모그래피(정규화 DLT): u=(h0x+h1y+h2)/(h6x+h7y+h8), v=(h3x+h4y+h5)/(...)
+function engFitHomography(ps) {
+  if (ps.length < 4) return null;
+  const n = ps.length;
+  let mx = 0, my = 0, mu = 0, mv = 0;
+  for (const p of ps) { mx += p.x; my += p.y; mu += p.u; mv += p.v; }
+  mx /= n; my /= n; mu /= n; mv /= n;
+  let sx = 0, sy = 0, su = 0, sv = 0;
+  for (const p of ps) { sx += Math.abs(p.x - mx); sy += Math.abs(p.y - my); su += Math.abs(p.u - mu); sv += Math.abs(p.v - mv); }
+  sx = sx / n || 1; sy = sy / n || 1; su = su / n || 1; sv = sv / n || 1;
+  const A = [], b = [];
+  for (const p of ps) {
+    const x = (p.x - mx) / sx, y = (p.y - my) / sy, u = (p.u - mu) / su, v = (p.v - mv) / sv;
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const h = engLsq(A, b);
+  if (!h || !h.every(Number.isFinite)) return null;
+  const Hn = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+  const T1 = [1 / sx, 0, -mx / sx, 0, 1 / sy, -my / sy, 0, 0, 1];
+  const T2 = [su, 0, mu, 0, sv, mv, 0, 0, 1];
+  const mul = (P, Q) => {
+    const R = new Array(9).fill(0);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      let s = 0;
+      for (let k = 0; k < 3; k++) s += P[i * 3 + k] * Q[k * 3 + j];
+      R[i * 3 + j] = s;
+    }
+    return R;
+  };
+  const H = mul(T2, mul(Hn, T1));
+  if (!H.every(Number.isFinite) || Math.abs(H[8]) < 1e-12) return null;
+  const k = H[8];
+  return H.map(v => v / k);
+}
+function engApplyH3(H, x, y) {
+  if (!H) return null;
+  const den = H[6] * x + H[7] * y + H[8];
+  if (!Number.isFinite(den) || Math.abs(den) < 1e-9) return null;
+  return { x: (H[0] * x + H[1] * y + H[2]) / den, y: (H[3] * x + H[4] * y + H[5]) / den };
+}
+function engInvertH3(H) {
+  if (!H) return null;
+  const [a, b, c, d, e, f, g, h, i] = H;
+  const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  const inv = [A / det, (c * h - b * i) / det, (b * f - c * e) / det,
+    B / det, (a * i - c * g) / det, (c * d - a * f) / det,
+    C / det, (b * g - a * h) / det, (a * e - b * d) / det];
+  return inv.every(Number.isFinite) ? inv : null;
+}
+function engInvertAffine(m) {
+  if (!m) return null;
+  const [a, b, c, d, e, f] = m;
+  const det = a * e - b * d;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  const ia = e / det, ib = -b / det, id = -d / det, ie = a / det;
+  return [ia, ib, -(ia * c + ib * f), id, ie, -(id * c + ie * f)];
+}
+function engRms(ps, fn) {
+  if (!ps.length) return null;
+  let s = 0, m = 0;
+  for (const p of ps) {
+    const q = fn(p);
+    if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+    s += (q.x - p.u) ** 2 + (q.y - p.v) ** 2;
+    m++;
+  }
+  return m ? Math.sqrt(s / m) : null;
+}
+
 function compareFeats(a, b) {
   if (!a || !b || !Array.isArray(a.points) || !Array.isArray(b.points)) return { matches: 0, pointScore: 0, total: 0 };
   // Compatibility check: if descriptor length mismatches (v1 81-dim vs v2 49-dim), return 0 so caller falls back or re-extracts
@@ -2168,12 +2324,14 @@ function compareFeats(a, b) {
         const { ca, sa, tx, ty } = bestTransform;
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, resSum = 0;
         const quad = [0, 0, 0, 0];
+        const inlPts = [];
         for (const [pk, qk] of isoPairs) {
           const px = ca * pk.x - sa * pk.y + tx;
           const py = sa * pk.x + ca * pk.y + ty;
           const dd = Math.hypot(px - qk.x, py - qk.y);
           if (dd < 0.055) {
             resSum += dd;
+            inlPts.push({ x: pk.x, y: pk.y, u: qk.x, v: qk.y });
             if (qk.x < minX) minX = qk.x; if (qk.x > maxX) maxX = qk.x;
             if (qk.y < minY) minY = qk.y; if (qk.y > maxY) maxY = qk.y;
             const qx = qk.x >= 0.5 ? 1 : 0, qy = qk.y >= 0.5 ? 1 : 0;
@@ -2183,6 +2341,37 @@ function compareFeats(a, b) {
         spread = (maxX > minX && maxY > minY) ? Math.max(0, (maxX - minX) * (maxY - minY)) : 0;
         quadCover = quad.filter(v => v > 0).length;
         meanResidual = matches ? resSum / matches : null;
+
+        // ===== v2.3.4: 인라이어 전체로 변환을 재적합하고 모델·품질을 기록 =====
+        // RANSAC 표본 변환은 '인라이어 개수'만 최대화한 것이라 표본 2점의 잡음이 그대로 남고,
+        // 핵심 영역(ROI)을 투영할 때 그 잔차가 영역 폭 대비 커진다 → 재적합으로 줄인다.
+        if (inlPts.length >= 3) {
+          const Ts = engFitSimilarity(inlPts);
+          const Ta = inlPts.length >= 6 ? engFitAffine(inlPts) : null;
+          const Th = inlPts.length >= 10 ? engFitHomography(inlPts) : null;
+          const simOf = p => ({ x: ca * p.x - sa * p.y + tx, y: sa * p.x + ca * p.y + ty });
+          const fnS = Ts ? (p => ({ x: Ts.ca * p.x - Ts.sa * p.y + Ts.tx, y: Ts.sa * p.x + Ts.ca * p.y + Ts.ty })) : null;
+          const fnA = Ta ? (p => ({ x: Ta[0] * p.x + Ta[1] * p.y + Ta[2], y: Ta[3] * p.x + Ta[4] * p.y + Ta[5] })) : null;
+          const fnH = Th ? (p => engApplyH3(Th, p.x, p.y)) : null;
+          const rms0 = engRms(inlPts, simOf);
+          const rmsS = fnS ? engRms(inlPts, fnS) : null;
+          const rmsA = fnA ? engRms(inlPts, fnA) : null;
+          const rmsH = fnH ? engRms(inlPts, fnH) : null;
+          let model = 'sim', rms = rmsS != null ? rmsS : rms0;
+          if (rmsA != null && rmsA < (rms != null ? rms : 1) * 0.9) { model = 'aff'; rms = rmsA; }
+          // 호모그래피는 파라미터가 많아 같은 인라이어에서 항상 rms가 낮다 → 20% 이상 개선 + 인라이어 12개 이상만 채택
+          if (rmsH != null && inlPts.length >= 12 && rmsH < (rms != null ? rms : 1) * 0.8) { model = 'hom'; rms = rmsH; }
+          transform = {
+            ca: Ts ? Ts.ca : ca, sa: Ts ? Ts.sa : sa, tx: Ts ? Ts.tx : tx, ty: Ts ? Ts.ty : ty,
+            scale: Ts ? Math.hypot(Ts.ca, Ts.sa) : bestTransform.scale, aspA, aspB,
+            model, rms: rms == null ? null : Number(rms.toFixed(5)), rms0: rms0 == null ? null : Number(rms0.toFixed(5)),
+            rmsSim: rmsS == null ? null : Number(rmsS.toFixed(5)), rmsAff: rmsA == null ? null : Number(rmsA.toFixed(5)),
+            rmsHom: rmsH == null ? null : Number(rmsH.toFixed(5)), inliers: inlPts.length,
+            H: model === 'hom' ? Th : null, A: model === 'aff' ? Ta : null,
+            // 모델별 비교용 원본 계수 (관리자 평가에서 유사/아핀/호모그래피 품질을 나란히 보여줌)
+            cand: { sim: Ts ? [Ts.ca, Ts.sa, Ts.tx, Ts.ty] : null, aff: Ta || null, hom: Th || null }
+          };
+        }
       }
       inlierRatio = nP ? matches / nP : 0;
     } else {
@@ -2222,7 +2411,11 @@ const IDENT = {
   //       같은 보드(현장 사진)는 matches>=5일 때 quad>=3 또는 spread>=0.15를 만족했다. (조건: matches>=20이면 구조 근거가 이미 충분)
   structFreeMatches: 20, structMinQuad: 3, structMinSpread: 0.15,
   // '유사 부품'으로 단정할 최소 일치점 수 (2026-12-03 실측: 다른 보드끼리 최대 8점, 같은 보드 정상 촬영은 9점 이상/확정 11점 이상)
-  minSimilarMatches: 9, roiCorroborate: 0.5
+  minSimilarMatches: 9, roiCorroborate: 0.5,
+  // v2.3.4: 핵심 영역(ROI) 근거를 판정에 쓰려면 그 투영에 쓴 변환이 믿을 만해야 한다.
+  //  실측(2026-12-03): ROI 사진의 변환이 약한(인라이어 2~15) 경우 크롭이 어긋나
+  //  같은 보드도 ROI 0.07~0.19가 나왔다 → 품질 미달이면 ROI로 강등하지 않는다.
+  roiMinInliers: 11, roiMaxRms: 0.012, roiChainMinMatches: 11
 };
 function structuralEvidenceOk(s) {
   if (!s) return false;
@@ -2232,6 +2425,61 @@ function structuralEvidenceOk(s) {
   // 사분면 수(quad)만 보는 조건은 T-CON 실제 스캔(5점·3/4분면)을 통과시켜 부적합 — spread 단독 기준이 더 정확했다.
   return (Number(s.spread) || 0) >= IDENT.structMinSpread;
 }
+// ===== v2.3.4: 변환 품질 판정 · ROI 사진↔최적 사진 연결 =====
+function transformQuality(T) {
+  if (!T) return { ok: false, rms: null, inliers: 0 };
+  const rms = Number(T.rms), inl = Number(T.inliers || 0);
+  if (!Number.isFinite(rms)) return { ok: inl >= IDENT.roiMinInliers, rms: null, inliers: inl };
+  return { ok: inl >= IDENT.roiMinInliers && rms <= IDENT.roiMaxRms, rms, inliers: inl };
+}
+function transformToH3(T) {
+  if (!T) return null;
+  if (Array.isArray(T.H) && T.H.length === 9) return T.H.slice();
+  if (Array.isArray(T.A) && T.A.length === 6) return [T.A[0], T.A[1], T.A[2], T.A[3], T.A[4], T.A[5], 0, 0, 1];
+  return [T.ca, -T.sa, T.tx, T.sa, T.ca, T.ty, 0, 0, 1];
+}
+// T1: scan→A, T2: A→B 를 합쳐 scan→B 변환을 만든다 (등방 좌표라 합성이 성립)
+function composeTransforms(T1, T2) {
+  const H1 = transformToH3(T1), H2 = transformToH3(T2);
+  if (!H1 || !H2) return null;
+  const H = new Array(9).fill(0);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    let s = 0;
+    for (let k = 0; k < 3; k++) s += H2[i * 3 + k] * H1[k * 3 + j];
+    H[i * 3 + j] = s;
+  }
+  if (!H.every(Number.isFinite) || Math.abs(H[8]) < 1e-12) return null;
+  const k = H[8];
+  const Hn = H.map(v => v / k);
+  return { model: 'hom', H: Hn, ca: Hn[0], sa: Hn[3], tx: Hn[2], ty: Hn[5], scale: Math.hypot(Hn[0], Hn[3]), aspA: T1.aspA, aspB: T2.aspB };
+}
+// ROI가 지정된 사진의 변환이 약하면, 같은 부품의 가장 잘 맞는 사진 변환 + 두 사진의 상대변환으로 연결한다.
+async function resolveRoiTransform(cand) {
+  if (!cand) return null;
+  const withRoi = (cand.imgScores || []).filter(x => x.transform && roisOf(cand.part, x.idx).some(r => r && r.feat));
+  withRoi.sort((a, b) => b.matches - a.matches);
+  const fr = withRoi[0];
+  if (!fr) return null;
+  const q = transformQuality(fr.transform);
+  if (q.ok) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+  const best = (cand.imgScores || []).slice().filter(x => x.transform).sort((a, b) => b.matches - a.matches)[0];
+  if (!best || best.idx === fr.idx) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+  const qb = transformQuality(best.transform);
+  if (!qb.ok) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+  try {
+    const fA = cand.part.features?.[best.idx], fB = cand.part.features?.[fr.idx];
+    if (!fA || !fB) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+    const rel = compareFeats(fA, fB);
+    if (rel.matches < IDENT.roiChainMinMatches || !rel.transform) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+    const T = composeTransforms(best.transform, rel.transform);
+    if (!T) return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+    const qc = transformQuality({ rms: Math.max(qb.rms == null ? 0 : qb.rms, Number(rel.transform.rms) || 0), inliers: Math.min(qb.inliers, rel.matches) });
+    return { idx: fr.idx, transform: T, chained: true, quality: qc };
+  } catch {
+    return { idx: fr.idx, transform: fr.transform, chained: false, quality: q };
+  }
+}
+
 function verdictOf(scores) {
   const top = scores[0] || null, second = scores[1] || null;
   if (!top) return { top: null, second: null, partCount: 0, matchGap: 0, ratioGap: 0, closeSecond: false, strongMatch: false, candidateMatch: false, scores, gateRejected: 0 };
@@ -2261,10 +2509,11 @@ function verdictOf(scores) {
   const closeSecond = Boolean(s2 && s2.matches >= IDENT.closeSecondMinMatches && structuralEvidenceOk(s2) && (gap2 <= IDENT.closeSecondGap || rgap2 < IDENT.closeSecondRatio));
   return { top: t2, second: s2, partCount: arr.length, matchGap: gap2, ratioGap: rgap2, closeSecond, strongMatch, candidateMatch, scores: arr, gateRejected };
 }
-function applyRoiVerdict(v, roiEval) {
+function applyRoiVerdict(v, roiEval, qualityOk) {
   const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
   let strongMatch = v.strongMatch, candidateMatch = v.candidateMatch;
-  if (strongMatch && roiEval && roiEval.evaluated >= 1 && roiScore != null) {
+  // v2.3.4: 변환 품질이 미달이면 핵심 영역 불일치는 '다른 부품' 근거가 될 수 없다 → 강등하지 않는다
+  if (qualityOk !== false && strongMatch && roiEval && roiEval.evaluated >= 1 && roiScore != null) {
     const coverage = roiEval.evaluated / Math.max(1, roiEval.results.length);
     const demoteThr = roiEval.evaluated === 1 ? IDENT.roiDemoteOne : (coverage < 0.6 ? IDENT.roiDemoteCoverageLow : IDENT.roiDemoteDefault);
     if (roiScore < demoteThr) { strongMatch = false; candidateMatch = true; }
@@ -2274,7 +2523,7 @@ function applyRoiVerdict(v, roiEval) {
       (v.top.pointScore || 0) >= IDENT.strongMinPoint && v.matchGap >= IDENT.promoteMinGap) {
     strongMatch = true;
   }
-  return { strongMatch, candidateMatch, roiScore };
+  return { strongMatch, candidateMatch, roiScore, roiGate: qualityOk === false ? 'low-quality-transform' : null };
 }
 
 // ===== v2.3.0: 1차 코스 필터 (저장된 grid 8×8×3 → 4×4×3 회전 불변 서명) =====
@@ -2537,22 +2786,15 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     }
 
     // 핵심 구분 영역은 "가장 잘 맞는 사진"이 아니라 "영역이 지정된 사진 중 가장 잘 맞는 사진"의 기하학 변환으로 비교한다
-    function pickRoiFrame(cand) {
-      if (!cand) return null;
-      const withRoi = (cand.imgScores || []).filter(x => x.transform && roisOf(cand.part, x.idx).some(r => r && r.feat));
-      withRoi.sort((a, b) => b.matches - a.matches);
-      if (withRoi.length) return withRoi[0];
-      return null;
-    }
+    // v2.3.4: 그 사진의 변환이 약하면 같은 부품의 최적 사진 변환 + 상대변환으로 연결하고, 품질을 함께 기록한다
     const roiEvals = new Map();
     const evalCandRoi = async cand => {
       if (!cand || roiEvals.has(cand.part.id)) return roiEvals.get(cand.part.id) || null;
-      const fr = pickRoiFrame(cand);
-      const idx = fr ? fr.idx : cand.bestImgIdx;
-      const tr = fr ? fr.transform : cand.transform;
-      if (!tr) return null;
+      const res = await resolveRoiTransform(cand);
+      if (!res || !res.transform) return null;
       try {
-        const ev = await evaluatePartRois(cand.part, idx, photoDataUrl, scanAspect, tr);
+        const ev = await evaluatePartRois(cand.part, res.idx, photoDataUrl, scanAspect, res.transform);
+        if (ev) { ev.quality = res.quality; ev.chained = res.chained; }
         roiEvals.set(cand.part.id, ev);
         return ev;
       } catch { return null; }
@@ -2588,7 +2830,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const roiEvalSecond = (second && second.part.id !== top.part.id) ? (roiEvals.get(second.part.id) || null) : null;
     const roiScore = roiEval && roiEval.score != null ? roiEval.score : null;
     // 유사 보드 오인식 방지(확정 강등) + 핵심 영역 강일치 승격 — 규칙은 applyRoiVerdict() 한 곳에 있다
-    const roiVerdict = applyRoiVerdict({ strongMatch, candidateMatch, top, second, matchGap, partCount: scores.length }, roiEval);
+    const roiVerdict = applyRoiVerdict({ strongMatch, candidateMatch, top, second, matchGap, partCount: scores.length }, roiEval, roiEval && roiEval.quality ? roiEval.quality.ok : undefined);
     strongMatch = roiVerdict.strongMatch;
     candidateMatch = roiVerdict.candidateMatch;
     // v2.3.3: 5~8점은 실측상 '다른 보드 우연 일치' 범위와 겹친다 → '유사 부품'으로 단정하지 않고 참고 후보로만 보여준다
@@ -2820,13 +3062,24 @@ function invertTransform(T) {
   const s2 = T.ca * T.ca + T.sa * T.sa;
   if (s2 < 1e-6) return null;
   const A = T.ca / s2, B = T.sa / s2;
-  return {
+  const out = {
     ca: A, sa: -B,
     tx: -(A * T.tx + B * T.ty),
     ty: (B * T.tx - A * T.ty),
     scale: 1 / Math.sqrt(s2),
     aspA: T.aspB, aspB: T.aspA
   };
+  // v2.3.4: 재적합 모델의 역변환 (H/A는 이 변환의 aspA좌표 → aspB좌표로 간다)
+  if (T.model === 'hom' && T.H) { out.model = 'hom'; out.H = engInvertH3(T.H); out.rms = T.rms; }
+  else if (T.model === 'aff' && T.A) { out.model = 'aff'; out.A = engInvertAffine(T.A); out.rms = T.rms; }
+  return out;
+}
+// 변환 T가 나타내는 aspA→aspB 대응을 한 점에 적용
+function mapTransformPoint(T, x, y) {
+  if (!T) return null;
+  if (T.H) return engApplyH3(T.H, x, y);
+  if (T.A) return { x: T.A[0] * x + T.A[1] * y + T.A[2], y: T.A[3] * x + T.A[4] * y + T.A[5] };
+  return { x: T.ca * x - T.sa * y + T.tx, y: T.sa * x + T.ca * y + T.ty };
 }
 const toIsoPt = (x, y, asp) => (asp >= 1 ? { x, y: y / asp } : { x: x * asp, y });
 const fromIsoPt = (x, y, asp) => (asp >= 1 ? { x, y: y * asp } : { x: x / asp, y });
@@ -2861,10 +3114,11 @@ function projectRoiQuad(roi, T, dstAspect) {
     [roi.x + roi.w, roi.y + roi.h], [roi.x, roi.y + roi.h]
   ].map(([x, y]) => {
     const c = toIsoPt(x, y, srcAspect);
-    const qx = T.ca * c.x - T.sa * c.y + T.tx;
-    const qy = T.sa * c.x + T.ca * c.y + T.ty;
-    return fromIsoPt(qx, qy, dstAspect);
+    const q = mapTransformPoint(T, c.x, c.y);
+    if (!q) return { x: NaN, y: NaN };
+    return fromIsoPt(q.x, q.y, dstAspect);
   });
+  if (corners.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const cx = corners.reduce((s, p) => s + p.x, 0) / 4;
   const cy = corners.reduce((s, p) => s + p.y, 0) / 4;
   return { quad: corners, center: { x: cx, y: cy }, centerInside: cx > -0.12 && cx < 1.12 && cy > -0.12 && cy < 1.12 };
@@ -3246,7 +3500,10 @@ function roiEvidenceHtml(ev) {
   if (!ev.results.length) return '';
   const pct = ev.score != null ? Math.round(ev.score * 100) : 0;
   const items = ev.results.map(x => `${esc(x.label)}${x.skipped ? '(가림·범위밖)' : ` ${x.matches}점·중요도${x.weight}`}`).join(' · ');
-  return `<div class="result-meta" style="color:var(--primary)">🎯 핵심 영역 일치 ${pct}% (평가 ${ev.evaluated}/${ev.results.length}) — ${items}</div>`;
+  if (ev.quality && !ev.quality.ok) {
+    return `<div class="result-meta" style="color:var(--muted)">🎯 핵심 영역 비교 ${pct}% — 변환 정확도가 낮아(인라이어 ${ev.quality.inliers}개·오차 ${ev.quality.rms == null ? '-' : ev.quality.rms}) 판정에서 제외했습니다. 인쇄번호로 확인해 주세요.</div>`;
+  }
+  return `<div class="result-meta" style="color:var(--primary)">🎯 핵심 영역 일치 ${pct}% (평가 ${ev.evaluated}/${ev.results.length}) — ${items}${ev.chained ? ' · 다른 사진 변환으로 보정' : ''}</div>`;
 }
 
 function roiGuidanceHtml(ev) {
@@ -5634,8 +5891,8 @@ $('btnSavePart').onclick = async () => {
           body: JSON.stringify(payload)
         });
         if (Array.isArray(rows) && rows.length === 0) {
-          await rollbackStorageImages(newUploads);
-          return toast('저장하지 않았습니다 — 다른 기기에서 먼저 수정된 부품입니다. 입력·사진은 그대로 두었으니 목록에서 최신 내용을 확인하고 다시 수정해 주세요');
+          const rb = await safeRollbackUploads(newUploads, itemId);
+          return toast('저장하지 않았습니다 — 다른 기기에서 먼저 수정된 부품입니다. 입력·사진은 그대로 두었으니 목록에서 최신 내용을 확인하고 다시 수정해 주세요' + (rb.kept ? ' (사진은 서버 참조 확인 후 정리했습니다)' : ''));
         }
         await logAudit(itemId, 'UPDATE', `${model} ${part}`);
       } else {
@@ -5655,9 +5912,9 @@ $('btnSavePart').onclick = async () => {
         await logAudit(itemId, 'CREATE', `${model} ${part}`);
       }
       // v2.3.1: 구버전(v2.3.0) 정리본 경로가 원본으로 교체된 경우, DB 저장이 끝난 뒤 옛 정리본만 정리
+      // v2.3.4: 저장이 끝난 뒤에도 서버 행이 참조하지 않는 경로만 지운다
       if (Array.isArray(media.replacedPaths) && media.replacedPaths.length) {
-        rollbackStorageImages(media.replacedPaths).catch(() => {});
-        media.replacedPaths.forEach(pth => { imageBlobCache.delete(pth); });
+        safeRollbackUploads(media.replacedPaths, itemId).catch(() => {});
       }
     } catch (err) {
       // 응답 유실 대비: 실제 DB에 저장됐는지 확인한 뒤에만 실패로 판단한다
@@ -5665,8 +5922,9 @@ $('btnSavePart').onclick = async () => {
         // 저장은 성공 → 아래 로컬 반영으로 계속 진행
       } else {
         // D10: 서버 저장 실패 시 방금 올린 Storage 파일을 롤백해 고아 파일을 남기지 않는다
-        const rolled = await rollbackStorageImages(newUploads);
-        return toast('서버 저장 실패: ' + err.message + (rolled && newUploads.length ? ' (업로드한 사진 정리 완료)' : ''));
+        // v2.3.4: 단, 서버 DB가 그 경로를 참조하면 지우지 않는다(응답 유실·동시 저장 대비)
+        const rolled = await safeRollbackUploads(newUploads, itemId);
+        return toast('서버 저장 실패: ' + err.message + (rolled.deleted ? ` (업로드한 사진 ${rolled.deleted}장 정리 완료)` : rolled.kept ? ' (사진은 서버 참조 확인 전까지 보관)' : ''));
       }
     }
   }
@@ -6274,12 +6532,11 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const
   const roiEvals = new Map();
   const evalCand = async cand => {
     if (!cand || !scanThumb || roiEvals.has(cand.part.id)) return roiEvals.get(cand.part.id) || null;
-    const withRoi = (cand.imgScores || []).filter(x => x.transform && roisOf(cand.part, x.idx).some(r => r && r.feat));
-    withRoi.sort((a, b) => b.matches - a.matches);
-    const fr = withRoi[0];
-    if (!fr) return null;
+    const res = await resolveRoiTransform(cand);
+    if (!res || !res.transform) return null;
     try {
-      const ev = await evaluatePartRois(cand.part, fr.idx, scanThumb, Number(queryAspect) || 1, fr.transform, { qSize: opts.qSize });
+      const ev = await evaluatePartRois(cand.part, res.idx, scanThumb, Number(queryAspect) || 1, res.transform, { qSize: opts.qSize });
+      if (ev) { ev.quality = res.quality; ev.chained = res.chained; }
       roiEvals.set(cand.part.id, ev);
       return ev;
     } catch { return null; }
@@ -6301,7 +6558,7 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const
   }
   const v = verdictOf(arr);
   const roiEval = v.top ? (roiEvals.get(v.top.part.id) || null) : null;
-  const rv = applyRoiVerdict({ strongMatch: v.strongMatch, candidateMatch: v.candidateMatch, top: v.top, second: v.second, matchGap: v.matchGap, partCount: v.partCount }, roiEval);
+  const rv = applyRoiVerdict({ strongMatch: v.strongMatch, candidateMatch: v.candidateMatch, top: v.top, second: v.second, matchGap: v.matchGap, partCount: v.partCount }, roiEval, roiEval && roiEval.quality ? roiEval.quality.ok : undefined);
   // v2.3.3: 현장과 같은 규칙 — 5~8점은 핵심 영역 보강이 없으면 '유사 후보'로 세지 않는다 (평가 수치를 현장과 일치시킴)
   let candidateMatch = rv.candidateMatch;
   let refCandidate = null;
@@ -6361,6 +6618,12 @@ async function runLeaveOneOutEval(opts = {}) {
     ms: [], margins: [], marginTop1: [],
     pairs: new Map(), digest: [],
     roiCompared: 0, roiChanged: 0, roiEvalSum: 0, roiEvalCnt: 0, roiCovered: 0, roiTotal: 0,
+    candidateOk: 0, candidateWrong: 0, noneOk: 0, noneWrong: 0,
+    roiDemotedOk: 0, roiPreventedWrong: 0, roiPromotedOk: 0, roiLowQuality: 0,
+    ab: { cleanOnRoiOn: { top1: 0, strongOk: 0, strongWrong: 0, candidate: 0, none: 0 },
+          cleanOnRoiOff: { top1: 0, strongOk: 0, strongWrong: 0, candidate: 0, none: 0 },
+          cleanOffRoiOn: { top1: 0, strongOk: 0, strongWrong: 0, candidate: 0, none: 0 },
+          cleanOffRoiOff: { top1: 0, strongOk: 0, strongWrong: 0, candidate: 0, none: 0 } },
     cleanCompared: 0, cleanTop1Gain: 0, cleanTop1Loss: 0, cleanVerdictChanged: 0,
     cleanStrongWrongOff: 0, cleanTop1Off: 0, cleanCandidateOff: 0, cleanNoneOff: 0, cleanMsOff: 0,
     noRoiTop1: 0, noRoiStrongWrong: 0, noRoiStrongOk: 0, noRoiCandidate: 0, noRoiNone: 0,
@@ -6412,6 +6675,8 @@ async function runLeaveOneOutEval(opts = {}) {
     if (rank && rank <= 3) st.top3++;
     const cls = classifyVerdict(v, trueId);
     st[cls]++;
+    // §5: 유사 후보를 '정답 유사'와 '오추천'으로 나눈다
+    if (cls === 'candidate') { if (v.top && v.top.part.id === trueId) st.candidateOk++; else st.candidateWrong++; } else if (cls === 'none') { st.noneOk++; }
     const gap = v.matchGap || 0;
     if (v.top && v.top.matches > 0) st.margins.push(gap);
     if (rank === 1) st.marginTop1.push(gap);
@@ -6420,8 +6685,29 @@ async function runLeaveOneOutEval(opts = {}) {
       st.roiCompared++;
       const clsPre = clsNoRoi;
       if (clsPre !== cls) st.roiChanged++;
+      // §5: ROI가 실제로 한 일을 분리 집계 (정상 강등·오식별 방지·승격)
+      if (clsPre === 'strongOk' && cls !== 'strongOk') st.roiDemotedOk++;
+      if (clsPre === 'strongWrong' && cls !== 'strongWrong') st.roiPreventedWrong++;
+      if (clsPre !== 'strongOk' && cls === 'strongOk') st.roiPromotedOk++;
+      if (out.roiEval && out.roiEval.quality && out.roiEval.quality.ok === false) st.roiLowQuality++;
       if (out.roiEval && out.roiEval.score != null) { st.roiEvalSum += out.roiEval.score; st.roiEvalCnt++; }
       st.roiCovered += out.roiCoverage.evaluated; st.roiTotal += out.roiCoverage.total;
+    }
+    // §5: cleanFeat×ROI 2×2 독립 A/B — cleanFeat 미적용+ROI 적용 칸을 추가로 계산
+    const abBump = (cell, sc, vv, tid) => {
+      if (!cell) return;
+      if (rankOfTrue(sc, tid) === 1) cell.top1++;
+      const c = classifyVerdict(vv, tid);
+      if (c === 'strongOk') cell.strongOk++; else if (c === 'strongWrong') cell.strongWrong++; else if (c === 'candidate') cell.candidate++; else cell.none++;
+    };
+    abBump(st.ab.cleanOnRoiOn, scores, v, trueId);
+    abBump(st.ab.cleanOnRoiOff, both.withClean, vNoRoi, trueId);
+    abBump(st.ab.cleanOffRoiOff, both.withoutClean, vOff, trueId);
+    if (o.roi) {
+      const or = await applyRoiStage(both.withoutClean, t.f.aspect, t.cropSrc || t.thumb, {});
+      abBump(st.ab.cleanOffRoiOn, or.scores, or.verdict, trueId);
+    } else {
+      abBump(st.ab.cleanOffRoiOn, both.withoutClean, vOff, trueId);
     }
     // cleanFeat 적용 전후 차이 (둘 다 ROI 미적용 기준으로 공정 비교)
     st.cleanCompared++;
@@ -6445,6 +6731,7 @@ async function runLeaveOneOutEval(opts = {}) {
     if (i % 5 === 4) await new Promise(r => setTimeout(r, 0));
   }
   st.avgMs = st.ms.length ? st.ms.reduce((a, b) => a + b, 0) / st.ms.length : 0;
+  st.medianMs = median(st.ms);
   st.maxMs = st.ms.length ? Math.max(...st.ms) : 0;
   st.medianMargin = median(st.margins);
   st.avgMargin = st.margins.length ? st.margins.reduce((a, b) => a + b, 0) / st.margins.length : 0;
@@ -6466,9 +6753,34 @@ function formatEvalReport(st, opts = {}) {
   L.push(`정상 확정 ${st.strongOk} · 확정 오식별 ${st.strongWrong} · 유사 후보 처리 ${st.candidate} · 미등록 처리 ${st.none}`);
   L.push(`확정 오식별률: ${fmtPct(st.strongWrong, t)} · 확정 판정 중 오식별 비율: ${fmtPct(st.strongWrong, st.strongOk + st.strongWrong)}`);
   L.push(`1차 후보 필터: 사용 ${st.coarseUsed}회 중 정답 누락 ${st.filterMiss}회 (${fmtPct(st.filterMiss, st.coarseUsed)})`);
-  L.push(`처리 시간(사진 1장, 평가 기준): 평균 ${st.avgMs.toFixed(0)}ms · 최대 ${st.maxMs.toFixed(0)}ms`);
+  L.push(`처리 시간(사진 1장, 평가 기준): 평균 ${st.avgMs.toFixed(0)}ms · 중앙값 ${st.medianMs == null ? '-' : st.medianMs.toFixed(0)}ms · 최대 ${st.maxMs.toFixed(0)}ms`);
   L.push(`1·2순위 점수 차이(특징점 수): 평균 ${st.avgMargin.toFixed(1)} · 중앙값 ${st.medianMargin == null ? '-' : st.medianMargin.toFixed(1)} · 최소 ${st.minMargin == null ? '-' : st.minMargin} · 1순위 정답일 때 평균 ${st.avgMarginTop1.toFixed(1)}`);
   L.push('');
+  // ===== v2.3.4: 요청 10개 지표 — 각각 따로 출력 =====
+  L.push('— 지표별 요약 (v2.3.4) —');
+  L.push(`1) Top-1 ${fmtPct(st.top1, t)} · Top-3 ${fmtPct(st.top3, t)}`);
+  L.push(`2) 정상 확정 식별률: ${fmtPct(st.strongOk, t)} (${st.strongOk}/${t})`);
+  L.push(`3) 확정 오식별률: ${fmtPct(st.strongWrong, t)} (${st.strongWrong}/${t})`);
+  L.push(`4) 정상 부품 미식별률(확정·유사 아닌 비율): ${fmtPct(st.none, t)} (${st.none}/${t})`);
+  L.push(`5) 미등록 부품 오수용률: 이 평가에서는 측정하지 않음(등록 부품 사진만 시험) — ‘미등록·조건 표본 평가’에 미등록 보드 사진을 넣어 확인`);
+  L.push(`6) 잘못된 유사 후보 추천률: ${fmtPct(st.candidateWrong, t)} (${st.candidateWrong}/${t}) · 정답 유사 후보 ${st.candidateOk}장`);
+  L.push(`7) ROI에 의한 정상 판정 강등 ${st.roiDemotedOk}장 · 오식별 방지 ${st.roiPreventedWrong}장 · 승격 ${st.roiPromotedOk}장 · 변환 품질 미달로 ROI 근거 제외 ${st.roiLowQuality}장`);
+  L.push(`8) 1차 필터 정답 누락률: ${fmtPct(st.filterMiss, st.coarseUsed)} (사용 ${st.coarseUsed}회)`);
+  L.push(`9) 촬영 조건별 결과: 아래 '미등록·조건 표본 평가'에서 조건 이름과 함께 출력 (자가 촬영/합성 여부 표기)`);
+  L.push(`10) 처리 시간: 평균 ${st.avgMs.toFixed(0)}ms · 중앙값 ${st.medianMs == null ? '-' : st.medianMs.toFixed(0)}ms · 최대 ${st.maxMs.toFixed(0)}ms`);
+  L.push('');
+  L.push('※ 이 평가는 등록된 사진을 하나씩 빼서 나머지 사진(같은 부품의 다른 사진)으로 다시 맞히는 시험입니다 → 같은 사진 재사용 시험입니다. 실제 재촬영 성능은 ‘미등록·조건 표본 평가’로 따로 측정하세요.');
+  L.push('');
+  // ===== v2.3.4: cleanFeat × ROI 2×2 독립 A/B =====
+  if (st.ab) {
+    const cell = (name, c) => `  ${name}: Top-1 ${fmtPct(c.top1, t)} · 확정 ${c.strongOk} · 확정 오식별 ${c.strongWrong} · 유사 ${c.candidate} · 미등록 ${c.none}`;
+    L.push('— cleanFeat × 핵심 영역(ROI) 2×2 독립 비교 (각 칸 따로 계산) —');
+    L.push(cell('cleanFeat O · ROI O (현장)', st.ab.cleanOnRoiOn));
+    L.push(cell('cleanFeat O · ROI X', st.ab.cleanOnRoiOff));
+    L.push(cell('cleanFeat X · ROI O', st.ab.cleanOffRoiOn));
+    L.push(cell('cleanFeat X · ROI X (기준선)', st.ab.cleanOffRoiOff));
+    L.push('');
+  }
   L.push('— 핵심 영역(ROI) 적용 전/후 —');
   L.push(`Top-1: 미적용 ${fmtPct(st.noRoiTop1, t)} → 적용 ${fmtPct(st.top1, t)} · 확정 ${st.noRoiStrongOk} → ${st.strongOk} · 확정 오식별 ${st.noRoiStrongWrong} → ${st.strongWrong} · 판정이 바뀐 사진 ${st.roiChanged}/${st.roiCompared}`);
   L.push(`핵심 영역 평가율(가림·범위밖 제외): ${st.roiTotal ? fmtPct(st.roiCovered, st.roiTotal) : '-'} · 평균 일치율 ${st.roiAvg == null ? '-' : Math.round(st.roiAvg * 100) + '%'}`);
@@ -6691,6 +7003,37 @@ $('fileEvalSamples').onchange = async e => {
     const none = rows.filter(r => r.verdict === 'none').length;
     L.push('');
     L.push(`합계: 확정 ${strong} · 유사 후보 ${cand} · 미등록 ${none} → 미등록 표본 기준 오확정률 ${fmtPct(strong, rows.length)}`);
+    // v2.3.4 §5-9: 촬영 조건별 결과 + 합성 변형/실제 재촬영 구분 (파일 이름 기준, UI 변경 없이 출력만)
+    const condOf = name => {
+      const n = String(name || '').replace(/\.[a-z0-9]+$/i, '');
+      const m = n.match(/(?:^|[_-])(original|base|reshoot|rot90|rot|rot180|persp|oblique|far|distance|dark|light|closeup|mounted|cable|q\d+|similar)[_-]?\d*$/i);
+      const k = m ? m[1].toLowerCase() : (n.split(/[_-]/).pop() || 'unnamed').toLowerCase();
+      return k.replace(/^q(\d+)$/, 'jpeg$1');
+    };
+    const isSyntheticName = name => /\b(syn|synth|render|합성|변형)\b/i.test(String(name || ''));
+    const groups = new Map();
+    rows.forEach(r => {
+      const k = condOf(r.name);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    });
+    if (groups.size > 1) {
+      L.push('');
+      L.push('— 촬영 조건별 결과 (파일 이름으로 묶음) —');
+      [...groups.entries()].forEach(([k, rs]) => {
+        const s = rs.filter(x => x.verdict === 'strong').length;
+        const c = rs.filter(x => x.verdict === 'candidate').length;
+        const nn = rs.length - s - c;
+        L.push(`  ${k}: ${rs.length}장 — 확정 ${s} · 유사 ${c} · 미등록 ${nn} (ROI 미적용 시 확정 ${rs.filter(x => x.verdictNoRoi === 'strong').length})`);
+      });
+      L.push('');
+      L.push('※ 파일 이름에 rot/persp/far/dark/closeup 등이 들어가면 그 조건으로 묶입니다. 이름에 합성(syn)·변형 표시가 없는 사진은 실제 재촬영으로 취급했습니다.');
+    }
+    const synth = rows.filter(r => isSyntheticName(r.name));
+    if (synth.length) {
+      L.push('');
+      L.push(`※ 합성 변형 표본 ${synth.length}장과 실제 재촬영 표본 ${rows.length - synth.length}장이 섞여 있습니다 — 두 시험은 성격이 달라 따로 봐야 합니다.`);
+    }
     showEvalOut(L.join('\n'));
     setEvalStatus(`표본 평가 완료 — ${rows.length}장`);
   } catch (err) {
