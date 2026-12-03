@@ -1957,7 +1957,10 @@ function switchTab(tabId) {
   if (tabId !== 'scan') stopLiveCamera();
   if (tabId === 'list') renderPartList();
   if (tabId === 'settings') updateStorageSummary();
-  if (tabId === 'add') { try { renderCompatChips(); renderPhotoMixSummary(); renderDupPhotoPanel(); } catch {} }
+  if (tabId === 'add') {
+    try { renderCompatChips(); renderPhotoMixSummary(); renderDupPhotoPanel(); } catch {}
+    try { setTimeout(() => { warmFingerprintIndex(2500).catch(() => {}); }, 400); } catch {}
+  }
 }
 
 // --- Lightbox ---
@@ -5937,6 +5940,8 @@ async function handleAddPhotoFiles(files) {
       draftFeatByPid[pid] = feat;
       // v2.3.9: 같은 사진 중복 검출 (SHA-256 동일 파일 + dHash 지각 해시)
       try {
+        // 기존 등록 사진의 지문이 아직 없으면 그 자리에서 조금 계산해 두고 비교한다
+        if (!photoFpIndex.size) { try { await warmFingerprintIndex(1200); } catch {} }
         const fp = await photoFingerprint(dataUrl);
         if (fp) {
           const hits = findPhotoDuplicates(fp, { excludePid: pid });
@@ -6174,6 +6179,33 @@ function renderPhotoMixSummary() {
 //  서로 다른 기판 = 21점 이상. 크롭·회전은 일부러 잡지 않는다(다른 사진이므로).
 const DUP_PHOTO_DHASH_MAX = 6;
 
+// v2.3.9: 기존 등록 사진에는 지문이 없다 → 화면이 한가할 때 썸네일에서 조금씩 계산해 메모리에만 둔다.
+//  (서버 전송 없음. 다음에 그 부품을 저장하면 지문이 함께 저장된다)
+const photoFpIndex = new Map();       // feature 객체 → { sha, d }
+let fpWarmCursor = 0;
+async function warmFingerprintIndex(budgetMs = 2500) {
+  const parts = partsDB.filter(p => p.status !== 'pending');
+  const t0 = performance.now();
+  let n = 0;
+  for (let guard = 0; guard < 400; guard++) {
+    if (performance.now() - t0 > budgetMs) break;
+    if (!parts.length) break;
+    const p = parts[fpWarmCursor % parts.length];
+    const fs = Array.isArray(p.features) ? p.features : [];
+    const idx = Math.floor(fpWarmCursor / Math.max(1, parts.length)) % Math.max(1, fs.length || 1);
+    fpWarmCursor++;
+    const f = fs[idx];
+    if (!f || fingerprintOfFeature(f) || photoFpIndex.get(f)) continue;
+    const src = (p.thumbs && p.thumbs[idx]) || ((p.images && p.images[idx]) || '');
+    if (!src) continue;
+    try {
+      const h = await photoFingerprint(src);
+      if (h) { photoFpIndex.set(f, h); n++; }
+    } catch {}
+  }
+  return n;
+}
+
 function findPhotoDuplicates(fp, opts = {}) {
   const out = { exact: [], near: [] };
   if (!fp) return out;
@@ -6187,7 +6219,7 @@ function findPhotoDuplicates(fp, opts = {}) {
       const f = fs[i];
       if (!f) continue;
       if (excludePid && f.photoId === excludePid) continue;
-      const h = fingerprintOfFeature(f);
+      const h = fingerprintOfFeature(f) || photoFpIndex.get(f);
       if (!h) continue;
       if (fp.sha && h.sha && fp.sha === h.sha) { out.exact.push({ part: p, idx: i, dist: 0 }); continue; }
       if (fp.d && h.d) {
@@ -7240,14 +7272,14 @@ async function qualityFingerprints(parts, budgetMs) {
     for (let i = 0; i < fs.length; i++) {
       const f = fs[i];
       if (!f) continue;
-      let h = fingerprintOfFeature(f) || qualityFpCache.get(f) || null;
+      let h = fingerprintOfFeature(f) || qualityFpCache.get(f) || photoFpIndex.get(f) || null;
       if (h) { qualityFpCache.set(f, h); continue; }
       if (performance.now() - t0 > budgetMs) { budgetHit = true; missing++; continue; }
       const src = (p.thumbs && p.thumbs[i]) || ((p.images && p.images[i]) || '');
       if (!src) { missing++; continue; }
       try {
         h = await photoFingerprint(src);
-        if (h) { f.ihash = h; qualityFpCache.set(f, h); computed++; } else missing++;
+        if (h) { f.ihash = h; qualityFpCache.set(f, h); photoFpIndex.set(f, h); computed++; } else missing++;
       } catch { missing++; }
     }
   }
@@ -9047,6 +9079,8 @@ $('cleanExpandBtn').onclick = async () => {
   } else {
     setBanner('로컬 저장소 정상 작동 중', 'ok');
   }
+  // v2.3.9: 기존 등록 사진의 지문(동일 사진 검출용)을 한가할 때 조금씩 준비한다 (화면을 막지 않음)
+  try { setTimeout(() => { warmFingerprintIndex(2500).catch(() => {}); }, 2500); } catch {}
 })();
 </script>
 </body>
