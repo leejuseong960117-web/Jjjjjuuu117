@@ -2848,7 +2848,8 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         at: new Date().toISOString(),
         verdict: strongMatch ? 'strong' : candidateMatch ? 'candidate' : 'none',
         query: { points: targetFeat260.points.length, aspect: Number(targetFeat260.aspect || 1), lapVar: targetFeat260.lapVar },
-        top: scores.slice(0, 5).map(s => ({ id: s.part.id, model: s.part.model, part: s.part.part, matches: s.matches, pointScore: Number(Number(s.pointScore || 0).toFixed(3)), total: s.total, quad: s.quadCover, spread: s.spread == null ? null : Number(Number(s.spread).toFixed(3)), pcb: !!s.pcbUsed })),
+        top: scores.slice(0, 5).map(s => ({ id: s.part.id, model: s.part.model, part: s.part.part, matches: s.matches, pointScore: Number(Number(s.pointScore || 0).toFixed(3)), total: s.total, quad: s.quadCover, spread: s.spread == null ? null : Number(Number(s.spread).toFixed(3)), pcb: !!s.pcbUsed,
+          tmodel: s.transform ? (s.transform.model || 'sim') : null, trms: s.transform && s.transform.rms != null ? s.transform.rms : null, tinl: s.transform ? (s.transform.inliers || null) : null })),
         stage: lastScanStage ? { mode: lastScanStage.mode, kept: lastScanStage.kept, size: lastScanStage.size, parts: lastScanStage.parts, boundaryGap: lastScanStage.boundaryGap, fallbackReason: lastScanStage.fallbackReason, pcbArea: lastScanStage.pcbArea, coarseTop: lastScanStage.coarseTop } : null,
         stage1PartIds: (lastScanStage && lastScanStage.mode === 'coarse') ? lastScanStage.partIds : null,
         refined340: typeof refined340 === 'number' ? refined340 : 0,
@@ -7007,7 +7008,8 @@ $('fileEvalSamples').onchange = async e => {
     const condOf = name => {
       const n = String(name || '').replace(/\.[a-z0-9]+$/i, '');
       const m = n.match(/(?:^|[_-])(original|base|reshoot|rot90|rot|rot180|persp|oblique|far|distance|dark|light|closeup|mounted|cable|q\d+|similar)[_-]?\d*$/i);
-      const k = m ? m[1].toLowerCase() : (n.split(/[_-]/).pop() || 'unnamed').toLowerCase();
+      let k = m ? m[1].toLowerCase() : (n.split(/[_-]/).pop() || 'unnamed').toLowerCase();
+      if (/^\d+$/.test(k)) k = '이름없음';
       return k.replace(/^q(\d+)$/, 'jpeg$1');
     };
     const isSyntheticName = name => /\b(syn|synth|render|합성|변형)\b/i.test(String(name || ''));
