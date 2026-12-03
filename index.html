@@ -2234,7 +2234,11 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
 
     let stage1 = { mode: 'full', kept: pool.length, size: pool.length, entries: pool, boundaryGap: null };
     const tSig = gridSignature(targetFeat260);
-    if (targetPool.length > 15 && pool.length > 80 && tSig) {
+    // v2.3.1 안전 보완: 보드가 화면에서 작게 찍힌 사진(거리)은 색 격자 서명이 배경에 끌려가므로 1차 필터를 쓰지 않는다
+    const pcbArea = scanPcbBox ? Math.max(0, Math.min(1, (Number(scanPcbBox.w) || 0) * (Number(scanPcbBox.h) || 0))) : null;
+    const smallBoard = pcbArea != null && pcbArea < 0.55;
+    if (smallBoard) stage1.fallbackReason = 'small-board';
+    if (targetPool.length > 15 && pool.length > 80 && tSig && !smallBoard) {
       const ranked = pool.map(e => ({ e, cs: coarseScore(tSig, e.f) }));
       ranked.sort((a, b) => b.cs - a.cs);
       const K = Math.min(ranked.length, 30);
@@ -2247,13 +2251,16 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           picked.push(ranked[j]); partSet.add(ranked[j].e.p.id);
         }
         stage1 = { mode: 'coarse', kept: picked.length, size: pool.length, boundaryGap: Number(boundaryGap.toFixed(4)), entries: picked.map(x => x.e) };
+        stage1.coarseTop = ranked.slice(0, 3).map(x => Number(x.cs.toFixed(4)));
       } else {
         stage1.fallbackReason = 'boundary-ambiguous';
+        stage1.coarseTop = ranked.slice(0, 3).map(x => Number(x.cs.toFixed(4)));
       }
     }
     lastScanStage = {
       mode: stage1.mode, kept: stage1.kept, size: stage1.size, parts: targetPool.length,
       fallbackReason: stage1.fallbackReason || null, boundaryGap: stage1.boundaryGap,
+      pcbArea: pcbArea == null ? null : Number(pcbArea.toFixed(3)), coarseTop: stage1.coarseTop || null,
       ids: stage1.entries.map(e => e.p.id), partIds: [...new Set(stage1.entries.map(e => e.p.id))]
     };
 
@@ -2440,7 +2447,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         verdict: strongMatch ? 'strong' : candidateMatch ? 'candidate' : 'none',
         query: { points: targetFeat260.points.length, aspect: Number(targetFeat260.aspect || 1), lapVar: targetFeat260.lapVar },
         top: scores.slice(0, 5).map(s => ({ id: s.part.id, model: s.part.model, part: s.part.part, matches: s.matches, pointScore: Number(Number(s.pointScore || 0).toFixed(3)), total: s.total, pcb: !!s.pcbUsed })),
-        stage: lastScanStage ? { mode: lastScanStage.mode, kept: lastScanStage.kept, size: lastScanStage.size, parts: lastScanStage.parts, boundaryGap: lastScanStage.boundaryGap, fallbackReason: lastScanStage.fallbackReason } : null,
+        stage: lastScanStage ? { mode: lastScanStage.mode, kept: lastScanStage.kept, size: lastScanStage.size, parts: lastScanStage.parts, boundaryGap: lastScanStage.boundaryGap, fallbackReason: lastScanStage.fallbackReason, pcbArea: lastScanStage.pcbArea, coarseTop: lastScanStage.coarseTop } : null,
         stage1PartIds: (lastScanStage && lastScanStage.mode === 'coarse') ? lastScanStage.partIds : null,
         refined340: typeof refined340 === 'number' ? refined340 : 0
       });
