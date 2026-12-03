@@ -166,6 +166,8 @@ async function runVersion(version, entry, scans) {
   log(`[${version}] 등록 부품 로드: ${doc.getElementById('statusText').textContent}`);
 
   const out = [];
+  const refFeat = part.features[0];
+  const refRois = part.features[0].rois;
   for (const [key, name] of TESTS) {
     const t = scans[key];
     const t0 = performance.now();
@@ -176,8 +178,32 @@ async function runVersion(version, entry, scans) {
     const body = (doc.getElementById('resultBody') || {}).innerText || '';
     const mm = body.match(/특징점\s*(\d+)개/);
     const rr = body.match(/핵심 영역 일치\s*(\d+)%/);
-    out.push({ cond: name, ms: Math.round(ms), header: header.trim(), matches: mm ? Number(mm[1]) : null, roi: rr ? Number(rr[1]) : null, err, text: body.replace(/\s+/g, ' ').slice(0, 240) });
-    log(`[${version}] ${name}: ${Math.round(ms)}ms / ${header.trim()} / ${mm ? mm[1] + '점' : '점수없음'} / ${rr ? rr[1] + '%' : 'ROI없음'}`);
+    let raw = null, proj = null, hasT = false;
+    try {
+      const scanFeat = await w.extractFeatures(t, 260);
+      const cmp = w.compareFeats(scanFeat, refFeat);
+      hasT = Boolean(cmp && cmp.transform);
+      let rawSum = 0, projSum = 0;
+      for (const r of refRois) {
+        try {
+          const rc = await w.cropNormalizedRegion(t, r);
+          rawSum += w.compareFeats(await w.extractFeatures(rc, 200), r.feat).matches;
+        } catch {}
+        if (hasT && w.projectRoiBox && w.invertTransform) {
+          try {
+            const box = w.projectRoiBox(r, w.invertTransform(cmp.transform), scanFeat.aspect);
+            if (box) {
+              const pc = await w.cropNormalizedRegion(t, box);
+              projSum += w.compareFeats(await w.extractFeatures(pc, 200), r.feat).matches;
+            }
+          } catch {}
+        }
+      }
+      raw = rawSum;
+      proj = hasT ? projSum : null;
+    } catch {}
+    out.push({ cond: name, ms: Math.round(ms), header: header.trim(), matches: mm ? Number(mm[1]) : null, roi: rr ? Number(rr[1]) : null, raw, proj, err, text: body.replace(/\s+/g, ' ').slice(0, 240) });
+    log(`[${version}] ${name}: ${Math.round(ms)}ms / ${header.trim()} / ${mm ? mm[1] + '점' : '점수없음'} / ROI ${rr ? rr[1] + '%' : '-'} / raw ${raw} vs proj ${proj}`);
     await sleep(120);
   }
   f.remove();
@@ -186,12 +212,12 @@ async function runVersion(version, entry, scans) {
 
 function render(oldRes, newRes) {
   const wrap = document.getElementById('tableWrap');
-  let h = '<table><tr><th>조건</th><th>v2.1.6 판정</th><th>특징점</th><th>ROI</th><th>ms</th><th>v2.2.0 판정</th><th>특징점</th><th>ROI</th><th>ms</th><th>비고</th></tr>';
+  let h = '<table><tr><th>조건</th><th>v2.1.6 판정</th><th>특징점</th><th>ROI(등록좌표)</th><th>ms</th><th>v2.2.0 판정</th><th>특징점</th><th>ROI 일치%</th><th>ROI raw</th><th>ROI 투영</th><th>ms</th></tr>';
   for (let i = 0; i < oldRes.length; i++) {
     const o = oldRes[i], n = newRes[i];
     const cls = n.header.startsWith('1.') ? 'new-ok' : n.header.startsWith('2.') ? 'new-warn' : 'new-err';
-    h += `<tr class="${cls}"><td>${n.cond}</td><td class="v-old">${o.header}</td><td>${o.matches ?? '-'}</td><td>${o.roi ?? '-'}</td><td>${o.ms}</td>` +
-      `<td class="v-new">${n.header}</td><td><b>${n.matches ?? '-'}</b></td><td>${n.roi ?? '-'}</td><td>${n.ms}</td><td>${n.err ? 'ERR:' + n.err : (n.text.slice(0, 90))}</td></tr>`;
+    h += `<tr class="${cls}"><td>${n.cond}</td><td class="v-old">${o.header}</td><td>${o.matches ?? '-'}</td><td>${o.raw ?? '-'}</td><td>${o.ms}</td>` +
+      `<td class="v-new">${n.header}</td><td><b>${n.matches ?? '-'}</b></td><td>${n.roi ?? '-'}</td><td>${n.raw ?? '-'}</td><td>${n.proj ?? '-'}</td><td>${n.ms}</td></tr>`;
   }
   h += '</table>';
   wrap.innerHTML = h;
@@ -207,7 +233,7 @@ function render(oldRes, newRes) {
     setStatus('v2.1.6 테스트 실행 중…');
     const oldRes = await runVersion('old', 'old_index.html', scans);
     setStatus('v2.2.0 테스트 실행 중…');
-    const newRes = await runVersion('new', 'index.html', scans);
+    const newRes = await runVersion('new', '../index.html', scans);
 
     await idbClearParts();
     window.__RESULT = { old: oldRes, new: newRes };
