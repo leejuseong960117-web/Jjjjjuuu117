@@ -2226,7 +2226,9 @@ function structuralEvidenceOk(s) {
   if (!s) return false;
   if (s.quadCover == null && s.spread == null) return true; // 근거 지표가 없는 구버전 비교 결과는 기존처럼 허용
   if (s.matches >= IDENT.structFreeMatches) return true;
-  return (Number(s.quadCover) || 0) >= IDENT.structMinQuad || (Number(s.spread) || 0) >= IDENT.structMinSpread;
+  // 실측(2026-12-03): 일치점 공간 범위(spread)가 0.15 미만이면 다른 보드의 우연 일치와 구분되지 않았다.
+  // 사분면 수(quad)만 보는 조건은 T-CON 실제 스캔(5점·3/4분면)을 통과시켜 부적합 — spread 단독 기준이 더 정확했다.
+  return (Number(s.spread) || 0) >= IDENT.structMinSpread;
 }
 function verdictOf(scores) {
   const top = scores[0] || null, second = scores[1] || null;
@@ -2595,7 +2597,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         at: new Date().toISOString(),
         verdict: strongMatch ? 'strong' : candidateMatch ? 'candidate' : 'none',
         query: { points: targetFeat260.points.length, aspect: Number(targetFeat260.aspect || 1), lapVar: targetFeat260.lapVar },
-        top: scores.slice(0, 5).map(s => ({ id: s.part.id, model: s.part.model, part: s.part.part, matches: s.matches, pointScore: Number(Number(s.pointScore || 0).toFixed(3)), total: s.total, pcb: !!s.pcbUsed })),
+        top: scores.slice(0, 5).map(s => ({ id: s.part.id, model: s.part.model, part: s.part.part, matches: s.matches, pointScore: Number(Number(s.pointScore || 0).toFixed(3)), total: s.total, quad: s.quadCover, spread: s.spread == null ? null : Number(Number(s.spread).toFixed(3)), pcb: !!s.pcbUsed })),
         stage: lastScanStage ? { mode: lastScanStage.mode, kept: lastScanStage.kept, size: lastScanStage.size, parts: lastScanStage.parts, boundaryGap: lastScanStage.boundaryGap, fallbackReason: lastScanStage.fallbackReason, pcbArea: lastScanStage.pcbArea, coarseTop: lastScanStage.coarseTop } : null,
         stage1PartIds: (lastScanStage && lastScanStage.mode === 'coarse') ? lastScanStage.partIds : null,
         refined340: typeof refined340 === 'number' ? refined340 : 0,
