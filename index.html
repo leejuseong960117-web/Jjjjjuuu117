@@ -1441,8 +1441,9 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
             }
             const sc = a * b - d * d - 0.045 * (a + b) ** 2;
             if (sc > 8e4) {
-              const inRoi = (x >= 0.14 * w && x <= 0.86 * w && y >= 0.14 * h && y <= 0.86 * h);
-              corners.push({ x, y, sc: sc * (inRoi ? 1.65 : 0.70) });
+              const inCore = (x >= 0.18 * w && x <= 0.82 * w && y >= 0.18 * h && y <= 0.82 * h);
+              const inEdge = (x < 0.08 * w || x > 0.92 * w || y < 0.08 * h || y > 0.92 * h);
+              corners.push({ x, y, sc: sc * (inCore ? 1.85 : (inEdge ? 0.45 : 0.85)) });
             }
           }
         }
@@ -1609,31 +1610,22 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const scores = [];
     for (const p of targetPool) {
       let best = { matches: 0, pointScore: 0, total: 0, bestImgIdx: 0 };
-      const useStored = Array.isArray(p.features) && p.features.length > 0 && p.features[0]?.v === 2;
-      if (useStored) {
-        p.features.forEach((f, idx) => {
-          const s1 = compareFeats(targetFeat260, f);
-          const s2 = compareFeats(targetFeat340, f);
-          const sc = (s2.matches > s1.matches || (s2.matches === s1.matches && s2.total > s1.total)) ? s2 : s1;
-          if (sc.matches > best.matches || (sc.matches === best.matches && sc.total > best.total)) {
-            best = { ...sc, bestImgIdx: idx };
-          }
-        });
-        scores.push({ part: p, ...best });
-      } else {
-        for (let idx = 0; idx < (p.images || []).length; idx++) {
-          const imgSrc = p.thumbs?.[idx] || await resolveImageSrc(p.images[idx]);
+      const imgCount = Math.max(p.images?.length || 0, p.features?.length || 0);
+      for (let idx = 0; idx < imgCount; idx++) {
+        let f = p.features?.[idx];
+        if (!f || f.v !== 2) {
+          const imgSrc = p.thumbs?.[idx] || (p.images?.[idx] ? await resolveImageSrc(p.images[idx]) : '');
           if (!imgSrc) continue;
-          try {
-            const refFeat = await extractFeatures(imgSrc, 260);
-            const s1 = compareFeats(targetFeat260, refFeat);
-            const s2 = compareFeats(targetFeat340, refFeat);
-            const sc = (s2.matches > s1.matches || (s2.matches === s1.matches && s2.total > s1.total)) ? s2 : s1;
-            if (sc.matches > best.matches || (sc.matches === best.matches && sc.total > best.total)) best = { ...sc, bestImgIdx: idx };
-          } catch {}
+          try { f = await extractFeatures(imgSrc, 260); } catch { continue; }
         }
-        if ((p.images || []).length) scores.push({ part: p, ...best });
+        const s1 = compareFeats(targetFeat260, f);
+        const s2 = compareFeats(targetFeat340, f);
+        const sc = (s2.matches > s1.matches || (s2.matches === s1.matches && s2.total > s1.total)) ? s2 : s1;
+        if (sc.matches > best.matches || (sc.matches === best.matches && sc.total > best.total)) {
+          best = { ...sc, bestImgIdx: idx };
+        }
       }
+      if (imgCount > 0) scores.push({ part: p, ...best });
     }
 
     scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
@@ -1642,9 +1634,9 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
 
     const matchGap = top.matches - (second?.matches || 0);
     const ratioGap = top.pointScore - (second?.pointScore || 0);
-    const closeSecond = Boolean(second && second.matches >= 5 && (matchGap <= 2 || ratioGap < 0.04));
+    const closeSecond = Boolean(second && second.matches >= 5 && (matchGap <= 3 || ratioGap < 0.05));
     const strongMatch = top.matches >= 11 && top.pointScore >= 0.14 && (scores.length === 1 ? top.matches >= 12 : (matchGap >= 3 && ratioGap >= 0.04));
-    const candidateMatch = !strongMatch && (top.matches >= 5 && top.pointScore >= 0.07);
+    const candidateMatch = !strongMatch && (top.matches >= 5 || (top.matches >= 4 && top.total >= 38));
 
     if (isAutoFrame && !strongMatch) {
       return null;
@@ -1841,22 +1833,54 @@ function cropNormalizedRegion(dataUrl, r) {
   });
 }
 
+async function runOcrOnPhoto(photoDataUrl) {
+  if (!navigator.onLine) throw new Error('오프라인 상태');
+  await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  const cropped = await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
+      const sx = Math.round(w0 * 0.08), sy = Math.round(h0 * 0.08);
+      const sw = Math.max(1, Math.round(w0 * 0.84)), sh = Math.max(1, Math.round(h0 * 0.84));
+      const sc = Math.min(1, 1000 / Math.max(sw, sh));
+      const c = document.createElement('canvas');
+      c.width = Math.max(32, Math.round(sw * sc)); c.height = Math.max(32, Math.round(sh * sc));
+      const ctx = c.getContext('2d');
+      ctx.filter = 'contrast(1.25) grayscale(1)';
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const out = c.toDataURL('image/jpeg', 0.9);
+      c.width = 1; c.height = 1; resolve(out);
+    };
+    img.onerror = () => reject(new Error('이미지 로드 실패'));
+    img.src = photoDataUrl;
+  });
+  const ocrPromise = window.Tesseract.recognize(cropped, 'eng');
+  const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 시간 초과')), 12000));
+  const res = await Promise.race([ocrPromise, timeoutPromise]);
+  return res?.data?.text || '';
+}
+
 async function autoCrossCheckOcr(photoDataUrl, candidates) {
   const box = $('autoOcrBox');
   if (!box) return;
+  if (!navigator.onLine) {
+    box.textContent = '오프라인 상태라 OCR 자동 확인을 건너뛰었습니다 (이미지 스캔 결과 유지)';
+    return;
+  }
   box.textContent = '🔍 유사/미식별 보조 확인: PCB 인쇄번호 OCR 검사 중...';
   try {
     const raw = await runOcrOnPhoto(photoDataUrl);
     const cleaned = (raw || '').toUpperCase().replace(/[^A-Z0-9.-]/g, ' ');
-    const matched = candidates.find(p => p.number && p.number.length >= 4 && cleaned.includes(p.number.toUpperCase()));
+    const pool = [...candidates, ...partsDB.filter(p => p.status !== 'pending' && !candidates.includes(p))];
+    const matched = pool.find(p => p.number && p.number.length >= 4 && cleaned.includes(p.number.toUpperCase()));
     if (matched) {
       box.innerHTML = `<span style="color:var(--ok);font-weight:700">✓ OCR 교차 검증 일치: 인쇄번호 "${esc(matched.number)}" (${esc(matched.model)} · ${esc(matched.part)})</span>`;
     } else {
       const tokens = cleaned.split(/\s+/).filter(t => t.length >= 5 && /[A-Z]/.test(t) && /\d/.test(t)).slice(0, 3);
       box.textContent = tokens.length ? `OCR 판독 문자: ${tokens.join(', ')} (일치 인쇄번호 없음)` : 'OCR에서 뚜렷한 인쇄번호를 찾지 못했습니다 (이미지 스캔 결과 유지)';
     }
-  } catch {
-    if (box) box.textContent = 'OCR 자동 확인을 건너뛰었습니다 (이미지 스캔 결과 유지)';
+  } catch (err) {
+    if (box) box.textContent = `OCR 자동 확인 건너뜀 (${err?.message || '오류'}) — 이미지 스캔 결과 유지`;
   }
 }
 
