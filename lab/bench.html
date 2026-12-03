@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FIX AI v2.3.3 측정 벤치 (내부용)</title>
+<style>
+body{font:13px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:10px;background:#0f172a;color:#e2e8f0}
+pre{white-space:pre-wrap;font:11px/1.45 ui-monospace,Menlo,monospace;background:#111827;padding:8px;border-radius:8px;max-height:60vh;overflow:auto}
+iframe{width:420px;height:300px;border:1px solid #334155;border-radius:8px;background:#fff}
+</style>
+</head>
+<body>
+<h3 style="margin:0 0 8px">FIX AI v2.3.3 측정 벤치 (내부용 · 사용자 화면 아님)</h3>
+<p style="margin:0 0 8px;color:#94a3b8">앱(index.html 사본)을 iframe으로 띄워 <b>배포 코드 그대로</b> 함수를 호출해 측정합니다. window.runAll() / window.runVariant() 로 실행합니다.</p>
+<pre id="log">준비 중…</pre>
+<iframe id="app" src="./app.html"></iframe>
+<script>
+const logEl = document.getElementById('log');
+const frame = document.getElementById('app');
+function log(msg) { logEl.textContent += '\n' + msg; console.log(msg); }
+function serialize(v) {
+  if (v instanceof Map) { const o = {}; v.forEach((val, k) => { o[k] = serialize(val); }); return o; }
+  if (Array.isArray(v)) return v.map(serialize);
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = serialize(v[k]); return o; }
+  return v;
+}
+function imgDataUrl(url) {
+  return new Promise((resolve, reject) => {
+    fetch(url).then(r => r.blob()).then(b => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = reject;
+      fr.readAsDataURL(b);
+    }).catch(reject);
+  });
+}
+function waitApp() {
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const tick = () => {
+      const w = frame.contentWindow;
+      if (w && typeof w.runLeaveOneOutEval === 'function' && typeof w.extractFeatures === 'function') return resolve(w);
+      if (Date.now() - t0 > 25000) return reject(new Error('앱 로드 시간 초과'));
+      setTimeout(tick, 200);
+    };
+    tick();
+  });
+}
+window.appReady = waitApp().then(w => { log('앱 로드 완료 · 판정규칙 IDENT=' + JSON.stringify(w.IDENT || null).slice(0, 120)); return w; });
+
+const CONDS = ['scan_01_original','scan_02_reshoot','scan_03_orientation','scan_04_rot90','scan_05_rot180','scan_06_oblique','scan_07_distance','scan_08_lighting','scan_09_mounted','scan_10_cable','scan_11_closeup','scan_12_similar_board','scan_13_unregistered'];
+
+async function buildSamples(w, names) {
+  const out = [];
+  for (const name of names) {
+    const dataUrl = await imgDataUrl('./img/' + name + '.jpg');
+    const feat = await w.extractFeatures(dataUrl, 260);
+    const thumb = await w.scaleImage(dataUrl, 220, 0.7);
+    out.push({ name, feat, thumb });
+  }
+  return out;
+}
+function verdictLabel(v) { return v === 'strong' ? '확정' : v === 'candidate' ? '유사' : '미등록'; }
+
+async function negativeEval(w, parts, testPart, mutate) {
+  const refs = w.featEntriesOf([testPart]).map(e => ({ ...e }));
+  const rows = [];
+  for (const p of parts) {
+    if (p === testPart) continue;
+    const st = (p.features || [])[0];
+    if (!st || !st.points || !st.points.length) continue;
+    let q = st;
+    if (mutate) q = mutate(q);
+    const both = w.scoreEntriesBoth(q, refs);
+    const out = await w.applyRoiStage(both.withClean, q.aspect, (p.thumbs || [])[0] || '', {});
+    const v = out.verdict;
+    const vOff = w.verdictOf(both.withoutClean);
+    rows.push({
+      name: p.part, verdict: v.strongMatch ? 'strong' : v.candidateMatch ? 'candidate' : 'none',
+      top: v.top ? `${v.top.part.model} · ${v.top.part.part}` : '없음', matches: v.top ? v.top.matches : 0,
+      gap: Number((v.matchGap || 0).toFixed(2)), roi: out.roiScore == null ? null : Number(out.roiScore.toFixed(3)),
+      verdictOff: vOff.strongMatch ? 'strong' : vOff.candidateMatch ? 'candidate' : 'none'
+    });
+  }
+  return rows;
+}
+function summarize(rows) {
+  const s = { n: rows.length, strong: 0, candidate: 0, none: 0, strongOff: 0, candidateOff: 0, noneOff: 0 };
+  rows.forEach(r => { s[r.verdict]++; const k = r.verdictOff + 'Off'; s[k]++; });
+  return s;
+}
+
+async function runLOO(w, parts, opts) {
+  const st = await w.runLeaveOneOutEval(Object.assign({ parts, roi: true, maxTargets: 600 }, opts || {}));
+  return serialize(st);
+}
+
+window.runAll = async function () {
+  const w = await window.appReady;
+  logEl.textContent = 'bench.json 로드…';
+  const data = await (await fetch('./bench.json')).json();
+  const parts = data.parts;
+  const testPart = parts.find(p => (p.features || []).length > 1);
+  log(`부품 ${parts.length} · 사진 ${parts.reduce((a, p) => a + (p.features || []).length, 0)} · 다사진 부품: ${testPart ? testPart.part : '없음'}`);
+  const out = { at: new Date().toISOString(), parts: parts.length, photos: parts.reduce((a, p) => a + (p.features || []).length, 0), testPart: testPart ? testPart.part : null };
+
+  out.loo = await runLOO(w, parts);
+  log('LOO 완료 — Top-1 ' + out.loo.top1 + '/' + out.loo.targets);
+  out.storage = await w.runStorageBench({ parts });
+  out.storageText = w.formatStorageReport(out.storage);
+  log('저장 구조 계산 완료');
+
+  const samples = await buildSamples(w, CONDS);
+  out.conditions = await w.evaluateSamples(samples, { parts, roi: true });
+  log('조건 표본 평가 완료');
+  out.conditionsSummary = summarize(out.conditions);
+
+  out.negatives = await negativeEval(w, parts, testPart);
+  out.negativesSummary = summarize(out.negatives);
+  log('미등록(다른 보드) 평가 완료 — 확정 ' + out.negativesSummary.strong + '/' + out.negativesSummary.n);
+
+  out.evalText = w.formatEvalReport(await w.runLeaveOneOutEval({ parts, roi: true }), {});
+  return JSON.parse(JSON.stringify(out));
+};
+
+// 변형(양자화·특징점 축소·cleanFeat 제거) 정확도 비교
+const VARIANTS = {
+  base: { label: '현재(v2.3.3)', mutate: f => f },
+  noClean: { label: 'cleanFeat 제거', mutate: f => { const c = JSON.parse(JSON.stringify(f)); delete c.cleanFeat; return c; } },
+  int8: { label: 'v int8 양자화(step 0.025)', mutate: f => { const c = JSON.parse(JSON.stringify(f)); (c.points || []).forEach(p => { p.v = p.v.map(z => Math.round(z * 40) / 40); }); return c; } },
+  pts100: { label: '특징점 100개', mutate: f => { const c = JSON.parse(JSON.stringify(f)); if ((c.points || []).length > 100) c.points = c.points.slice(0, 100); return c; } },
+  pts80: { label: '특징점 80개', mutate: f => { const c = JSON.parse(JSON.stringify(f)); if ((c.points || []).length > 80) c.points = c.points.slice(0, 80); return c; } },
+  pts60: { label: '특징점 60개', mutate: f => { const c = JSON.parse(JSON.stringify(f)); if ((c.points || []).length > 60) c.points = c.points.slice(0, 60); return c; } }
+};
+window.runVariant = async function (keys) {
+  const w = await window.appReady;
+  const data = await (await fetch('./bench.json')).json();
+  const baseParts = data.parts;
+  const testPart = baseParts.find(p => (p.features || []).length > 1);
+  const variantKeys = keys && keys.length ? keys : Object.keys(VARIANTS);
+  const res = {};
+  for (const key of variantKeys) {
+    const V = VARIANTS[key];
+    if (!V) continue;
+    const parts = JSON.parse(JSON.stringify(baseParts)).map(p => {
+      p.features = (p.features || []).map(f => V.mutate(f));
+      return p;
+    });
+    const tp = parts.find(p => (p.features || []).length > 1);
+    const t0 = performance.now();
+    const loo = await runLOO(w, parts);
+    const samples = [];
+    for (const name of CONDS) {
+      const dataUrl = await imgDataUrl('./img/' + name + '.jpg');
+      const feat = V.mutate(await w.extractFeatures(dataUrl, 260));
+      const thumb = await w.scaleImage(dataUrl, 220, 0.7);
+      samples.push({ name, feat, thumb });
+    }
+    const conds = await w.evaluateSamples(samples, { parts, roi: true });
+    const negs = await negativeEval(w, parts, tp);
+    const condTop1 = conds.filter(c => c.top && testPart && c.top.startsWith(String(testPart.model))).length;
+    res[key] = {
+      label: V.label,
+      loo: { top1: loo.top1, top3: loo.top3, targets: loo.targets, strongOk: loo.strongOk, strongWrong: loo.strongWrong, candidate: loo.candidate, none: loo.none, filterMiss: loo.filterMiss, avgMs: loo.avgMs, maxMs: loo.maxMs, medianMargin: loo.medianMargin },
+      conds: conds.map(c => ({ name: c.name, verdict: c.verdict, verdictOff: c.verdictOff, top: c.top, matches: c.matches, gap: c.gap, roi: c.roi == null ? null : Number(c.roi.toFixed(3)) })),
+      condTop1, condCount: conds.length,
+      condSummary: summarize(conds),
+      negSummary: summarize(negs),
+      negConfirmed: negs.filter(n => n.verdict === 'strong').map(n => n.name),
+      ms: Math.round(performance.now() - t0)
+    };
+    log(`변형 ${V.label}: LOO Top-1 ${loo.top1}/${loo.targets} · 조건 1순위 ${condTop1}/${conds.length} · 미등록 확정 ${res[key].negSummary.strong}/${negs.length}`);
+  }
+  return JSON.parse(JSON.stringify(res));
+};
+</script>
+</body>
+</html>
