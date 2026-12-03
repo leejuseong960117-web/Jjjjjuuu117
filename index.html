@@ -612,7 +612,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.6</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.7</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -2547,6 +2547,26 @@ const IDENT = {
   //  같은 보드도 ROI 0.07~0.19가 나왔다 → 품질 미달이면 ROI로 강등하지 않는다.
   roiMinInliers: 11, roiMaxRms: 0.012, roiChainMinMatches: 11
 };
+// ===== v2.3.7: 다중 사진 보강 — 같은 부품의 '다른 사진'이 함께 맞으면 순위를 올린다 =====
+// 실측(2026-12-03, LOO 15장): 2장째 일치를 0.5×·최대 5점 가산하면 Top-1 12/15 → 14/15.
+//  한 장만 등록된 중복 부품(같은 기판이 여러 이름으로 등록된 경우)과, 실제로 여러 장으로 등록된 부품을 구분하는 근거가 된다.
+//  가산은 '순위'에만 쓰고, 확정/유사 판정의 일치점 기준값은 건드리지 않는다.
+function photoSecondMatches(rec) {
+  const best = rec.bestImgIdx;
+  let second = 0;
+  for (const s of (rec.imgScores || [])) if (s.idx !== best && s.matches > second) second = s.matches;
+  return second;
+}
+function corroborationBonus(rec) {
+  return Math.min(5, Math.round(photoSecondMatches(rec) * 0.5));
+}
+function sortScoresWithCorroboration(scores) {
+  for (const s of scores) {
+    s.corroboration = corroborationBonus(s);
+    s.rankScore = (s.matches || 0) + s.corroboration;
+  }
+  return scores.sort((x, y) => (y.rankScore - x.rankScore) || (y.matches - x.matches) || (y.total - x.total));
+}
 function structuralEvidenceOk(s) {
   if (!s) return false;
   if (s.quadCover == null && s.spread == null) return true; // 근거 지표가 없는 구버전 비교 결과는 기존처럼 허용
@@ -2842,8 +2862,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       }
       return order.filter(r => r.best).map(r => ({ part: r.part, ...r.best, imgScores: r.imgScores }));
     };
-    let scores = buildParts();
-    scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
+    let scores = sortScoresWithCorroboration(buildParts());
     // v2.3.1(D9): 등록 특징점과 같은 해상도(340)에서만 재비교한다. 판정이 경계에 걸린 상위 후보만,
     // 등록 사진은 340 특징점을 그때 추출(세션 캐시)해 '동일 밀도' 비교를 만든다. 최대 3장.
     const feat340Cache = new Map();
@@ -2875,7 +2894,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           const e = entries.find(x => x.p.id === cand.part.id && x.idx === idx);
           if (e) e.s340 = s340;
         }
-        if (refined340) { scores = buildParts(); scores.sort((x, y) => y.matches - x.matches || y.total - x.total); }
+        if (refined340) { scores = sortScoresWithCorroboration(buildParts()); }
       } catch {}
     }
 
@@ -2914,7 +2933,22 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           if (pcbIdx === cand.bestImgIdx) cand.pcbBoosted = true;
         }
       }
-      scores.sort((x, y) => y.matches - x.matches || y.total - x.total);
+      scores = sortScoresWithCorroboration(scores);
+    }
+
+    let ocrFix = null;
+    if (!isAutoFrame && navigator.onLine && scores.length > 1) {
+      try {
+        if (twinRiskOf(scores[0], scores[1])) {
+          rHeader.textContent = '쌍둥이 부품 — 인쇄번호 대조 중...';
+          ocrFix = await ocrTwinResolve(photoDataUrl, scores);
+          const d = ocrFix && ocrFix.decision;
+          if (d && d.reorderId) {
+            const k = scores.findIndex(s => s.part.id === d.reorderId);
+            if (k > 0) { const c = scores.splice(k, 1)[0]; scores.unshift(c); }
+          }
+        }
+      } catch { ocrFix = null; }
     }
 
     let v = verdictOf(scores);
@@ -2955,9 +2989,9 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     // D5: 중요도 가중 ROI 점수를 후보 정렬에 반영 (특징점 1점당 환산 ±4점, 확실한 차이일 때만 순위 교체)
     const rankScoreOf = c => {
       const r = roiOf(c);
-      return c.matches + (r != null ? (r - 0.5) * 8 : 0);
+      return c.matches + (c.corroboration || 0) + (r != null ? (r - 0.5) * 8 : 0);
     };
-    if (roiEvals.size && second && second.part.id !== top.part.id) {
+    if (!(ocrFix && ocrFix.decision && ocrFix.decision.reorderId) && roiEvals.size && second && second.part.id !== top.part.id) {
       if (rankScoreOf(second) - rankScoreOf(top) >= 2) {
         scores = [second, top, ...scores.slice(2)];
         top = scores[0]; second = scores[1];
@@ -2982,6 +3016,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     if (candidateMatch && top && top.matches < IDENT.minSimilarMatches && !(roiScore != null && roiScore >= IDENT.roiCorroborate)) {
       candidateMatch = false;
       refCandidate = top;
+    }
+    // v2.3.7: 인쇄번호 대조 결과를 확정/유사 안내에 반영 (근거: rec.exact / rec.revision 만)
+    if (ocrFix && ocrFix.decision) {
+      const d = ocrFix.decision;
+      if (d.forceStrongId && top && top.part.id === d.forceStrongId) { strongMatch = true; candidateMatch = true; refCandidate = null; }
+      if (d.demote) { strongMatch = false; candidateMatch = true; }
     }
 
     // v2.3.1: 스캔 진단 로그 (1차 후보 필터 누락 검증·현장 문의 대응용, 메모리만·최대 30건)
@@ -3159,7 +3199,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       rBody.append(repBtn);
 
       if (navigator.onLine) {
-        autoCrossCheckOcr(photoDataUrl, [top.part, second?.part].filter(Boolean), top.part, strongMatch);
+        autoCrossCheckOcr(photoDataUrl, [top.part, second?.part].filter(Boolean), top.part, strongMatch, ocrFix);
       }
     }
 
@@ -4069,7 +4109,74 @@ function reconcileOcrPrint(text, pool, topPart) {
   }
   return { tokens: toks, exact, revision };
 }
-async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasStrong = false) {
+// ===== v2.3.7: 인쇄번호 OCR 판정 연계 =====
+//  인쇄번호가 '등록번호와 완전히 같게'(rec.exact)나 '리비전만 다르게'(rec.revision) 읽혔을 때만
+//  1순위·확정/유사 안내를 교정한다. 오프라인·미판독·저해상도에서는 아무것도 바꾸지 않는다.
+function ocrTokenTrust(t) {
+  return Boolean(t && Number(t.score) >= 3 && String(t.norm || '').length >= 7);
+}
+// 쌍둥이 위험: 상위 두 후보가 같은 모델이고, 인쇄번호 계열이 같거나 점수 차가 작을 때
+function twinRiskOf(a, b) {
+  if (!a || !b || !a.part || !b.part || a.part.id === b.part.id) return false;
+  // 둘 다 등록 인쇄번호가 없으면 OCR로 가를 수 없다 → 시도하지 않는다(대기 시간만 늘어난다)
+  const hasNum = [a.part.number, b.part.number].some(n => normPrint(n).length >= 6);
+  if (!hasNum) return false;
+  const sa = a.rankScore != null ? a.rankScore : (a.matches || 0);
+  const sb = b.rankScore != null ? b.rankScore : (b.matches || 0);
+  if (sa - sb > 4) return false;
+  const na = printKey(a.part.number), nb = printKey(b.part.number);
+  if (na.length >= 7 && nb.length >= 7 && na.slice(0, -1) === nb.slice(0, -1)) return true;
+  return (a.part.model || '') === (b.part.model || '');
+}
+// 순수 판정 함수(화면·IO 없음) — 단위 시험 대상
+function ocrRankDecision(rec, scores, top) {
+  const out = { verifiedPartId: null, reorderId: null, forceStrongId: null, demote: false, note: '' };
+  if (!rec) return out;
+  const trusted = rec.tokens && rec.tokens.length ? ocrTokenTrust(rec.tokens[0]) : false;
+  if (!trusted) { out.note = (rec.tokens && rec.tokens.length) ? 'ocr-weak' : 'ocr-none'; return out; }
+  if (rec.exact && rec.exact.part) {
+    const m = rec.exact.part;
+    out.verifiedPartId = m.id;
+    const cand = (scores || []).find(s => s.part && s.part.id === m.id);
+    if (top && m.id === top.part.id) {
+      out.note = 'ocr-exact-top';
+      if ((top.matches || 0) >= IDENT.strongMinMatches) out.forceStrongId = m.id;
+    } else if (cand && (cand.matches || 0) >= IDENT.minSimilarMatches) {
+      out.reorderId = m.id;
+      out.note = 'ocr-exact-other';
+      if ((cand.matches || 0) >= IDENT.strongMinMatches) out.forceStrongId = m.id;
+    } else {
+      out.note = 'ocr-exact-other-weak';
+    }
+    return out;
+  }
+  if (rec.revision && rec.revision.part) {
+    out.note = 'ocr-revision';
+    if (top && rec.revision.part.id === top.part.id) out.demote = true;
+  }
+  return out;
+}
+let lastOcrRes = { key: '', rec: null };
+// 쌍둥이 위험일 때만 호출된다. 저해상도(인쇄번호 글자 높이 부족)면 시도하지 않는다.
+async function ocrTwinResolve(photoDataUrl, scores) {
+  try {
+    const dims = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res([im.naturalWidth || 0, im.naturalHeight || 0]);
+      im.onerror = () => rej(new Error('load'));
+      im.src = photoDataUrl;
+    });
+    if (Math.max(dims[0], dims[1]) < 1400) return { rec: null, decision: null, skipped: 'low-res' };
+    const ocr = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 8000 });
+    const pool = partsDB.filter(p => p.status !== 'pending');
+    const rec = reconcileOcrPrint(ocr.text, pool, scores[0] ? scores[0].part : null);
+    lastOcrRes = { key: photoDataUrl, rec: rec };
+    return { rec: rec, decision: ocrRankDecision(rec, scores, scores[0]) };
+  } catch (err) {
+    return { rec: null, decision: null, error: String(err && err.message || err) };
+  }
+}
+async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasStrong = false, pre = null) {
   const box = $('autoOcrBox');
   if (!box) return;
   if (!navigator.onLine) {
@@ -4078,9 +4185,21 @@ async function autoCrossCheckOcr(photoDataUrl, candidates, topPart = null, wasSt
   }
   box.textContent = '🔍 보조 확인: PCB 인쇄번호 OCR 검사 중... (기판·라벨 확대)';
   try {
-    const out = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 18000 });
-    const pool = [...candidates, ...partsDB.filter(p => p.status !== 'pending' && !candidates.includes(p))];
-    const rec = reconcileOcrPrint(out.text, pool, topPart);
+    let rec = null, preNote = '';
+    if (pre && pre.rec) { rec = pre.rec; preNote = (pre.decision && pre.decision.note) || ''; }
+    else if (lastOcrRes && lastOcrRes.key === photoDataUrl && lastOcrRes.rec) { rec = lastOcrRes.rec; preNote = 'cached'; }
+    if (!rec) {
+      const out = await runOcrOnPhoto(photoDataUrl, { timeLimitMs: 18000 });
+      const pool = [...candidates, ...partsDB.filter(p => p.status !== 'pending' && !candidates.includes(p))];
+      rec = reconcileOcrPrint(out.text, pool, topPart);
+    }
+    if (preNote === 'ocr-exact-other') {
+      const m = rec.exact.part;
+      box.innerHTML = `<span style="color:var(--ok);font-weight:700">🔎 인쇄번호 대조로 1순위를 교정했습니다: 인쇄번호 "${esc(m.number)}" = ${esc(m.model)} · ${esc(m.part)}. 이미지 비교에서 1순위였던 부품 대신 이 부품으로 표시합니다. 단자·외형을 한 번 더 확인하세요.</span>`;
+      const h = $('resultHeader');
+      if (h) { h.className = 'result-header ok'; h.textContent = isAdmin ? '1. 확정 식별 — 인쇄번호 일치' : '인쇄번호 일치 — 이 부품으로 확인'; }
+      return;
+    }
     const topTok = (rec.tokens[0] || {}).raw || '';
     if (rec.exact) {
       const m = rec.exact.part;
@@ -6986,8 +7105,7 @@ function scoreEntriesBoth(queryFeat, entries) {
   }
   const finish = map => {
     const arr = [...map.values()].filter(r => r.best).map(r => ({ part: r.part, ...r.best, imgScores: r.imgScores }));
-    arr.sort((x, y) => y.matches - x.matches || y.total - x.total);
-    return arr;
+    return sortScoresWithCorroboration(arr);
   };
   return { withClean: finish(withClean), withoutClean: finish(withoutClean) };
 }
@@ -7017,7 +7135,7 @@ async function applyRoiStage(scores, queryAspect, scanThumb, opts = {}) {  const
   if (roiEvals.size) {
     const vv = verdictOf(arr);
     if (vv.second && vv.second.part.id !== vv.top.part.id) {
-      const rankScoreOf = c => c.matches + (roiOf(c) != null ? (roiOf(c) - 0.5) * 8 : 0);
+      const rankScoreOf = c => c.matches + (c.corroboration || 0) + (roiOf(c) != null ? (roiOf(c) - 0.5) * 8 : 0);
       if (rankScoreOf(vv.second) - rankScoreOf(vv.top) >= 2) arr = [vv.second, vv.top, ...arr.slice(2)];
     }
   }
