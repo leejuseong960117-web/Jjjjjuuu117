@@ -653,7 +653,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.9</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.10</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -2365,17 +2365,40 @@ function engAreaResample(img, tw, th, opt) {
   cvs.width = 1; cvs.height = 1;
   return out;
 }
-async function extractFeatures(src, targetSize = 260, maxPts = 140) {
-  const cacheKey = `${targetSize}:${maxPts}::${src}`;
+// ===== v2.3.10: 기판 기준 정규화 추출 =====
+// 배경(흰 책상·검은 책상·빨간 뽁뽁이·나무)과 프레임 모양(세로/가로 = 90° 회전)이 달라도
+// 같은 기판이면 같은 '기판 픽셀 크기'로 특징점을 뽑는다. 기존 140개·49차원 기술자는 그대로다.
+//   opts.box      : 기판 정규화 사각형 {x,y,w,h} (0~1). 주면 그 안쪽에서만 특징점을 뽑고,
+//                   대비 스트레칭 분포도 기판 안쪽에서만 계산한다(배경이 대비를 잡아먹지 않게).
+//   opts.boardPx  : 기판 긴 변을 이 픽셀 수로 맞춘다(양쪽을 같은 기준으로 정규화 → 거리·회전 무관).
+//   opts.maxSide  : 결과 이미지 최대 변 상한(기본 1400px).
+async function extractFeatures(src, targetSize = 260, maxPts = 140, opts = null) {
+  const boxKey = (opts && opts.box) ? [opts.box.x, opts.box.y, opts.box.w, opts.box.h].map(v => Number(v || 0).toFixed(3)).join(',') : '';
+  const oKey = opts ? `${boxKey}#${opts.boardPx || 0}#${opts.maxSide || 0}#${opts.innerOnly ? 1 : 0}` : '';
+  const cacheKey = `${targetSize}:${maxPts}:${oKey}:${src}`;
   if (featureCache.has(cacheKey)) return featureCache.get(cacheKey);
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       try {
         const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
-        const scale = Math.min(1, targetSize / Math.max(w0, h0));
+        let scale = Math.min(1, targetSize / Math.max(w0, h0));
+        let bx = null;   // 기판 사각형(리사이즈 좌표)
+        if (opts && opts.box && opts.boardPx) {
+          const bb = opts.box;
+          const boardPx0 = Math.max(1, Math.max(bb.w * w0, bb.h * h0));
+          scale = Math.min(opts.maxSide ? opts.maxSide / Math.max(w0, h0) : 1400 / Math.max(w0, h0), opts.boardPx / boardPx0);
+          scale = Math.max(scale, 0.02);
+        }
         const w = Math.max(24, Math.round(w0 * scale));
         const h = Math.max(24, Math.round(h0 * scale));
+        if (opts && opts.box) {
+          const m = Number(opts.margin == null ? 0.012 : opts.margin);
+          const bb = opts.box;
+          bx = { x0: Math.max(0, Math.floor((bb.x - m) * w)), y0: Math.max(0, Math.floor((bb.y - m) * h)),
+                 x1: Math.min(w, Math.ceil((bb.x + bb.w + m) * w)), y1: Math.min(h, Math.ceil((bb.y + bb.h + m) * h)) };
+          if (bx.x1 - bx.x0 < 12 || bx.y1 - bx.y0 < 12) bx = null;   // 사각형이 쓸모없으면 전체 사용
+        }
         const rawG = engAreaResample(img, w, h, {});
         let sumLuma = 0;
         for (let k = 0; k < rawG.length; k++) sumLuma += rawG[k];
@@ -2397,9 +2420,15 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
 
         // Contrast stretch (5th - 95th percentile) for lighting/shadow normalization
         const hist = new Uint32Array(256);
-        for (let k = 0; k < rawG.length; k++) hist[Math.max(0, Math.min(255, Math.round(rawG[k])))]++;
+        let histN = 0;
+        if (bx) {
+          for (let y = bx.y0; y < bx.y1; y++) for (let x = bx.x0; x < bx.x1; x++) { hist[Math.max(0, Math.min(255, Math.round(rawG[y * w + x])))]++; histN++; }
+        } else {
+          for (let k = 0; k < rawG.length; k++) hist[Math.max(0, Math.min(255, Math.round(rawG[k])))]++;
+          histN = rawG.length;
+        }
         let p5 = 0, p95 = 255, acc = 0;
-        const t5 = rawG.length * 0.05, t95 = rawG.length * 0.95;
+        const t5 = histN * 0.05, t95 = histN * 0.95;
         for (let i = 0; i < 256; i++) {
           acc += hist[i];
           if (acc >= t5 && p5 === 0) p5 = i;
@@ -2416,8 +2445,10 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
 
         // Harris Corners with Center ROI Priority
         const corners = [];
-        for (let y = 14; y < h - 14; y += 2) {
-          for (let x = 14; x < w - 14; x += 2) {
+        const yA = bx ? Math.max(14, bx.y0) : 14, yB = bx ? Math.min(h - 14, bx.y1) : h - 14;
+        const xA = bx ? Math.max(14, bx.x0) : 14, xB = bx ? Math.min(w - 14, bx.x1) : w - 14;
+        for (let y = yA; y < yB; y += 2) {
+          for (let x = xA; x < xB; x += 2) {
             let a = 0, b = 0, d = 0;
             for (let dy = -2; dy <= 2; dy++) {
               for (let dx = -2; dx <= 2; dx++) {
@@ -2474,6 +2505,7 @@ async function extractFeatures(src, targetSize = 260, maxPts = 140) {
 
 
         const feat = { v: 2, size: targetSize, points, grid, aspect: Number((w0 / h0).toFixed(3)), lapVar: Math.round(lapVar), meanLuma: Math.round(meanLuma) };
+        if (bx) feat.boardNorm = { boardPx: Number(opts.boardPx), box: opts.box, w: w, h: h };
         if (featureCache.size > 120) featureCache.clear();
         featureCache.set(cacheKey, feat);
         resolve(feat);
@@ -3127,13 +3159,16 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     const getTarget340 = async () => (targetFeat340 || (targetFeat340 = await extractFeatures(photoDataUrl, 340)));
     const scanAspect = Number(targetFeat260.aspect) || 1;
 
-    // PCB 영역 자동 검출: 배경(테이블/바지)을 잘라낸 크롭에서도 특징점을 추출해 병행 비교
+    // PCB 영역 자동 검출: 배경(테이블/바지/뽁뽁이)을 잘라낸 크롭에서도 특징점을 추출해 병행 비교
+    // v2.3.10: 크롭 사본이 아니라 **기판 기준으로 정규화한 원본**에서 뽑는다(같은 기판 = 같은 픽셀 크기).
     let scanPcbFeat = null, scanPcbBox = null;
     try {
       const pcb = await detectPcbCrop(photoDataUrl);
       if (pcb) {
         scanPcbBox = pcb.box;
-        scanPcbFeat = await extractFeatures(pcb.dataUrl, 260);
+        const bn = await boardFeatureOf(photoDataUrl, pcb);
+        scanPcbFeat = bn ? bn.feat : null;
+        if (!scanPcbFeat) scanPcbFeat = await extractFeatures(pcb.dataUrl, 260);
       }
     } catch {}
 
@@ -3164,13 +3199,15 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     if (targetPool.length > 15 && pool.length > 80 && tSig && !smallBoard) {
       const ranked = pool.map(e => ({ e, cs: coarseScore(tSig, e.f) }));
       ranked.sort((a, b) => b.cs - a.cs);
-      const K = Math.min(ranked.length, 30);
+      // v2.3.10: 코스 서명은 배경·프레임 여백에 약하다(실측: 같은 기판 사진이 62장 풀에서 35위).
+      //  선별 폭을 30→60장, 부품 15→20개로 넓혀 이 탈락을 줄인다(2차 비교 비용은 장당 수 ms).
+      const K = Math.min(ranked.length, 60);
       const boundaryGap = K < ranked.length ? ranked[K - 1].cs - ranked[K].cs : 1;
       // 1차 점수 경계가 애매하면(사실상 동점) 전수 비교로 안전 폴백
       if (K >= ranked.length || boundaryGap >= 0.02) {
         const picked = ranked.slice(0, K);
         const partSet = new Set(picked.map(x => x.e.p.id));
-        for (let j = K; j < Math.min(ranked.length, 60) && partSet.size < 15; j++) {
+        for (let j = K; j < Math.min(ranked.length, 120) && partSet.size < 20; j++) {
           picked.push(ranked[j]); partSet.add(ranked[j].e.p.id);
         }
         stage1 = { mode: 'coarse', kept: picked.length, size: pool.length, boundaryGap: Number(boundaryGap.toFixed(4)), entries: picked.map(x => x.e) };
@@ -3261,9 +3298,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         if (!idxList.length) idxList.push(cand.bestImgIdx);
         let pcbBest = 0, pcbIdx = -1, pcbWin = null;
         for (const idx of idxList) {
+          // v2.3.10: 등록 사진도 같은 기판 기준으로 정규화한다.
+          //  썸네일(220px, 부품 레코드에 들어 있어 전송 없음)을 먼저 쓴다 — 원본을 매번 내려받으면 전송량이 커진다.
           const refSrc = p.thumbs?.[idx] || (p.images?.[idx] ? await resolveImageSrc(p.images[idx]) : '');
           if (!refSrc) continue;
-          const refPcb = await pcbFeatureOf(refSrc);
+          const refBn = await boardFeatureOf(refSrc);
+          const refPcb = refBn ? refBn : await pcbFeatureOf(refSrc);
           if (!refPcb?.feat) continue;
           const tries = [compareFeats(scanPcbFeat, refPcb.feat), compareFeats(refPcb.feat, scanPcbFeat)];
           let win = tries[0];
@@ -3272,8 +3312,11 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           win.guidedBoth = Math.max(tries[0].guidedMatches || 0, tries[1].guidedMatches || 0);
           if (win.matches > pcbBest) { pcbBest = win.matches; pcbIdx = idx; pcbWin = win; }
         }
-        if (pcbIdx >= 0 && (pcbBest >= cand.matches + 2 || pcbBest >= IDENT.strongMinMatches)) {
-          cand.matches = pcbBest;
+        // v2.3.10: 기판 정규화 비교는 '점수를 올리는 방향'으로만 쓴다(기존 점수를 깎지 않는다).
+        //  · 2점 이상 늘면 그쪽 근거(공간 분포·변환)를 채택
+        //  · 같으면 공간 범위가 더 넓은 쪽을 채택(같은 기판인데 넓게 맞은 경우)
+        if (pcbIdx >= 0 && (pcbBest >= cand.matches + 2 || (pcbBest === cand.matches && pcbWin && (pcbWin.spread || 0) > (cand.spread || 0)))) {
+          cand.matches = Math.max(cand.matches, pcbBest);
           // D3: PCB 크롭 비교가 더 높은 일치를 찾으면 pointScore/total도 함께 갱신 (거리·배경 조건 때문에 "유사"에 머무는 문제 수정)
           if (pcbWin) {
             cand.pointScore = Math.max(cand.pointScore || 0, pcbWin.pointScore || 0);
@@ -4318,6 +4361,31 @@ async function pcbFeatureOf(src) {
   } catch {}
   if (pcbCropCache.size > 80) pcbCropCache.clear();
   pcbCropCache.set(src, out);
+  return out;
+}
+
+// ===== v2.3.10: 기판 기준 정규화 특징점 =====
+// 같은 기판을 ① 흰 책상 ② 검은 책상 ③ 빨간 뽁뽁이 ④ 나무 위에서 찍거나 ⑤ 90° 돌려 찍어도
+// "기판 긴 변 = BOARD_NORM_PX" 로 픽셀 크기를 맞춘 뒤 그 안쪽에서만 특징점을 뽑는다.
+//  · 기존 프레임 기준(최대변 → 260)은 배경 양과 프레임 방향(세로/가로)에 따라 같은 기판의 픽셀 크기가
+//    1.3~2배씩 달라져, 7×7·2.2px 기술자가 서로 다른 부위를 보게 됐다(v2.3.10 실측: 같은 기판 12점 vs 90° 회전 7점).
+//  · 배경 기포·무늬가 코너 특징점을 독점하던 문제도 이 경로에서는 기판 밖 코너를 아예 뽑지 않아 사라진다.
+//  · 기술자 형식(49차원)·저장 특징점은 그대로라 기존 등록 데이터와 100% 호환된다.
+const BOARD_NORM_PX = 200;
+const boardNormCache = new Map();
+async function boardFeatureOf(src, preCrop) {
+  if (!src) return null;
+  if (boardNormCache.has(src)) return boardNormCache.get(src);
+  let out = null;
+  try {
+    const crop = preCrop !== undefined ? preCrop : await detectPcbCrop(src);
+    if (crop && crop.box && (crop.areaRatio == null || crop.areaRatio >= 0.08)) {
+      const f = await extractFeatures(src, 260, 240, { box: crop.box, boardPx: BOARD_NORM_PX, margin: 0.012 });
+      if (f && f.points.length >= 12) out = { box: crop.box, feat: f, area: crop.areaRatio };
+    }
+  } catch {}
+  if (boardNormCache.size > 120) boardNormCache.clear();
+  boardNormCache.set(src, out);
   return out;
 }
 
@@ -8468,14 +8536,15 @@ function coarseSelectEntries(queryFeat, entries) {
   const tSig = gridSignature(queryFeat);
   if (!(partCount > 15 && entries.length > 80 && tSig)) return { mode: 'full', entries, boundaryGap: null, partCount, size: entries.length };
   const ranked = entries.map(e => ({ e, cs: coarseScore(tSig, e.f) })).sort((a, b) => b.cs - a.cs);
-  const K = Math.min(ranked.length, 30);
+  // v2.3.10: 1차 선별 폭 확대 (현장 스캔과 같은 규칙)
+  const K = Math.min(ranked.length, 60);
   const boundaryGap = K < ranked.length ? ranked[K - 1].cs - ranked[K].cs : 1;
   if (!(K >= ranked.length || boundaryGap >= 0.02)) {
     return { mode: 'full', entries, boundaryGap: Number(boundaryGap.toFixed(4)), fallback: 'boundary-ambiguous', partCount, size: entries.length };
   }
   const picked = ranked.slice(0, K);
   const partSet = new Set(picked.map(x => x.e.p.id));
-  for (let j = K; j < Math.min(ranked.length, 60) && partSet.size < 15; j++) { picked.push(ranked[j]); partSet.add(ranked[j].e.p.id); }
+  for (let j = K; j < Math.min(ranked.length, 120) && partSet.size < 20; j++) { picked.push(ranked[j]); partSet.add(ranked[j].e.p.id); }
   return { mode: 'coarse', entries: picked.map(x => x.e), boundaryGap: Number(boundaryGap.toFixed(4)), partCount, size: entries.length, kept: picked.length,
     alignedPartIds: new Set(picked.map(x => x.e.p.id)) };
 }
