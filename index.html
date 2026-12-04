@@ -7,9 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="FIX AI">
-<link rel="manifest" href="./manifest.webmanifest?v=20261203v236">
-<link rel="icon" href="./icon-192.png?v=20261203v236" type="image/png">
-<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png?v=20261203v236">
+<link rel="manifest" href="./manifest.webmanifest?v=omax2">
+<link rel="icon" href="./icon-192.png?v=omax2" type="image/png">
+<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png?v=omax2">
 <title>FIX AI</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -163,9 +163,39 @@
     position:absolute;inset:10%;border:2px dashed rgba(255,255,255,.92);
     border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px rgba(15,23,42,.42);
   }
+  /* v2.3.11: 실시간 자동 스캔 가이드 박스 — 실제 감지 상태에 따라 색·모양이 바뀐다 */
+  #cameraGuideBox{
+    position:absolute;inset:10%;border-radius:14px;pointer-events:none;
+    border:2px solid rgba(255,255,255,.30);
+    box-shadow:0 0 0 9999px rgba(15,23,42,.36);
+    transition:border-color .18s ease,box-shadow .18s ease;
+  }
+  #cameraGuideBox[data-state="closer"],
+  #cameraGuideBox[data-state="focus"],
+  #cameraGuideBox[data-state="glare"]{border-color:rgba(251,191,36,.95)}
+  #cameraGuideBox[data-state="analyzing"]{border-color:rgba(56,189,248,.95);border-style:dashed}
+  #cameraGuideBox[data-state="done"]{border-color:rgba(74,222,128,.98)}
+  .cg-corner{position:absolute;width:26px;height:26px;border:3px solid #fff;border-radius:3px}
+  .cg-corner.tl{top:-2px;left:-2px;border-right:0;border-bottom:0;border-top-left-radius:12px}
+  .cg-corner.tr{top:-2px;right:-2px;border-left:0;border-bottom:0;border-top-right-radius:12px}
+  .cg-corner.bl{bottom:-2px;left:-2px;border-right:0;border-top:0;border-bottom-left-radius:12px}
+  .cg-corner.br{bottom:-2px;right:-2px;border-left:0;border-top:0;border-bottom-right-radius:12px}
+  .scan-status{
+    position:absolute;left:50%;transform:translateX(-50%);bottom:44px;
+    display:flex;align-items:center;gap:7px;max-width:92%;
+    background:rgba(15,23,42,.80);color:#fff;padding:7px 14px;border-radius:999px;
+    font-size:13px;font-weight:800;white-space:nowrap;line-height:1.25;
+  }
+  .scan-status .dot{width:8px;height:8px;border-radius:50%;background:#38bdf8;flex:0 0 auto}
+  .scan-status[data-state="closer"] .dot,
+  .scan-status[data-state="focus"] .dot,
+  .scan-status[data-state="glare"] .dot{background:#fbbf24;animation:cgPulse 1.1s ease-in-out infinite}
+  .scan-status[data-state="analyzing"] .dot{background:#38bdf8;animation:cgPulse .8s ease-in-out infinite}
+  .scan-status[data-state="done"] .dot{background:#4ade80}
+  @keyframes cgPulse{0%,100%{opacity:.35}50%{opacity:1}}
   .guide-tip{
-    position:absolute;bottom:70px;left:0;right:0;text-align:center;color:#fff;
-    font-size:13px;font-weight:700;text-shadow:0 1px 4px rgba(0,0,0,.85);
+    position:absolute;bottom:14px;left:8px;right:8px;text-align:center;color:#fff;
+    font-size:12px;font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,.85);line-height:1.3;
   }
   .scan-preview-img{
     width:100%;max-height:280px;object-fit:contain;border-radius:16px;
@@ -509,7 +539,7 @@
   <section id="tab-scan">
     <div class="panel">
       <h2>부품 스캔</h2>
-      <p class="muted">카메라로 부품을 촬영하거나 사진을 선택하면 모델과 부품을 즉시 자동 식별합니다.</p>
+      <p class="muted">실시간 카메라를 켜면 가이드 박스 안의 부품을 자동으로 찾아 식별합니다. 수동 촬영(즉시 분석)과 사진 선택도 그대로 쓸 수 있습니다.</p>
 
       <div class="grid-2">
         <button type="button" class="btn btn-primary btn-lg" id="btnLiveCam">📷 실시간 카메라</button>
@@ -518,9 +548,15 @@
 
       <div id="cameraWrap">
         <div style="position:relative;overflow:hidden;border-radius:18px 18px 0 0">
-          <video id="video" autoplay muted playsinline></video>
-          <div class="scanner-guide"></div>
-          <div class="guide-tip" id="cameraGuideTip" style="bottom:14px">부품을 사각형 안에 맞추면 자동 식별합니다</div>
+          <video id="video" autoplay muted playsinline webkit-playsinline></video>
+          <div id="cameraGuideBox" data-state="searching">
+            <span class="cg-corner tl"></span><span class="cg-corner tr"></span>
+            <span class="cg-corner bl"></span><span class="cg-corner br"></span>
+          </div>
+          <div class="scan-status" id="cameraScanStatus" data-state="searching" role="status" aria-live="polite">
+            <span class="dot"></span><span id="cameraStatusText">탐색 중</span>
+          </div>
+          <div class="guide-tip" id="cameraGuideTip">보드를 가이드 박스 안에 맞추면 자동으로 인식합니다</div>
         </div>
         <div style="display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px;background:#0f172a;border-radius:0 0 18px 18px">
           <button type="button" class="btn btn-primary" id="btnSnap" style="width:100%">📸 즉시 분석</button>
@@ -653,7 +689,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.10</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.11</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -3150,10 +3186,11 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
 
     const targetFeat260 = await extractFeatures(photoDataUrl, 260);
     if (isAutoFrame && targetFeat260.lapVar < 42) {
-      $('cameraGuideTip').textContent = '초점을 맞추는 중입니다 (잠시 고정해 주세요)';
+      // v2.3.11: 실시간 자동 스캔 중에는 안내 문구를 라이브 컨트롤러가 소유한다
+      if (!liveScan) $('cameraGuideTip').textContent = '초점을 맞추는 중입니다 (잠시 고정해 주세요)';
+      lastAutoEvidence = { verdict: 'none', partId: null, topId: null, matches: 0, closeSecond: false, blurry: true };
       return null;
     }
-    if (isAutoFrame) $('cameraGuideTip').textContent = '부품을 사각형 안에 맞추면 자동 식별합니다';
     // v2.3.1(D9): 340 특징점은 필요할 때만(경계 후보 재확인) 만든다 — 매 스캔마다 2배 비용을 쓰지 않는다
     let targetFeat340 = null;
     const getTarget340 = async () => (targetFeat340 || (targetFeat340 = await extractFeatures(photoDataUrl, 340)));
@@ -3351,13 +3388,26 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     }
 
     let v = verdictOf(scores);
-    if (!v.top) return null;
+    if (!v.top) {
+      // v2.3.11: 실시간 자동 스캔은 '일치 없음'도 근거로 기록한다(계속 탐색 판단용)
+      lastAutoEvidence = { verdict: 'none', partId: null, topId: null, matches: 0, pointScore: 0, closeSecond: false, secondId: null, secondMatches: 0, roiScore: null, guided: false, ocrOk: false };
+      return null;
+    }
     if (v.scores && v.scores !== scores) scores = v.scores;
     let top = v.top, second = v.second;
     let matchGap = v.matchGap, ratioGap = v.ratioGap, closeSecond = v.closeSecond;
     let strongMatch = v.strongMatch, candidateMatch = v.candidateMatch;
 
     if (isAutoFrame && !strongMatch) {
+      // v2.3.11: 확정이 아니어도 후보/미일치 근거를 남긴다 — 다중 프레임 교차 판정과 안내에 쓴다.
+      //  (정밀 분석 비용을 줄이려고 핵심 영역(ROI) 단계는 확정 후보에만 수행한다)
+      lastAutoEvidence = {
+        verdict: candidateMatch ? 'candidate' : 'none',
+        partId: null, topId: top ? top.part.id : null, matches: top ? top.matches : 0,
+        pointScore: top ? Number(Number(top.pointScore || 0).toFixed(3)) : 0,
+        closeSecond: !!closeSecond, secondId: second ? second.part.id : null,
+        secondMatches: second ? second.matches : 0, roiScore: null, guided: false, ocrOk: false
+      };
       return null;
     }
 
@@ -3454,10 +3504,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       window.__fixaiLastScan = log[log.length - 1];
     } catch {}
 
-    const topRefImg = top.part.thumbs?.[top.bestImgIdx] || await resolveImageSrc(top.part.images?.[top.bestImgIdx]);
+    // v2.3.11: 실시간 자동 스캔 프레임은 결과 화면을 그리지 않으므로 등록 사진·정리본 생성도 건너뛴다
+    //   (매 프레임 원본→정리본 워프를 하지 않아 발열·메모리·대기 시간이 늘지 않는다)
+    const topRefImg = isAutoFrame ? '' : (top.part.thumbs?.[top.bestImgIdx] || await resolveImageSrc(top.part.images?.[top.bestImgIdx]));
     // v2.3.1: 등록 사진 표시는 정리본이 있으면 정리본(원본에서 온디맨드 생성), 없으면 원본
     let topFullImg = '';
-    try { topFullImg = await getPartDisplaySrc(top.part, top.bestImgIdx); } catch {}
+    if (!isAutoFrame) { try { topFullImg = await getPartDisplaySrc(top.part, top.bestImgIdx); } catch {} }
     if (!topFullImg) topFullImg = topRefImg;
 
     // Optional ROI check when candidates are close or ambiguous
@@ -3491,8 +3543,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       renderRecentScans();
     }
 
-    resBox.style.display = 'block';
-    preview.src = photoDataUrl; preview.style.display = 'block';
+    // v2.3.11: 실시간 자동 스캔 프레임은 결과 상자를 건드리지 않는다(탐색 중 화면 깜빡임 방지).
+    //  확정되면 카메라를 끄고 같은 프레임으로 일반 결과 화면을 그린다.
+    if (!isAutoFrame) {
+      resBox.style.display = 'block';
+      preview.src = photoDataUrl; preview.style.display = 'block';
+    }
 
     const cmpHtml = refLabel => `
       <div class="compare-row">
@@ -3502,6 +3558,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
 
     const featSummary = p => [p.boardShape, p.connectors, p.mountingHoles].filter(Boolean).join(' · ');
 
+    if (!isAutoFrame) {
     if (!isAdmin) {
       // ===== v2.3.5: 일반 직원 결과 화면 =====
       // 판정과 업무 정보(모델·부품·세부 사양)만 표시한다. 특징점·ROI·후보 점수 같은 내부 수치는 넣지 않고,
@@ -3614,6 +3671,8 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         : `<p class="muted" style="margin:0 0 8px">일치 근거가 부족합니다 (일치 특징점 ${top ? top.matches : 0}개).<br>등록된 어느 부품과도 충분히 일치하지 않아 <b>미등록 부품</b>으로 보입니다. 보드가 사각형 안에 가득 차도록 정면·단자 부위를 다시 촬영하거나 <b>[새 부품으로 등록]</b>을 눌러 주세요.</p>${refNote}${gateNote}<div id="autoOcrBox" class="result-meta"></div>${qHtml}${roiGuidanceHtml(roiEval)}`;
     }
 
+    }
+
     if (!isAutoFrame) {
       const repBtn = document.createElement('button');
       repBtn.type = 'button'; repBtn.className = 'btn btn-ghost';
@@ -3636,6 +3695,20 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         openLightbox(hd || rEl.src);
       };
     }
+    // v2.3.11: 실시간 자동 스캔의 다중 프레임 교차 검증에 쓰는 근거 기록(화면에는 쓰지 않는다)
+    lastAutoEvidence = {
+      verdict: strongMatch ? 'strong' : candidateMatch ? 'candidate' : 'none',
+      partId: strongMatch ? top.part.id : null,
+      topId: top ? top.part.id : null,
+      matches: top ? top.matches : 0,
+      pointScore: top ? Number(Number(top.pointScore || 0).toFixed(3)) : 0,
+      closeSecond: !!closeSecond,
+      secondId: second ? second.part.id : null,
+      secondMatches: second ? second.matches : 0,
+      roiScore: roiScore == null ? null : Number(roiScore.toFixed(2)),
+      guided: !!guidedConfirm,
+      ocrOk: !!(ocrFix && ocrFix.decision && ocrFix.decision.forceStrongId && top && ocrFix.decision.forceStrongId === top.part.id)
+    };
     return strongMatch ? top.part.id : null;
   } catch (err) {
     if (!isAutoFrame) {
@@ -3659,54 +3732,323 @@ function renderRecentScans() {
   });
 }
 
-// --- Live Camera (Continuous Frame Analysis + Auto Release) ---
+// ===== v2.3.11: 실시간 자동 스캔 (가이드 박스 · 품질 게이트 · 다중 프레임 교차 확정) =====
+//  1단계(가벼움): 192px 저해상도 프레임에서 초점·흔들림·밝기·빛 반사·크기를 실제로 계산한다.
+//  2단계(정밀): 품질 기준을 통과한 프레임만 기존 analyzeImage(runAutoIdentification) 파이프라인으로 분석한다.
+//  확정: 같은 부품이 서로 다른 프레임에서 2회 이상(유사 보드·유도 일치는 3회 또는 핵심 영역/OCR 보강)
+//        일관되게 검출될 때만. 한 번의 높은 점수만으로는 확정하지 않는다.
+const LIVE = {
+  probeMs: 320,            // 1단계 탐색 주기(쿨다운)
+  probeLong: 192,          // 1단계 캔버스 긴 변(px)
+  minAnalysisGapMs: 1100,  // 정밀 분석 최소 간격 — 중복 연산·요청 누적 방지
+  confirmWindowMs: 12000,  // 교차 검증 시간 창
+  minHits: 2,              // 기본 확정에 필요한 일치 프레임 수
+  twinHits: 3,             // 유사 보드(2순위 근접)·유도 일치에서 필요한 일치 프레임 수
+  minLapVar: 110,          // 192px 기준 선명도(라플라시안 분산) 하한 [실측 보정]
+  maxShake: 22,            // 연속 프레임 평균 픽셀 변화량 상한 [실측 보정]
+  minFill: 0.16,           // 가이드 박스 대비 피사체 추정 면적 하한 [실측 보정]
+  minEdgeCov: 0.012,       // 최소 에지 밀도 — 빈 벽·균일 배경 배제
+  glareClip: 0.085,        // 포화(>=248) 픽셀 비율 — 과노출 반사 [실측 보정]
+  glareRim: 0.0015,        // 포화 가장자리 비율 (균일한 흰 배경과 반사를 구분)
+  tooDarkLuma: 22,
+  darkLuma: 44,            // 어두움 안내 기준(차단하지 않고 조명 안내만)
+  historyMax: 8,           // 보관하는 최근 분석 결과 수(프레임 누적 방지)
+  stallHintMs: 18000
+};
+const LIVE_STATUS_TEXT = {
+  searching: '탐색 중',
+  closer: '보드를 조금 더 가까이 보여주세요.',
+  focus: '초점을 맞춰주세요.',
+  glare: '빛 반사를 피해 주세요.',
+  analyzing: '부품 분석 중',
+  done: '부품 식별 완료'
+};
 let mediaStream = null;
-let autoScanTimer = null;
-let lastAutoMatchId = null;
-let autoMatchStreak = 0;
+let liveScan = null;
+let lastAutoEvidence = null;
+let __probeCanvas = null, __probeCtx = null, __probePrevMetrics = null;
+let __captureCanvas = null;
+
+function setLiveStatus(code, hint) {
+  const label = LIVE_STATUS_TEXT[code] || LIVE_STATUS_TEXT.searching;
+  const text = $('cameraStatusText'), box = $('cameraScanStatus'), guide = $('cameraGuideBox'), tip = $('cameraGuideTip');
+  if (text) text.textContent = label;
+  if (box) { box.dataset.state = code; box.setAttribute('data-state', code); }
+  if (guide) guide.setAttribute('data-state', code);
+  if (tip) tip.textContent = hint || (code === 'searching' ? '보드를 가이드 박스 안에 맞추면 자동으로 인식합니다' : '');
+  try {
+    window.__fixaiLiveStatus = { code, label, hint: hint || '', at: Date.now() };
+    const lg = window.__fixaiLiveLog || (window.__fixaiLiveLog = []);
+    const last = lg[lg.length - 1];
+    if (!last || last.code !== code || last.hint !== (hint || '')) lg.push({ t: Math.round(performance.now()), code, label, hint: hint || '' });
+    if (lg.length > 300) lg.shift();
+  } catch {}
+}
+
+// 1단계: 저해상도 프레임 한 장의 품질 지표(초점·흔들림·밝기·반사·피사체 크기)를 실제로 계산한다.
+//  카메라 영상이 아니라 캔버스를 받으므로 검증 하네스에서 프레임 피드로 그대로 측정할 수 있다.
+function probeMetricsFromCanvas(canvas, prev) {
+  const w = canvas.width | 0, h = canvas.height | 0;
+  if (w < 8 || h < 8) return null;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let d;
+  try { d = ctx.getImageData(0, 0, w, h).data; } catch { return null; }
+  const n = w * h;
+  const L = new Uint8Array(n);
+  const hist = new Uint32Array(256);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const j = i << 2;
+    const y = (0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) | 0;
+    L[i] = y; sum += y; hist[y]++;
+  }
+  const meanLuma = sum / n;
+  let p5 = 0, p95 = 255, acc = 0;
+  const t5 = n * 0.05, t95 = n * 0.95;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (!p5 && acc >= t5) p5 = i; if (acc >= t95) { p95 = i; break; } }
+  const span = Math.max(1, p95 - p5);
+  // 선명도: 중앙 80% 라플라시안 분산
+  const x0 = Math.max(1, Math.floor(w * 0.1)), x1 = Math.min(w - 1, Math.ceil(w * 0.9));
+  const y0 = Math.max(1, Math.floor(h * 0.1)), y1 = Math.min(h - 1, Math.ceil(h * 0.9));
+  let ls = 0, lsq = 0, lc = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const k = y * w + x;
+      const lap = -4 * L[k] + L[k - 1] + L[k + 1] + L[k - w] + L[k + w];
+      ls += lap; lsq += lap * lap; lc++;
+    }
+  }
+  const lMean = lc ? ls / lc : 0;
+  const lapVar = lc ? Math.max(0, lsq / lc - lMean * lMean) : 0;
+  // 피사체(에지) 분포 → 추정 바운딩 박스. 사각형의 표준편차 = 폭/√12 관계를 쓴다.
+  // 빛 반사: (1) 포화(>=248) 비율, (2) 주변보다 확 밝은 포화 가장자리(rim) 비율 — 흰 종이·흰 책상 같은 균일한 밝음은 rim이 생기지 않는다.
+  const gThr = Math.max(12, span * 0.09);
+  let edgeN = 0, sx = 0, sy = 0, sxx = 0, syy = 0, spec = 0, specN = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const k = y * w + x;
+      const gm = Math.abs(L[k + 1] - L[k - 1]) + Math.abs(L[k + w] - L[k - w]);
+      if (gm >= gThr) { edgeN++; sx += x; sy += y; sxx += x * x; syy += y * y; }
+      if (L[k] >= 248) {
+        specN++;
+        const nb = (L[k - 1] + L[k + 1] + L[k - w] + L[k + w]) >> 2;
+        if (nb < 238) spec++;
+      }
+    }
+  }
+  const eN = Math.max(1, edgeN);
+  const mx = sx / eN, my = sy / eN;
+  const sdx = Math.sqrt(Math.max(0, sxx / eN - mx * mx)), sdy = Math.sqrt(Math.max(0, syy / eN - my * my));
+  const estW = Math.min(1, sdx * Math.sqrt(12) / w), estH = Math.min(1, sdy * Math.sqrt(12) / h);
+  const fill = estW * estH;
+  const edgeCov = edgeN / n;
+  const clip = n ? specN / n : 0;
+  const rim = n ? spec / n : 0;
+  const glare = Math.max(rim, clip * 0.35);
+  let shake = 0;
+  if (prev && prev.L && prev.w === w && prev.h === h) {
+    let ds = 0;
+    for (let i = 0; i < n; i++) ds += L[i] - prev.L[i];
+    const md = ds / n;
+    let ad = 0;
+    for (let i = 0; i < n; i++) ad += Math.abs(L[i] - prev.L[i] - md);
+    shake = ad / n;
+  }
+  return { w, h, L, meanLuma, p5, p95, span, lapVar, edgeCov, fill, estW, estH, glare, clip, rim, shake };
+}
+
+// 1단계 판정: 실제 지표 → 화면 안내(6종 상태 + 보조 안내). 연출 문구 없음.
+function evaluateProbeQuality(m) {
+  if (!m) return { ok: false, code: 'searching', hint: '카메라를 보드에 맞춰 주세요.' };
+  const far = m.fill < LIVE.minFill || m.edgeCov < LIVE.minEdgeCov;
+  if (far) return { ok: false, code: 'closer', hint: '보드가 화면의 70% 이상 차도록 가까이 맞춰 주세요.' };
+  if ((m.clip > LIVE.glareClip && m.rim > LIVE.glareRim) || m.rim > 0.01) {
+    return { ok: false, code: 'glare', hint: '조명이 보드에 정면으로 닿지 않게 각도를 틀어 주세요.' };
+  }
+  if (m.meanLuma < LIVE.tooDarkLuma) return { ok: false, code: 'searching', hint: '화면이 너무 어둡습니다. 보드를 밝게 비춰 주세요.' };
+  // 초점·흔들림 판정은 밝기가 충분할 때만 믿는다(어두운 장면은 라플라시안이 잡음에 묻힌다).
+  if (m.meanLuma >= LIVE.darkLuma) {
+    const shakeBad = m.shake > LIVE.maxShake;
+    const focusBad = m.lapVar < LIVE.minLapVar;
+    if (focusBad || shakeBad) return { ok: false, code: 'focus', hint: shakeBad ? '카메라를 잠시 고정해 주세요.' : '보드에 초점이 맞도록 거리를 조절해 주세요.' };
+  }
+  // 어두움은 분석을 막지 않는다(현장 조명이 어두워도 식별되는 경우가 있다) — 안내만 한다.
+  if (m.meanLuma < LIVE.darkLuma) return { ok: true, code: 'ready', hint: '화면이 어둡습니다. 보드를 밝게 비춰 주세요.' };
+  return { ok: true, code: 'ready', hint: '' };
+}
+
+async function probeVideoFrame() {
+  const v = $('video');
+  const vw = v.videoWidth | 0, vh = v.videoHeight | 0;
+  if (!vw || !vh) return null;
+  const sc = Math.min(1, LIVE.probeLong / Math.max(vw, vh));
+  const w = Math.max(48, Math.round(vw * sc)), h = Math.max(36, Math.round(vh * sc));
+  if (!__probeCanvas) { __probeCanvas = document.createElement('canvas'); __probeCtx = __probeCanvas.getContext('2d', { willReadFrequently: true }); }
+  if (__probeCanvas.width !== w || __probeCanvas.height !== h) { __probeCanvas.width = w; __probeCanvas.height = h; }
+  try { __probeCtx.drawImage(v, vw * 0.1, vh * 0.1, vw * 0.8, vh * 0.8, 0, 0, w, h); } catch { return null; }
+  return probeMetricsFromCanvas(__probeCanvas, __probePrevMetrics);
+}
 
 async function startLiveCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { toast('사진 촬영으로 전환합니다'); $('fileScanCamera').click(); return; }
+  stopLiveCamera();
+  const st = {
+    active: true, startedAt: performance.now(), lastProbeAt: 0, lastAnalysisAt: 0, busy: false,
+    metrics: null, analyses: [], timer: null, stream: null, frames: 0, rejected: 0, resultKind: null
+  };
+  liveScan = st;
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-    $('video').srcObject = mediaStream; $('cameraWrap').style.display = 'block'; await $('video').play();
-    lastAutoMatchId = null; autoMatchStreak = 0;
-    $('cameraGuideTip').textContent = '부품을 중앙에 맞추면 자동으로 식별합니다';
-    clearInterval(autoScanTimer);
-    autoScanTimer = setInterval(async () => {
-      if (!mediaStream || isScanningBusy || currentTab !== 'scan') return;
-      try {
-        const frame = captureLiveFrame();
-        const hitId = await runAutoIdentification(frame, true);
-        if (hitId) {
-          if (hitId === lastAutoMatchId) autoMatchStreak++;
-          else { lastAutoMatchId = hitId; autoMatchStreak = 1; }
-          if (autoMatchStreak >= 2) {
-            stopLiveCamera();
-            await runAutoIdentification(frame, false);
-            toast('✓ 부품을 식별하여 카메라를 자동 종료했습니다');
-          }
-        } else {
-          autoMatchStreak = 0;
-        }
-      } catch {}
-    }, 1300);
-  } catch { toast('카메라 권한이 없어 사진 촬영으로 전환합니다'); $('fileScanCamera').click(); }
+    st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    mediaStream = st.stream;
+    const v = $('video');
+    v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+    v.muted = true;
+    v.srcObject = st.stream;
+    $('cameraWrap').style.display = 'block';
+    await v.play();
+    __probePrevMetrics = null;
+    setLiveStatus('searching', '');
+    st.timer = setInterval(liveTick, LIVE.probeMs);
+  } catch (err) {
+    stopLiveCamera();
+    toast('카메라 권한이 없어 사진 촬영으로 전환합니다');
+    $('fileScanCamera').click();
+  }
 }
-function stopLiveCamera() {
-  clearInterval(autoScanTimer); autoScanTimer = null;
-  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
-  $('video').srcObject = null; $('cameraWrap').style.display = 'none';
+
+async function liveTick() {
+  const st = liveScan;
+  if (!st || !st.active) return;
+  if (currentTab !== 'scan') { stopLiveCamera(); return; }
+  if (st.busy || isScanningBusy) return;   // 1단계·2단계가 겹치지 않게 하는 락
+  st.busy = true;
+  try {
+    const now = performance.now();
+    if (now - st.lastProbeAt < LIVE.probeMs - 30) return;
+    st.lastProbeAt = now;
+    const m = await probeVideoFrame();
+    if (!m || !st.active) return;
+    st.frames++;
+    const q = evaluateProbeQuality(m);
+    st.metrics = {
+      meanLuma: Math.round(m.meanLuma), lapVar: Math.round(m.lapVar), shake: Math.round(m.shake),
+      fill: Number(m.fill.toFixed(2)), edgeCov: Number(m.edgeCov.toFixed(3)), glare: Number(m.glare.toFixed(3)), code: q.code
+    };
+    __probePrevMetrics = m;
+    if (!q.ok) {
+      st.rejected++;
+      const stall = now - st.startedAt > LIVE.stallHintMs && st.frames > 40;
+      setLiveStatus(q.code, stall ? `${q.hint} 계속 인식되지 않으면 즉시 분석을 눌러 주세요.` : q.hint);
+      return;
+    }
+    if (now - st.lastAnalysisAt < LIVE.minAnalysisGapMs) { setLiveStatus('analyzing', '좋습니다. 그대로 고정해 주세요.'); return; }
+    st.lastAnalysisAt = now;
+    await liveAnalyzeFrame();
+  } finally {
+    st.busy = false;
+  }
+}
+
+async function liveAnalyzeFrame() {
+  const st = liveScan;
+  if (!st || !st.active) return;
+  setLiveStatus('analyzing', '부품을 확인하고 있습니다. 그대로 고정해 주세요.');
+  let frame = '';
+  try {
+    frame = captureLiveFrame();
+    lastAutoEvidence = null;
+    await runAutoIdentification(frame, true);
+    const ev = lastAutoEvidence;
+    if (!st.active) return;
+    if (!ev) { setLiveStatus('analyzing', '화면을 가이드 박스에 맞춰 주세요.'); return; }
+    st.analyses.push({ ...ev, at: performance.now(), frame });
+    if (st.analyses.length > LIVE.historyMax) st.analyses.shift();
+    const dec = liveConfirmDecision(st.analyses, performance.now());
+    if (dec.confirm) { st.resultKind = 'confirm'; await finishLiveScan(frame, dec, 'confirm'); return; }
+    if (dec.settle) { st.resultKind = 'settle'; await finishLiveScan(frame, dec, 'settle'); return; }
+    if (dec.holding) setLiveStatus('analyzing', `일치 후보를 다시 확인하고 있습니다 (${dec.hits}/${dec.need}) — 그대로 고정해 주세요.`);
+    else if (ev.verdict === 'none') {
+      const stall = performance.now() - st.startedAt > LIVE.stallHintMs;
+      setLiveStatus('analyzing', stall ? '등록된 부품과 일치하는 것을 찾지 못했습니다. 인쇄번호로 검색하거나 즉시 분석을 눌러 주세요.' : '일치하는 부품을 찾는 중입니다. 각도·거리를 조금씩 바꿔 보세요.');
+    } else setLiveStatus('analyzing', '');
+  } catch (err) {
+    if (st.active) setLiveStatus('searching', '화면을 다시 맞춰 주세요.');
+  }
+}
+
+// 다중 프레임 교차 검증 — 같은 부품이 일관되게 여러 번 검출되고 근거가 충분할 때만 확정한다.
+function liveConfirmDecision(list, now) {
+  const win = list.filter(a => now - a.at <= LIVE.confirmWindowMs);
+  const strong = win.filter(a => a.verdict === 'strong' && a.partId);
+  const counts = new Map();
+  strong.forEach(a => counts.set(a.partId, (counts.get(a.partId) || 0) + 1));
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const lastRec = win[win.length - 1] || null;
+  const settleOf = () => {
+    const lastTop = lastRec ? lastRec.topId : null;
+    const candRecs = lastTop ? win.filter(a => a.verdict === 'candidate' && a.topId === lastTop) : [];
+    return Boolean(lastRec && lastRec.verdict === 'candidate' && lastTop &&
+      candRecs.length >= 3 && win.length >= 4 && (now - candRecs[0].at) >= 4500);
+  };
+  if (!ranked.length) return { confirm: false, settle: settleOf(), holding: false, hits: 0, need: LIVE.minHits, topId: lastRec ? lastRec.topId : null };
+  const pid = ranked[0][0], cnt = ranked[0][1];
+  const rival = ranked[1] ? ranked[1][1] : 0;
+  const same = strong.filter(a => a.partId === pid);
+  // 유사 보드(2순위 근접)·유도 일치·경계 점수는 추가 근거(핵심 영역/OCR) 없이는 3프레임 일치를 요구
+  const weak = same.some(a => a.closeSecond || a.guided || (a.matches || 0) < IDENT.strongMinMatches + 2);
+  const corroborated = same.some(a => (a.roiScore != null && a.roiScore >= IDENT.roiCorroborate) || a.ocrOk);
+  const need = (weak && !corroborated) ? LIVE.twinHits : LIVE.minHits;
+  // '연속' 일관성: 최근 need개의 확정 판정이 모두 같은 부품이어야 한다(A,B,A 같은 교대는 확정 금지)
+  const recentStrong = strong.slice(-need);
+  const consecutive = recentStrong.length >= need && recentStrong.every(a => a.partId === pid);
+  if (consecutive && cnt > rival) return { confirm: true, partId: pid, hits: cnt, need, weak, corroborated, topId: pid };
+  if (!consecutive && strong.length >= need) {
+    return { confirm: false, settle: false, holding: true, hits: cnt, need, rival, conflict: true, topId: pid };
+  }
+  // 확정 근거는 부족하지만 '유사 후보'가 같은 방향으로 반복되면 결과 화면을 보여 준다(강제 확정 아님)
+  const lastTop = lastRec ? lastRec.topId : null;
+  return { confirm: false, settle: settleOf(), holding: true, hits: cnt, need, rival, topId: lastTop };
+}
+
+async function finishLiveScan(frame, dec, kind) {
+  const shot = frame || '';
+  setLiveStatus(kind === 'confirm' ? 'done' : 'analyzing', kind === 'confirm' ? '' : '유사 후보를 찾았습니다. 인쇄번호와 단자를 대조해 주세요.');
+  stopLiveCamera({ keepStatus: true });
+  try {
+    if (shot) await runAutoIdentification(shot, false);
+    if (kind === 'confirm') toast('✓ 부품을 식별하여 카메라를 자동 종료했습니다');
+  } catch (err) { toast(err.message); }
+}
+
+function stopLiveCamera(opts) {
+  const st = liveScan;
+  if (st) {
+    st.active = false;
+    if (st.timer) clearInterval(st.timer);
+    st.timer = null; st.busy = false;
+  }
+  liveScan = null;
+  [st && st.stream, mediaStream].forEach(s => { if (s) { try { s.getTracks().forEach(t => t.stop()); } catch {} } });
+  mediaStream = null;
+  const v = $('video');
+  if (v) { try { v.pause(); } catch {} v.srcObject = null; }
+  $('cameraWrap').style.display = 'none';
+  if (__probeCanvas) { __probeCanvas.width = 1; __probeCanvas.height = 1; }
+  __probePrevMetrics = null;
+  if (!(opts && opts.keepStatus)) setLiveStatus('searching', '');
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLiveCamera(); });
 
 function captureLiveFrame() {
   const v = $('video'); if (!v.videoWidth) throw new Error('카메라 준비 중');
-  const c = document.createElement('canvas');
   const w = v.videoWidth * 0.8, h = v.videoHeight * 0.8, s = Math.min(1, 900 / Math.max(w, h));
+  if (!__captureCanvas) __captureCanvas = document.createElement('canvas');
+  const c = __captureCanvas;
   c.width = Math.round(w * s); c.height = Math.round(h * s);
-  c.getContext('2d').drawImage(v, v.videoWidth * 0.1, v.videoHeight * 0.1, w, h, 0, 0, c.width, c.height);
-  const out = c.toDataURL('image/jpeg', 0.8); c.width = 1; c.height = 1; return out;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.drawImage(v, v.videoWidth * 0.1, v.videoHeight * 0.1, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8);
 }
 
 const addPhotoHashes = new Set();
