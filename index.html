@@ -4152,6 +4152,8 @@ function maybeLiveOcr(frame, ev, st) {
   if (!liveOcrNeeded(ev, st.ocrCalls)) return false;
   const part = partsDB.find(p => p.id === ev.topId);
   if (!part) return false;
+  // 인쇄번호를 대조할 수단이 없으면 횟수를 쓰지 않는다(세션 1회를 의미 없이 소모하지 않음)
+  if (!partHasPrintRoi(part) && normPrint(part.number || '').length < 6) return false;
   st.ocrCalls++;
   st.ocrBusy = true;
   liveOcrCheck(frame, part, ev.matches).then(r => {
