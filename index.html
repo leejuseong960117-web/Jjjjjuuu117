@@ -689,7 +689,7 @@
   <!-- TAB 4: 설정 -->
   <section id="tab-settings" hidden>
     <div class="panel">
-      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.11</span></h2>
+      <h2>설정 및 관리 <span class="muted" style="font-size:12px;font-weight:700">v2.3.12</span></h2>
 
       <h3>계정 및 권한</h3>
       <p class="muted" id="authDesc">현재 로컬 모드입니다.</p>
@@ -2942,7 +2942,16 @@ const IDENT = {
   // v2.3.4: 핵심 영역(ROI) 근거를 판정에 쓰려면 그 투영에 쓴 변환이 믿을 만해야 한다.
   //  실측(2026-12-03): ROI 사진의 변환이 약한(인라이어 2~15) 경우 크롭이 어긋나
   //  같은 보드도 ROI 0.07~0.19가 나왔다 → 품질 미달이면 ROI로 강등하지 않는다.
-  roiMinInliers: 11, roiMaxRms: 0.012, roiChainMinMatches: 11
+  roiMinInliers: 11, roiMaxRms: 0.012, roiChainMinMatches: 11,
+  // ===== v2.3.12: 취약 확정(fragile strong) 게이트 =====
+  // 확정 최소값(11점)에 겨우 닿은 확정은 '다른 기판이 우연히 비슷하게 맞은 것'과 점수로 구분되지 않는다.
+  // 2순위가 3점 이내로 붙은 경우(closeSecond)도 같은 위험이다. 이 구간은 독립 근거 1개를 더 요구한다.
+  //  실측 근거(2026-12-04, v2.3.12): 같은 계열 다른 리비전(AD11↔AD13) 16조건 스캔은 4~10점(기판 경로 포함, 사분면 2/4 이하)으로
+  //  확정선(11) 아래였다. 같은 기판을 180° 돌려 찍은 독립 표본은 기판 정규화 경로에서 41~43점(3/4분면·spread 0.225)이었다.
+  //  → 확정선에 겨우 닿은 11~12점은 '근거가 얇은 확정'이므로 독립 근거 없이는 확정하지 않는다.
+  //  (실시간 다중 프레임의 '약한 확정' 기준 strongMinMatches+2 = 13과 같은 구간으로 맞춘다)
+  fragileStrongBelow: 13,
+  pcbIndependentMin: 16, pcbIndependentSpread: 0.2, pcbIndependentQuad: 3
 };
 // ===== v2.3.7: 다중 사진 보강 — 같은 부품의 '다른 사진'이 함께 맞으면 순위를 올린다 =====
 // 실측(2026-12-03, LOO 15장): 2장째 일치를 0.5×·최대 5점 가산하면 Top-1 12/15 → 14/15.
@@ -3092,6 +3101,33 @@ function applyRoiVerdict(v, roiEval, qualityOk) {
 //  · 1,431쌍: 다른 기판의 경계 구간 최대 유도 = 10점(다대일 13점) → 13점 기준은 그대로 안전
 //  · PCB 크롭 경로 27장 164쌍: 다른 기판은 '경계 구간 + 유도>=13'에 **0건**, 같은 기판 가람 표본만 해당
 // 그래서 차이 조건만 4점→3점으로 낮추고, 임계값(13점)은 유지합니다.
+// ===== v2.3.12: 취약 확정 게이트 (순수 함수 · 단위 시험 대상) =====
+// 반복 검출만으로는 '잘못된 부품'을 걸러낼 수 없다 — 같은 입력은 같은 결과를 반복하기 때문이다.
+// 그래서 확정 근거가 얇은 구간(11~15점 또는 2순위 근접)은 **종류가 다른 근거**를 하나 더 요구한다.
+//   roi    : 관리자가 지정한 핵심 영역이 따로 50% 이상 일치
+//   ocr    : 인쇄번호 OCR이 같은 부품 번호를 읽음(조건부 OCR, 세션 1회)
+//   guided : 기하 유도 1:1 재대응이 13점 이상(가림·원거리 보강)
+//   pcb    : 기판 정규화 비교가 따로 16점 이상 + 사분면 3/4 + spread 0.2 이상
+// 근거가 없으면 확정하지 않고 '유사 부품(추가 확인 필요)'으로 낮춘다. 판정 임계값 자체는 바꾸지 않는다.
+function fragileStrongGate(top, ctx) {
+  const c = ctx || {};
+  const out = { fragile: false, bases: [], gated: false };
+  if (!top) return out;
+  const m = Number(top.matches) || 0;
+  out.fragile = m < IDENT.fragileStrongBelow || !!c.closeSecond;
+  if (!out.fragile) return out;
+  if (c.roiScore != null && c.roiScore >= IDENT.roiCorroborate) out.bases.push('roi');
+  if (c.ocrOk) out.bases.push('ocr');
+  if (c.guided) out.bases.push('guided');
+  const pm = Number(top.pcbMatches) || 0;
+  if (top.pcbUsed && pm >= IDENT.pcbIndependentMin &&
+      (Number(top.pcbSpread) || 0) >= IDENT.pcbIndependentSpread &&
+      (Number(top.pcbQuad) || 0) >= IDENT.pcbIndependentQuad) out.bases.push('pcb');
+  // 인쇄번호가 명백히 다른 부품을 가리키면 근거가 있어도 확정하지 않는다
+  if (c.ocrConflict) { out.bases = []; out.gated = true; return out; }
+  out.gated = out.bases.length === 0;
+  return out;
+}
 function guidedConfirmOk(cand, roiScore) {
   if (!cand) return false;
   const g = Number(cand.guided) || 0;
@@ -3353,6 +3389,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         //  · 2점 이상 늘면 그쪽 근거(공간 분포·변환)를 채택
         //  · 같으면 공간 범위가 더 넓은 쪽을 채택(같은 기판인데 넓게 맞은 경우)
         if (pcbIdx >= 0 && (pcbBest >= cand.matches + 2 || (pcbBest === cand.matches && pcbWin && (pcbWin.spread || 0) > (cand.spread || 0)))) {
+          cand.frameMatches = cand.matches;  // v2.3.12: 기판 경로로 올리기 전(프레임 기준) 점수 — 근거 세기 구분용
           cand.matches = Math.max(cand.matches, pcbBest);
           // D3: PCB 크롭 비교가 더 높은 일치를 찾으면 pointScore/total도 함께 갱신 (거리·배경 조건 때문에 "유사"에 머무는 문제 수정)
           if (pcbWin) {
@@ -3366,6 +3403,10 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           }
           cand.pcbUsed = true;
           cand.pcbImgIdx = pcbIdx;
+          // v2.3.12: 기판 정규화 비교 자체의 근거(독립 근거 판정에 쓴다)
+          cand.pcbMatches = pcbBest;
+          cand.pcbSpread = pcbWin ? pcbWin.spread : null;
+          cand.pcbQuad = pcbWin ? pcbWin.quadCover : null;
           if (pcbIdx === cand.bestImgIdx) cand.pcbBoosted = true;
         }
       }
@@ -3406,7 +3447,12 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         partId: null, topId: top ? top.part.id : null, matches: top ? top.matches : 0,
         pointScore: top ? Number(Number(top.pointScore || 0).toFixed(3)) : 0,
         closeSecond: !!closeSecond, secondId: second ? second.part.id : null,
-        secondMatches: second ? second.matches : 0, roiScore: null, guided: false, ocrOk: false
+        secondMatches: second ? second.matches : 0, roiScore: null, guided: false, ocrOk: false,
+        // v2.3.12: 유사 후보·경계 후보의 독립 근거 상태(조건부 OCR 판단과 화면 안내에 쓴다)
+        fragile: !!(top && ((Number(top.matches) || 0) < IDENT.fragileStrongBelow || closeSecond)),
+        bases: [], gated: false,
+        pcb: !!(top && top.pcbUsed), pcbMatches: top ? Number(top.pcbMatches) || 0 : 0,
+        frameMatches: top ? Number(top.frameMatches != null ? top.frameMatches : top.matches) || 0 : 0
       };
       return null;
     }
@@ -3425,11 +3471,17 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
         return ev;
       } catch { return null; }
     };
-    if (!isAutoFrame && (candidateMatch || strongMatch || closeSecond)) {
+    // v2.3.12: 실시간 자동 스캔에서도 '취약 확정(11~15점)'일 때만 핵심 영역(ROI)을 확인한다.
+    //  (v2.3.11은 자동 프레임에서 ROI를 아예 건너뛰어, 실시간 확정에 독립 근거가 하나도 없었다)
+    const roiFragileLive = isAutoFrame && strongMatch && (top.matches < IDENT.fragileStrongBelow || closeSecond);
+    if ((!isAutoFrame && (candidateMatch || strongMatch || closeSecond)) || roiFragileLive) {
       await evalCandRoi(top);
+      if (isAutoFrame && roiFragileLive) { /* 실시간은 1순위만 확인(프레임 지연 최소화) */ }
+      else {
       if (closeSecond && second && second.part.id !== top.part.id) await evalCandRoi(second);
       const third = scores[2];
       if (third && third.part.id !== top.part.id && top.matches - third.matches <= 2 && (closeSecond || !strongMatch)) await evalCandRoi(third);
+      }
     }
     const roiOf = c => {
       const ev = roiEvals.get(c.part.id);
@@ -3486,6 +3538,18 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       if (d.demote) { strongMatch = false; candidateMatch = true; }
     }
 
+    // ===== v2.3.12: 취약 확정(11~15점 또는 2순위 근접)은 독립 근거 1개를 더 요구한다 =====
+    //  실시간 프레임은 세션에서 한 번 확인한 인쇄번호 OCR 결과(liveOcrEvidence)를 근거로 쓴다.
+    const ocrOkNow = !!((ocrFix && ocrFix.decision && ocrFix.decision.forceStrongId && top && ocrFix.decision.forceStrongId === top.part.id) ||
+      (isAutoFrame && liveOcrEvidence && top && liveOcrEvidence.partId === top.part.id && liveOcrEvidence.ok));
+    const ocrConflictNow = !!(isAutoFrame && liveOcrEvidence && top && liveOcrEvidence.partId === top.part.id && liveOcrEvidence.conflict);
+    const fragileGate = fragileStrongGate(top, { closeSecond, roiScore, guided: guidedConfirm, ocrOk: ocrOkNow, ocrConflict: ocrConflictNow });
+    const fragileGated = !!(strongMatch && fragileGate.gated);
+    if (fragileGated) { strongMatch = false; candidateMatch = true; }
+    // 관리자·직원 화면에 근거를 밝힌다(임의 강등이 아니라 근거 부족임을 알린다)
+    const fragileNoteAdmin = fragileGated ? `<div class="result-meta" style="margin-top:6px;padding:8px 10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px">🔎 일치 근거가 확정선 근처(${top.matches}점)라 <b>독립 근거</b>(핵심 영역·인쇄번호·기판 구조)가 확인되지 않아 확정하지 않았습니다. 인쇄번호나 단자를 실물로 대조해 주세요.</div>` : '';
+    const fragileNoteStaffHtml = fragileGated ? `<div class="result-meta" style="margin-top:8px;padding:8px 10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px">🔎 비슷한 부품과의 차이가 충분히 확인되지 않았습니다. 단자를 조금 더 가까이 찍거나 인쇄번호를 확인해 주세요.</div>` : '';
+
     // v2.3.1: 스캔 진단 로그 (1차 후보 필터 누락 검증·현장 문의 대응용, 메모리만·최대 30건)
     try {
       const log = Array.isArray(window.__fixaiScanLog) ? window.__fixaiScanLog : (window.__fixaiScanLog = []);
@@ -3513,7 +3577,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
     if (!topFullImg) topFullImg = topRefImg;
 
     // Optional ROI check when candidates are close or ambiguous
-    let roiNoteHtml = '';
+    let roiNoteHtml = fragileNoteAdmin;
     if (roiEval) {
       roiNoteHtml = roiEvidenceHtml(roiEval);
       if (roiEvalSecond && roiEvalSecond.score != null) {
@@ -3599,6 +3663,7 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
           ${staffModelNote}
           ${closeSecond ? `<div class="result-meta" style="padding:10px;background:var(--warn-soft);border:1px solid #fde68a;border-radius:10px"><b>2순위 후보:</b> ${esc(second.part.model)} · ${esc(second.part.part)}<br>두 기판이 비슷합니다. 인쇄번호와 단자를 실물과 대조해 주세요.</div>` : ''}
           <div class="result-meta" style="margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:10px">📷 단자·커넥터와 인쇄번호가 잘 보이게 가까이 다시 촬영하면 더 정확하게 판별합니다.</div>
+          ${fragileNoteStaffHtml}
           <div id="autoOcrBox" class="result-meta" style="margin-top:6px"></div>
           ${qHtml}${staffRefHtml}`;
       } else {
@@ -3707,7 +3772,13 @@ async function runAutoIdentification(photoDataUrl, isAutoFrame = false) {
       secondMatches: second ? second.matches : 0,
       roiScore: roiScore == null ? null : Number(roiScore.toFixed(2)),
       guided: !!guidedConfirm,
-      ocrOk: !!(ocrFix && ocrFix.decision && ocrFix.decision.forceStrongId && top && ocrFix.decision.forceStrongId === top.part.id)
+      ocrOk: ocrOkNow,
+      // v2.3.12: 취약 확정 게이트 결과(다중 프레임 교차 검증·조건부 OCR이 이 값을 쓴다)
+      fragile: !!fragileGate.fragile, bases: fragileGate.bases.slice(), gated: fragileGated,
+      pcb: !!(top && top.pcbUsed), pcbMatches: top ? Number(top.pcbMatches) || 0 : 0,
+      pcbSpread: top && top.pcbSpread != null ? Number(Number(top.pcbSpread).toFixed(3)) : null,
+      pcbQuad: top ? Number(top.pcbQuad) || 0 : 0,
+      frameMatches: top ? Number(top.frameMatches != null ? top.frameMatches : top.matches) || 0 : 0
     };
     return strongMatch ? top.part.id : null;
   } catch (err) {
@@ -3753,7 +3824,12 @@ const LIVE = {
   tooDarkLuma: 22,
   darkLuma: 44,            // 어두움 안내 기준(차단하지 않고 조명 안내만)
   historyMax: 8,           // 보관하는 최근 분석 결과 수(프레임 누적 방지)
-  stallHintMs: 18000
+  stallHintMs: 18000,
+  // ===== v2.3.12 =====
+  nearRepeat: 3,           // 유사 후보 반복 안내 기준 — 카메라는 끄지 않는다(확정일 때만 자동 종료)
+  ocrMaxCalls: 1,          // 세션당 조건부 인쇄번호 OCR 최대 횟수(매 프레임 OCR 금지)
+  ocrTimeLimitMs: 5000,    // 조건부 OCR 1회 시간 상한
+  maxAnalysisGapMs: 2600   // 미일치가 반복될 때 정밀 분석 간격 상한(2단계 부하 제한)
 };
 const LIVE_STATUS_TEXT = {
   searching: '탐색 중',
@@ -3765,6 +3841,8 @@ const LIVE_STATUS_TEXT = {
 };
 let mediaStream = null;
 let liveScan = null;
+// v2.3.12: 실시간 세션에서 한 번 확인한 인쇄번호 OCR 근거(조건부 OCR). 세션이 끝나면 지운다.
+let liveOcrEvidence = null;
 let lastAutoEvidence = null;
 let __probeCanvas = null, __probeCtx = null, __probePrevMetrics = null;
 let __captureCanvas = null;
@@ -3894,9 +3972,11 @@ async function startLiveCamera() {
   stopLiveCamera();
   const st = {
     active: true, startedAt: performance.now(), lastProbeAt: 0, lastAnalysisAt: 0, busy: false,
-    metrics: null, analyses: [], timer: null, stream: null, frames: 0, rejected: 0, resultKind: null
+    metrics: null, analyses: [], timer: null, stream: null, frames: 0, rejected: 0, resultKind: null,
+    ocrCalls: 0, ocr: null, ocrBusy: false, nearRepeats: 0, gap: LIVE.minAnalysisGapMs, missStreak: 0
   };
   liveScan = st;
+  liveOcrEvidence = null;
   try {
     st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
     mediaStream = st.stream;
@@ -3944,7 +4024,7 @@ async function liveTick() {
       setLiveStatus(q.code, stall ? `${q.hint} 계속 인식되지 않으면 즉시 분석을 눌러 주세요.` : q.hint);
       return;
     }
-    if (now - st.lastAnalysisAt < LIVE.minAnalysisGapMs) { setLiveStatus('analyzing', '좋습니다. 그대로 고정해 주세요.'); return; }
+    if (now - st.lastAnalysisAt < (st.gap || LIVE.minAnalysisGapMs)) { setLiveStatus('analyzing', '좋습니다. 그대로 고정해 주세요.'); return; }
     st.lastAnalysisAt = now;
     await liveAnalyzeFrame();
   } finally {
@@ -3968,7 +4048,20 @@ async function liveAnalyzeFrame() {
     if (st.analyses.length > LIVE.historyMax) st.analyses.shift();
     const dec = liveConfirmDecision(st.analyses, performance.now());
     if (dec.confirm) { st.resultKind = 'confirm'; await finishLiveScan(frame, dec, 'confirm'); return; }
-    if (dec.settle) { st.resultKind = 'settle'; await finishLiveScan(frame, dec, 'settle'); return; }
+    // v2.3.12: 유사 후보는 카메라를 끄지 않는다 — 확정일 때만 자동 종료하고, 유사 후보는 추가 확인을 유도한다
+    // v2.3.12: 유사 후보·미일치가 반복되면 정밀 분석 간격을 늘린다(불필요한 2단계 호출 줄이기)
+    if (ev.verdict === 'none') {
+      st.missStreak++;
+      st.gap = Math.min(LIVE.maxAnalysisGapMs, LIVE.minAnalysisGapMs * (1 + 0.5 * st.missStreak));
+    } else { st.missStreak = 0; st.gap = LIVE.minAnalysisGapMs; }
+    if (dec.near) {
+      st.nearRepeats++;
+      setLiveStatus('analyzing', `유사 후보를 ${dec.hits || 1}회 찾았습니다. 카메라를 유지합니다 — 각도·거리를 바꾸거나 [즉시 분석]으로 결과를 확인하세요.`);
+    }
+    if (dec.conflict) setLiveStatus('analyzing', '여러 부품이 번갈아 인식됩니다. 한 부품만 가이드 박스 안에 맞춰 주세요.');
+    // v2.3.12: 조건부 인쇄번호 OCR — 취약 확정·유사 후보에서 세션 1회만(매 프레임 OCR 금지)
+    maybeLiveOcr(frame, ev, st);
+    if (dec.near || dec.conflict) return;
     if (dec.holding) setLiveStatus('analyzing', `일치 후보를 다시 확인하고 있습니다 (${dec.hits}/${dec.need}) — 그대로 고정해 주세요.`);
     else if (ev.verdict === 'none') {
       const stall = performance.now() - st.startedAt > LIVE.stallHintMs;
@@ -3993,7 +4086,7 @@ function liveConfirmDecision(list, now) {
     return Boolean(lastRec && lastRec.verdict === 'candidate' && lastTop &&
       candRecs.length >= 3 && win.length >= 4 && (now - candRecs[0].at) >= 4500);
   };
-  if (!ranked.length) return { confirm: false, settle: settleOf(), holding: false, hits: 0, need: LIVE.minHits, topId: lastRec ? lastRec.topId : null };
+  if (!ranked.length) return { confirm: false, near: settleOf(), settle: false, holding: false, hits: 0, need: LIVE.minHits, topId: lastRec ? lastRec.topId : null };
   const pid = ranked[0][0], cnt = ranked[0][1];
   const rival = ranked[1] ? ranked[1][1] : 0;
   const same = strong.filter(a => a.partId === pid);
@@ -4006,11 +4099,72 @@ function liveConfirmDecision(list, now) {
   const consecutive = recentStrong.length >= need && recentStrong.every(a => a.partId === pid);
   if (consecutive && cnt > rival) return { confirm: true, partId: pid, hits: cnt, need, weak, corroborated, topId: pid };
   if (!consecutive && strong.length >= need) {
-    return { confirm: false, settle: false, holding: true, hits: cnt, need, rival, conflict: true, topId: pid };
+    return { confirm: false, near: false, settle: false, holding: true, hits: cnt, need, rival, conflict: true, topId: pid };
   }
-  // 확정 근거는 부족하지만 '유사 후보'가 같은 방향으로 반복되면 결과 화면을 보여 준다(강제 확정 아님)
-  const lastTop = lastRec ? lastRec.topId : null;
-  return { confirm: false, settle: settleOf(), holding: true, hits: cnt, need, rival, topId: lastTop };
+  // 확정 근거는 부족하지만 '유사 후보'가 같은 방향으로 반복되면 안내만 강화한다(카메라 유지·강제 확정 금지)
+  const lastTop2 = lastRec ? lastRec.topId : null;
+  return { confirm: false, near: settleOf(), settle: false, holding: true, hits: cnt, need, rival, topId: lastTop2 };
+}
+
+// ===== v2.3.12: 조건부 인쇄번호 OCR =====
+// 매 프레임 OCR을 돌리지 않는다.
+// ① 판정이 '확정인데 근거가 얇은(취약) 경우' 또는 '유사 후보'이고
+// ② 1순위 부품에 인쇄번호 영역(printRoi) 또는 등록 인쇄번호가 있고 ③ 온라인이며 ④ 이 세션에서 아직 확인하지 않았을 때만 1회.
+// 결과는 liveOcrEvidence 에 남겨 이후 프레임의 취약 확정 게이트가 독립 근거로 쓴다.
+function liveOcrNeeded(ev, ocrCalls) {
+  if (!ev || !ev.topId) return false;
+  if ((ocrCalls || 0) >= LIVE.ocrMaxCalls) return false;
+  if (!navigator.onLine) return false;
+  if (ev.verdict === 'strong' && !ev.fragile) return false;
+  if (ev.verdict === 'none' && !(Number(ev.matches) >= IDENT.minSimilarMatches)) return false;
+  return true;
+}
+async function liveOcrCheck(frame, part, seedMatches) {
+  if (!part) return { path: 'skip-no-part' };
+  const t0 = performance.now();
+  const tf = await extractFeatures(frame, 260);
+  let printRoi = null;
+  try { if (partHasPrintRoi(part)) printRoi = await scanPrintRoiOf(part, tf, tf.aspect); } catch {}
+  const hasNum = normPrint(part.number || '').length >= 6;
+  if (!printRoi && !hasNum) return { path: 'skip-no-target', ms: Math.round(performance.now() - t0) };
+  const t1 = performance.now();
+  try {
+    const out = await runOcrOnPhoto(frame, { timeLimitMs: LIVE.ocrTimeLimitMs, maxCrops: printRoi ? 1 : 2, printRoi });
+    const pool = partsDB.filter(p => p.status !== 'pending');
+    const rec = reconcileOcrPrint(out.text, pool, part);
+    const cand = { part, matches: Number(seedMatches) || 0, pointScore: 1 };
+    const d = ocrRankDecision(rec, [cand], cand);
+    const other = rec && rec.exact && rec.exact.part && rec.exact.part.id !== part.id;
+    return {
+      path: printRoi ? 'printRoi' : 'crops',
+      ms: Math.round(performance.now() - t1), prepMs: Math.round(t1 - t0),
+      ok: !!(d.verifiedPartId === part.id && !d.reorderId && !other),
+      conflict: !!(d.demote || other),
+      note: d.note || '', token: ((rec.tokens || [])[0] || {}).raw || ''
+    };
+  } catch (err) {
+    return { path: printRoi ? 'printRoi' : 'crops', ms: Math.round(performance.now() - t1), prepMs: Math.round(t1 - t0), error: String(err && err.message || err) };
+  }
+}
+// 프레임 분석 직후 호출 — 결과를 기다리지 않아 1단계 탐색을 막지 않는다.
+function maybeLiveOcr(frame, ev, st) {
+  if (!st || st.ocrBusy) return false;
+  if (!liveOcrNeeded(ev, st.ocrCalls)) return false;
+  const part = partsDB.find(p => p.id === ev.topId);
+  if (!part) return false;
+  st.ocrCalls++;
+  st.ocrBusy = true;
+  liveOcrCheck(frame, part, ev.matches).then(r => {
+    st.ocrBusy = false;
+    st.ocr = r;
+    if (!r || r.path === 'skip-no-target' || r.path === 'skip-no-part') return;
+    liveOcrEvidence = { partId: part.id, ok: !!r.ok, conflict: !!r.conflict, at: performance.now(), path: r.path, ms: r.ms, conflictNote: r.note || '' };
+    try { (window.__fixaiLiveOcr = window.__fixaiLiveOcr || []).push({ at: Date.now(), partId: part.id, ...r }); } catch {}
+    if (!st.active) return;
+    if (r.ok) setLiveStatus('analyzing', '인쇄번호가 같은 부품과 일치했습니다. 그대로 고정해 주세요.');
+    else if (r.conflict) setLiveStatus('analyzing', '인쇄번호가 1순위 부품과 다릅니다 — 실물 인쇄번호를 대조해 주세요.');
+  }).catch(() => { st.ocrBusy = false; });
+  return true;
 }
 
 async function finishLiveScan(frame, dec, kind) {
@@ -4025,6 +4179,7 @@ async function finishLiveScan(frame, dec, kind) {
 
 function stopLiveCamera(opts) {
   const st = liveScan;
+  liveOcrEvidence = null;
   if (st) {
     st.active = false;
     if (st.timer) clearInterval(st.timer);
@@ -4716,6 +4871,8 @@ async function pcbFeatureOf(src) {
 //    1.3~2배씩 달라져, 7×7·2.2px 기술자가 서로 다른 부위를 보게 됐다(v2.3.10 실측: 같은 기판 12점 vs 90° 회전 7점).
 //  · 배경 기포·무늬가 코너 특징점을 독점하던 문제도 이 경로에서는 기판 밖 코너를 아예 뽑지 않아 사라진다.
 //  · 기술자 형식(49차원)·저장 특징점은 그대로라 기존 등록 데이터와 100% 호환된다.
+// v2.3.12: 정규화 크기 민감도 실측(180/200/220/240px) — 220px은 45°/135° 회전에서 +6점(15→21)이었지만
+//  쌍둥이(다른 리비전) 스캔이 10→12점으로 올라 확정선(11·12)에 닿았다. 안전 우선으로 **200px 유지**(변경 없음).
 const BOARD_NORM_PX = 200;
 const boardNormCache = new Map();
 async function boardFeatureOf(src, preCrop) {
@@ -7671,7 +7828,7 @@ $('btnClearServerCfg').onclick = async () => {
 function diagLogPayload() {
   const log = Array.isArray(window.__fixaiScanLog) ? window.__fixaiScanLog.slice(-30) : [];
   return JSON.stringify({
-    app: 'FIX AI', version: 'v2.3.9', exportedAt: new Date().toISOString(),
+    app: 'FIX AI', version: 'v2.3.12', exportedAt: new Date().toISOString(),
     mode: isServerMode() ? 'server' : 'local', online: navigator.onLine,
     admin: isAdmin, ua: navigator.userAgent, scans: log
   }, null, 2);
