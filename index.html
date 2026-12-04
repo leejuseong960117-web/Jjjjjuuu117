@@ -3905,6 +3905,9 @@ async function startLiveCamera() {
     v.muted = true;
     v.srcObject = st.stream;
     $('cameraWrap').style.display = 'block';
+    // 이전 스캔 결과가 화면에 남아 있으면 새 탐색과 섞여 보이므로 감춘다(확정 시 결과 화면이 다시 그려진다)
+    $('scanResult').style.display = 'none';
+    $('scanPreview').style.display = 'none';
     await v.play();
     __probePrevMetrics = null;
     setLiveStatus('searching', '');
