@@ -531,7 +531,9 @@
     try { await txOp(QSTORE, 'readwrite', store => store.delete(id)); } catch (e) { /* noop */ }
   }
   async function qClear() {
-    try { await txOp(QSTORE, 'readwrite', store => store.clear()); } catch (e) { /* noop */ }
+    // v2.1: 지금 계정의 일괄 큐만 비운다
+    const rows = await qAll();
+    try { await txOp(QSTORE, 'readwrite', store => { rows.forEach(r => store.delete(r.id)); }); } catch (e) { /* noop */ }
   }
   async function qCount() {
     try { return (await qAll()).length; } catch (e) { return 0; }
@@ -718,20 +720,24 @@
     };
   }
 
-  /** 지출·큐를 한 트랜잭션으로 교체 — 중간에 실패하면 롤백되어 기존 데이터가 남는다 */
-  function replaceAllTx(records, queueItems) {
+  /** 지출·큐를 한 트랜잭션으로 교체 — 중간에 실패하면 롤백되어 기존 데이터가 남는다.
+   *  v2.1: 교체 범위는 '지금 계정'의 기록·큐로 한정한다(같은 기기의 다른 계정 자료는 지키지 않는다? → 지킨다). */
+  async function replaceAllTx(records, queueItems) {
+    const own = owner();
+    const mineR = (await allReceiptsRaw()).map(r => r.id);
+    const mineQ = (await qAll()).map(q => q.id);
     return openDB().then(db => new Promise((resolve, reject) => {
       let tx;
       try { tx = db.transaction([STORE, QSTORE], 'readwrite'); } catch (e) { return reject(e); }
       try {
         const rs = tx.objectStore(STORE);
         const qs = tx.objectStore(QSTORE);
-        rs.clear();
-        qs.clear();
+        mineR.forEach(id => rs.delete(id));
+        mineQ.forEach(id => qs.delete(id));
         // v2.0: 복원한 기록은 '지금 이 기기의 상태'가 기준이므로 updatedAt을 새로 찍고 동기화 대기열에 넣는다.
         const now = new Date().toISOString();
-        records.forEach(r => rs.put(Object.assign({}, r, { updatedAt: now, deletedAt: null })));
-        (queueItems || []).forEach(q => qs.put(Object.assign({}, q, { savedAt: new Date().toISOString() })));
+        records.forEach(r => rs.put(Object.assign({}, r, { updatedAt: now, deletedAt: null, owner: own, baseSeq: 0, serverSeq: null, conflict: false })));
+        (queueItems || []).forEach(q => qs.put(Object.assign({}, q, { savedAt: new Date().toISOString(), owner: own })));
       } catch (e) {
         try { tx.abort(); } catch (e2) { /* noop */ }
         return reject(e);
@@ -793,8 +799,18 @@
    */
   async function applyBackup(parsed, mode) {
     const replace = mode === 'replace';
-    if (replace) await replaceAllTx(parsed.records, parsed.queue);
-    else await appendAllTx(parsed.records, parsed.queue);
+    // v2.1: 복원하려는 기록의 id가 '다른 계정'의 기록과 같으면, 그 계정 자료를 덮어쓰지 않도록 새 id로 넣는다.
+    const fixed = [];
+    for (const r of parsed.records) {
+      let rec = r;
+      try {
+        const cur = await txOp(STORE, 'readonly', store => store.get(r.id));
+        if (cur && !ownedBy(cur)) rec = Object.assign({}, r, { id: r.id + '-' + Math.random().toString(36).slice(2, 6) });
+      } catch (e) { /* 확인 실패 시 그대로 */ }
+      fixed.push(rec);
+    }
+    if (replace) await replaceAllTx(fixed, parsed.queue);
+    else await appendAllTx(fixed, parsed.queue);
     let learned = 0;
     let settingsApplied = false;
     if (replace && parsed.settings) { applySettingsFromBackup(parsed.settings); settingsApplied = true; }
