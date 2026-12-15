@@ -69,9 +69,11 @@
 
   /* ---------------- IndexedDB ---------------- */
   const DB_NAME = 'cardexpense';
-  const DB_VER = 2;
+  const DB_VER = 3;               // v2.0: outbox(동기화 대기)·syncmeta(동기화 상태) 스토어 추가
   const STORE = 'receipts';
   const QSTORE = 'batchqueue';
+  const OBOX = 'outbox';
+  const META = 'syncmeta';
   let dbp = null;
 
   function openDB() {
@@ -94,6 +96,13 @@
         }
         if (!db.objectStoreNames.contains(QSTORE)) {
           db.createObjectStore(QSTORE, { keyPath: 'id' });
+        }
+        // v2.0 동기화: 올릴 변경 대기열과 동기화 커서/상태
+        if (!db.objectStoreNames.contains(OBOX)) {
+          db.createObjectStore(OBOX, { keyPath: 'k' });
+        }
+        if (!db.objectStoreNames.contains(META)) {
+          db.createObjectStore(META, { keyPath: 'k' });
         }
       };
       req.onsuccess = () => {
@@ -148,6 +157,7 @@
     if (!next.id) next.id = uid();
     if (!next.createdAt) next.createdAt = now;
     next.updatedAt = now;
+    next.deletedAt = null;
     if (!next.month) next.month = monthOf(next.date);
     try {
       await txOp(STORE, 'readwrite', store => store.put(next));
@@ -155,12 +165,32 @@
       if (isQuotaError(e)) throw quotaError(e);
       throw e;
     }
+    await outboxPut('receipt', next.id);       // 클라우드 동기화 대기열에 올린다(로그인 전이면 쌓였다가 로그인 후 전송)
     return next;
   }
 
-  /** 멱등 저장: rec.idem 이 이미 저장된 기록과 같으면 새로 넣지 않고 기존 기록을 돌려준다. */
+  /**
+   * 다른 기기에서 받은 기록을 그대로 저장한다(동기화 병합용).
+   * · updatedAt 을 새로 찍지 않는다(서버·상대 기기의 시각을 그대로 유지)
+   * · outbox 에 넣지 않는다(받은 것을 다시 올리는 순환 방지)
+   */
+  async function applyRemote(rec) {
+    if (!rec || !rec.id) return null;
+    const next = Object.assign({}, rec);
+    try {
+      await txOp(STORE, 'readwrite', store => store.put(next));
+    } catch (e) {
+      if (isQuotaError(e)) throw quotaError(e);
+      throw e;
+    }
+    await outboxDel('receipt:' + next.id);     // 이 기기에 남아 있던 같은 건의 대기 항목은 정리
+    return next;
+  }
+
+  /** 멱등 저장: 새로 만드는 기록(rec.id 없음)의 idem 이 이미 저장된 기록과 같으면 새로 넣지 않고 기존 기록을 돌려준다.
+   *  v2.0: 기존 기록을 수정할 때(rec.id 있음)는 멱등 판정을 건너뛰고 실제로 저장한다(수정 내용이 사라지지 않도록). */
   async function putReceiptOnce(rec) {
-    if (rec.idem) {
+    if (rec.idem && !rec.id) {
       const found = await findByIdem(rec.idem);
       if (found) return { record: found, created: false };
     }
@@ -174,25 +204,101 @@
       return rows && rows.length ? rows[0] : null;
     } catch (e) { return null; }
   }
+  /**
+   * 로컬 전용 부분 수정 — updatedAt·outbox에 손대지 않는다.
+   * (사진 내려받기, cloudPhotos 경로 기록, 충돌 표시처럼 '동기화 자체의 부산물'에만 쓴다)
+   */
+  async function localPatch(id, patch) {
+    const rec = await txOp(STORE, 'readonly', store => store.get(id));
+    if (!rec) return null;
+    const next = Object.assign({}, rec, patch || {});
+    try { await txOp(STORE, 'readwrite', store => store.put(next)); } catch (e) { return null; }
+    return next;
+  }
+
   async function getReceipt(id) {
-    return txOp(STORE, 'readonly', store => store.get(id));
+    const rec = await txOp(STORE, 'readonly', store => store.get(id));
+    return rec && rec.deletedAt ? null : rec;
   }
+  /**
+   * 삭제 — v2.0부터는 행을 지우지 않고 deletedAt(tombstone)을 남긴다.
+   * 그래야 다른 기기(아이폰·PC)에도 삭제가 전파되고, 잘못 지운 기록을 되살릴 여지가 남는다.
+   */
   async function deleteReceipt(id) {
-    return txOp(STORE, 'readwrite', store => store.delete(id));
+    const rec = await txOp(STORE, 'readonly', store => store.get(id));
+    if (!rec) return null;
+    const now = new Date().toISOString();
+    const next = Object.assign({}, rec, { deletedAt: now, updatedAt: now });
+    await txOp(STORE, 'readwrite', store => store.put(next));
+    await outboxPut('receipt', id);
+    return next;
   }
-  async function allReceipts() {
+  async function allReceipts(includeDeleted) {
     const rows = await txOp(STORE, 'readonly', store => store.getAll());
-    return (rows || []).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return (rows || [])
+      .filter(r => includeDeleted || !r.deletedAt)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+  async function allReceiptsRaw() {
+    return txOp(STORE, 'readonly', store => store.getAll()).then(r => r || []);
   }
   async function monthReceipts(ym, includeDrafts) {
     const rows = (await allReceipts()).filter(r => r.month === ym);
     return includeDrafts ? rows : rows.filter(r => r.status !== 'draft');
   }
-  async function clearAll() {
-    return txOp(STORE, 'readwrite', store => store.clear());
+  /**
+   * 모두 지우기
+   * · 클라우드 동기화를 쓰지 않으면 지금처럼 저장소를 통째로 비운다.
+   * · 동기화 중이면 tombstone으로 남겨 다른 기기·클라우드에도 삭제가 전파되게 하고 사진은 즉시 버린다.
+   */
+  async function clearAll(opts) {
+    const cloud = !!(opts && opts.cloud);
+    if (!cloud) {
+      await outboxClear();
+      return txOp(STORE, 'readwrite', store => store.clear());
+    }
+    const rows = await allReceiptsRaw();
+    const now = new Date().toISOString();
+    for (const r of rows) {
+      await txOp(STORE, 'readwrite', store => store.put(Object.assign({}, r, { deletedAt: now, updatedAt: now, images: [], thumbs: [] })));
+      await outboxPut('receipt', r.id);
+    }
+    return rows.length;
   }
   async function countReceipts() {
-    try { return await txOp(STORE, 'readonly', store => store.count()); } catch (e) { return 0; }
+    try { return (await allReceipts()).length; } catch (e) { return 0; }
+  }
+
+  /* ---------------- 동기화 대기열(outbox) · 상태(syncmeta) ---------------- */
+  async function outboxPut(kind, ref) {
+    const k = kind + ':' + ref;
+    try {
+      await txOp(OBOX, 'readwrite', store => store.put({ k: k, kind: kind, ref: ref, at: new Date().toISOString() }));
+    } catch (e) { /* 대기열은 보조 자료 — 실패해도 로컬 저장은 유지 */ }
+  }
+  async function outboxAll() {
+    try {
+      const rows = await txOp(OBOX, 'readonly', store => store.getAll());
+      return (rows || []).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    } catch (e) { return []; }
+  }
+  async function outboxDel(k) {
+    try { await txOp(OBOX, 'readwrite', store => store.delete(k)); } catch (e) { /* noop */ }
+  }
+  async function outboxClear() {
+    try { await txOp(OBOX, 'readwrite', store => store.clear()); } catch (e) { /* noop */ }
+  }
+  async function outboxCount() {
+    try { return await txOp(OBOX, 'readonly', store => store.count()); } catch (e) { return 0; }
+  }
+  async function metaGet(k) {
+    try {
+      const row = await txOp(META, 'readonly', store => store.get(k));
+      return row ? row.v : null;
+    } catch (e) { return null; }
+  }
+  async function metaSet(k, v) {
+    try { await txOp(META, 'readwrite', store => store.put({ k: k, v: v })); } catch (e) { /* noop */ }
   }
   async function storageEstimate() {
     try {
@@ -278,9 +384,9 @@
   }
 
   /** 백업 내용(JSON 객체)을 만든다 — 지출·사진·설정·학습 + 일괄 대기 큐(사진 포함) */
-  async function buildBackupPayload() {
+  async function buildBackupPayload(includeTombstones) {
     const s = loadSettings();
-    const rows = await allReceipts();
+    const rows = await allReceipts(!!includeTombstones);
     const out = [];
     for (const r of rows) {
       const images = [];
@@ -301,7 +407,7 @@
     return {
       app: 'CardExpense',
       version: BACKUP_VERSION,
-      appVersion: (window.CE && window.CE.VERSION) || '1.3.1',
+      appVersion: (window.CE && window.CE.VERSION) || '2.0.0',
       exportedAt: new Date().toISOString(),
       // 설정은 PIN 해시·잠금 여부까지 그대로 담는다(복원 시 잠금 상태 재현)
       settings: {
@@ -423,7 +529,9 @@
         const qs = tx.objectStore(QSTORE);
         rs.clear();
         qs.clear();
-        records.forEach(r => rs.put(r));
+        // v2.0: 복원한 기록은 '지금 이 기기의 상태'가 기준이므로 updatedAt을 새로 찍고 동기화 대기열에 넣는다.
+        const now = new Date().toISOString();
+        records.forEach(r => rs.put(Object.assign({}, r, { updatedAt: now, deletedAt: null })));
         (queueItems || []).forEach(q => qs.put(Object.assign({}, q, { savedAt: new Date().toISOString() })));
       } catch (e) {
         try { tx.abort(); } catch (e2) { /* noop */ }
@@ -432,7 +540,10 @@
       tx.oncomplete = () => resolve(records.length);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('복원 저장이 중단되었습니다.'));
-    }));
+    })).then(async n => {
+      for (const r of records) await outboxPut('receipt', r.id);
+      return n;
+    });
   }
 
   /** 기존 기록에 추가(사진·큐 포함) — id 충돌을 피해 새 id로 넣는다 */
@@ -510,7 +621,8 @@
     DEPTS, DEFAULT_SETTINGS, BACKUP_VERSION,
     loadSettings, saveSettings, resetSettings, effectiveDept,
     monthOverride, setMonthOverride,
-    putReceipt, putReceiptOnce, findByIdem, getReceipt, deleteReceipt, allReceipts, monthReceipts, clearAll, countReceipts, storageEstimate, totals,
+    putReceipt, putReceiptOnce, findByIdem, getReceipt, deleteReceipt, allReceipts, allReceiptsRaw, monthReceipts, clearAll, countReceipts, storageEstimate, totals,
+    applyRemote, localPatch, outboxPut, outboxAll, outboxDel, outboxClear, outboxCount, metaGet, metaSet,
     qPut, qAll, qDelete, qClear, qCount, isQuotaError,
     buildBackupPayload, exportBackup, backupKind, parseBackup, applyBackup, importBackup,
     blobToDataURL, dataURLToBlob, backupError
