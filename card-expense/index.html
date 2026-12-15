@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>정산품의서 · 법인카드 정산</title>
+<title>CardLog · 법인카드 정산</title>
 <meta name="description" content="법인카드 지출을 영수증으로 등록하고 회사 지정 정산품의서(Ver.20210319)를 엑셀·A4로 만드는 개인용 앱">
 <meta name="theme-color" content="#F2F2F7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="정산품의서">
+<meta name="apple-mobile-web-app-title" content="CardLog">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -46,7 +46,7 @@
 <div id="lockScreen" class="lock-screen" hidden>
   <div class="lock-inner">
     <div class="lock-badge"><svg class="ic" width="26" height="26"><use href="#ic-shield"/></svg></div>
-    <h1>정산품의서 잠금</h1>
+    <h1>CardLog 잠금</h1>
     <p class="muted">PIN 4자리를 입력하세요</p>
     <div id="pinDots" class="pin-dots"></div>
     <div id="pinPad" class="pin-pad"></div>
@@ -57,7 +57,7 @@
 <div id="app" class="app" hidden>
   <header class="app-header" id="appHeader">
     <div class="header-main">
-      <h1 id="headerTitle">정산품의서</h1>
+      <h1 id="headerTitle">CardLog</h1>
       <p id="headerSub" class="header-sub"></p>
     </div>
     <button id="btnHeaderAction" class="icon-btn" type="button" aria-label="설정" hidden></button>

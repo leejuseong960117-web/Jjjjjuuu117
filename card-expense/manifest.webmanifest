@@ -1,6 +1,6 @@
 {
-  "name": "정산품의서 · 법인카드 정산",
-  "short_name": "정산품의서",
+  "name": "CardLog · 법인카드 정산",
+  "short_name": "CardLog",
   "description": "법인카드 영수증을 찍어 월별 정산품의서(Ver.20210319 원본 양식)를 엑셀·A4로 만드는 개인용 앱",
   "lang": "ko",
   "start_url": "./",

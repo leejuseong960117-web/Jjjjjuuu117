@@ -145,7 +145,7 @@
     $$('#tabbar .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     $$('#main .screen').forEach(s => { s.hidden = s.dataset.screen !== tab; });
     const titles = { home: '정산 현황', list: '지출 내역', approval: '정산품의서', settings: '설정' };
-    $('#headerTitle').textContent = titles[tab] || '정산품의서';
+    $('#headerTitle').textContent = titles[tab] || 'CardLog';
     $('#headerSub').textContent = tab === 'approval' ? monthLabel(state.apMonth) + ' 기준' : (tab === 'settings' ? '이 기기에만 저장됩니다' : '');
     $('#fab').style.display = tab === 'settings' ? 'none' : 'flex';
     if (tab === 'home') renderHome();
@@ -1774,7 +1774,7 @@
   function showLock() {
     state.lockOk = false;
     state.pinBuffer = '';
-    $('#lockScreen').querySelector('h1').textContent = '정산품의서 잠금';
+    $('#lockScreen').querySelector('h1').textContent = 'CardLog 잠금';
     $('#lockScreen').hidden = false;
     $('#app').hidden = true;
     renderPinPad();
