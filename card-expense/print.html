@@ -11,16 +11,16 @@
   .bar button{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid #D7DAE0;background:#fff;font-size:15px;font-weight:700}
   .bar button.primary{background:#007AFF;border-color:#007AFF;color:#fff}
   .sheet-wrap{padding:76px 12px 40px;display:flex;justify-content:center}
-  .sheet{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.12);padding:18mm 2mm 2mm 5.8mm}
+  .sheet{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.12);padding:18mm 2mm 2mm 5.8mm;transform-origin:top left}
   .xz{border-collapse:collapse;table-layout:fixed}
   .xz td{overflow:hidden;padding:0 2px;color:#000;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.2}
   .xz .dn{display:inline-block;min-width:100%}
   @page{size:A4 portrait;margin:18mm 2mm 2mm 5.8mm}
   @media print{
+    html,body{background:#fff!important}
     .bar{display:none}
-    .sheet-wrap{padding:0;display:block}
-    .sheet{box-shadow:none;padding:0}
-    body{background:#fff}
+    .sheet-wrap{padding:0;display:block;background:#fff}
+    .sheet{box-shadow:none;padding:0;transform:none!important}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   }
 </style>
@@ -49,6 +49,19 @@
     document.title = '정산품의서 ' + (form.ym || '');
     setTimeout(function () { try { window.print(); } catch (e) {} }, 500);
   }
+  function fitScreen() {
+    var sheet = document.getElementById('sheet');
+    var table = sheet.querySelector('table');
+    if (!table) return;
+    sheet.style.transform = 'none';
+    if (window.matchMedia('print').matches) return;
+    var avail = Math.min(window.innerWidth - 24, 900) - 2;
+    var natural = table.offsetWidth + 1;
+    var scale = Math.min(1, avail / natural);
+    sheet.style.transform = scale < 1 ? 'scale(' + scale + ')' : 'none';
+  }
+  window.addEventListener('resize', fitScreen);
+  setTimeout(fitScreen, 30);
   document.getElementById('btnPrint').addEventListener('click', function () { window.print(); });
   document.getElementById('btnClose').addEventListener('click', function () { window.close(); });
 })();
