@@ -382,7 +382,7 @@ select{
 .batch-guide p{margin:0 0 4px;font-size:14.5px}
 .batch-guide .hint{margin:0;font-size:12.5px;color:var(--secondary)}
 .batch-buttons{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin-top:12px}
-.batch-buttons .btn{min-height:46px}
+.batch-buttons .btn{min-height:46px;white-space:nowrap;font-size:15px;padding:0 10px}
 
 .batch-summary{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px;color:var(--secondary);padding:2px 2px 0}
 .batch-summary .sum{margin-left:auto;color:var(--label)}
