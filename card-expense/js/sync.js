@@ -216,7 +216,10 @@
       for (const item of (list || [])) {
         const signed = item.signedURL || item.signedUrl;
         if (!signed) continue;
-        const url = signed.indexOf('http') === 0 ? signed : CFG.url + (signed.charAt(0) === '/' ? '' : '/') + signed;
+        let url;
+        if (signed.indexOf('http') === 0) url = signed;
+        else if (signed.indexOf('/object/') === 0) url = CFG.url + '/storage/v1' + signed;
+        else url = CFG.url + (signed.charAt(0) === '/' ? '' : '/') + signed;
         const res = await fetch(url);
         if (res.ok) imgs.push(await res.blob());
       }
