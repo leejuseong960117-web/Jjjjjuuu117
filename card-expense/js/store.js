@@ -154,7 +154,6 @@
       throw e;
     }
     return next;
-    return next;
   }
 
   /** 멱등 저장: rec.idem 이 이미 저장된 기록과 같으면 새로 넣지 않고 기존 기록을 돌려준다. */
@@ -239,10 +238,15 @@
     return sum;
   }
 
-  /* ---------------- 백업 / 복원 ---------------- */
-  const BACKUP_VERSION = 2;
+  /* ---------------- 백업 / 복원 ----------------
+     v1.3:  · 백업에 일괄 등록 대기 큐(batchQueue)와 그 사진까지 포함
+            · 비밀번호를 넣으면 Web Crypto(PBKDF2-SHA256 + AES-GCM-256)로 암호화
+            · 복원은 '읽기 → 복호화 → 무결성·구조 검증 → 준비'를 모두 끝낸 뒤에만
+              기존 데이터를 한 트랜잭션으로 교체한다(실패하면 기존 데이터 그대로). */
+  const BACKUP_VERSION = 3;
 
   function blobToDataURL(blob) {
+    if (typeof blob === 'string') return Promise.resolve(blob);
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(fr.result);
@@ -251,32 +255,48 @@
     });
   }
   function dataURLToBlob(dataURL) {
-    const [head, body] = String(dataURL).split(',');
+    if (dataURL instanceof Blob) return dataURL;
+    const s = String(dataURL == null ? '' : dataURL);
+    if (s.indexOf('data:') !== 0) throw backupError('CORRUPT', '백업 안의 사진 데이터가 손상되었습니다.');
+    const [head, body] = s.split(',');
     const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
-    const bin = atob(body || '');
+    let bin;
+    try { bin = atob(body || ''); } catch (e) { throw backupError('CORRUPT', '백업 안의 사진 데이터가 손상되었습니다.'); }
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new Blob([arr], { type: mime });
   }
+  function backupError(code, message) {
+    const e = new Error(message);
+    e.code = code;
+    return e;
+  }
 
-  async function exportBackup(opts) {
-    opts = opts || {};
+  /** 백업 내용(JSON 객체)을 만든다 — 지출·사진·설정·학습 + 일괄 대기 큐(사진 포함) */
+  async function buildBackupPayload() {
     const s = loadSettings();
     const rows = await allReceipts();
     const out = [];
     for (const r of rows) {
       const images = [];
-      for (const img of (r.images || [])) {
-        if (img instanceof Blob) images.push(await blobToDataURL(img));
-        else images.push(img);
-      }
+      for (const img of (r.images || [])) images.push(await blobToDataURL(img));
       out.push(Object.assign({}, r, { images }));
     }
     const learning = (window.CELearn && window.CELearn.exportState) ? window.CELearn.exportState() : null;
-    const payload = {
+    const queue = [];
+    for (const it of await qAll()) {
+      queue.push({
+        id: it.id, seq: it.seq, status: it.status === 'running' ? 'queued' : it.status, createdAt: it.createdAt,
+        fields: it.fields || null, conf: it.conf || null, f: it.f || null, text: it.text || '',
+        warnings: it.warnings || [], passes: it.passes || 0, ms: it.ms || 0,
+        hash: it.hash || '', thumb: it.thumb || '',
+        blob: it.blob ? await blobToDataURL(it.blob) : null
+      });
+    }
+    return {
       app: 'CardExpense',
       version: BACKUP_VERSION,
-      appVersion: (window.CE && window.CE.VERSION) || '1.2.0',
+      appVersion: (window.CE && window.CE.VERSION) || '1.3.0',
       exportedAt: new Date().toISOString(),
       // 설정은 PIN 해시·잠금 여부까지 그대로 담는다(복원 시 잠금 상태 재현)
       settings: {
@@ -285,53 +305,191 @@
         pin: s.pin || null, pinEnabled: !!s.pinEnabled, lastMonth: s.lastMonth || null
       },
       learning: learning,
-      counts: { receipts: out.length, images: out.reduce((n, r) => n + (r.images || []).length, 0) },
-      receipts: out
+      counts: {
+        receipts: out.length,
+        images: out.reduce((n, r) => n + (r.images || []).length, 0),
+        queue: queue.length,
+        queueImages: queue.filter(q => q.blob).length
+      },
+      receipts: out,
+      queue: queue
     };
-    if (opts.includeQueue) {
-      const q = await qAll();
-      payload.queue = q.map(it => ({ id: it.id, seq: it.seq, status: it.status, fields: it.fields, text: it.text, thumb: it.thumb, hash: it.hash, createdAt: it.createdAt }));
-    }
-    return new Blob([JSON.stringify(payload)], { type: 'application/json' });
   }
 
-  async function importBackup(text, mode) {
-    const data = JSON.parse(text);
-    if (!data || data.app !== 'CardExpense' || !Array.isArray(data.receipts)) throw new Error('백업 파일 형식이 아닙니다.');
-    if (mode === 'replace') {
-      await clearAll();
-      await qClear();
-      if (window.CELearn) window.CELearn.reset();
+  /**
+   * 백업 내보내기
+   * @param opts {password?:string}  password 가 있으면 암호화 백업
+   * @returns {Promise<{blob:Blob, encrypted:boolean, counts:object, bytes:number}>}
+   */
+  async function exportBackup(opts) {
+    opts = opts || {};
+    const payload = await buildBackupPayload();
+    const json = JSON.stringify(payload);
+    let text = json, encrypted = false;
+    if (opts.password) {
+      if (!window.CEBox) throw backupError('NO_CRYPTO', '암호화 기능을 불러오지 못했습니다.');
+      text = await window.CEBox.encryptText(json, opts.password);
+      encrypted = true;
     }
-    let n = 0;
-    for (const r of data.receipts) {
+    return {
+      blob: new Blob([text], { type: 'application/json' }),
+      encrypted: encrypted,
+      counts: payload.counts,
+      bytes: new Blob([text]).size
+    };
+  }
+
+  /** 파일 종류만 확인(복호화 없이) — 'encrypted' | 'plain' | 'corrupt' */
+  function backupKind(text) {
+    try {
+      const obj = JSON.parse(text);
+      if (window.CEBox && window.CEBox.isEnvelope(obj)) return 'encrypted';
+      if (obj && obj.app === 'CardExpense' && Array.isArray(obj.receipts)) return 'plain';
+      return 'corrupt';
+    } catch (e) { return 'corrupt'; }
+  }
+
+  /**
+   * 백업 읽기 + 복호화 + 무결성/구조 검증 + 복원 준비(사진 Blob 변환까지).
+   * 이 단계가 모두 성공해야만 아래 applyBackup 이 저장소를 건드린다.
+   */
+  async function parseBackup(text, password) {
+    let obj;
+    try { obj = JSON.parse(text); } catch (e) {
+      throw backupError('CORRUPT', '백업 파일을 읽을 수 없습니다. 파일이 손상되었거나 JSON 백업이 아닙니다.');
+    }
+    let data = obj, encrypted = false;
+    if (window.CEBox && window.CEBox.isEnvelope(obj)) {
+      encrypted = true;
+      if (!password) throw backupError('NEED_PASSWORD', '암호화된 백업입니다. 암호를 입력해 주세요.');
+      const plain = await window.CEBox.decryptEnvelope(obj, password);
+      try { data = JSON.parse(plain); } catch (e) { throw backupError('CORRUPT', '복호화한 백업 내용이 손상되었습니다.'); }
+    }
+    if (!data || data.app !== 'CardExpense' || !Array.isArray(data.receipts)) {
+      throw backupError('CORRUPT', '이 앱의 백업 파일이 아니거나 내용이 손상되었습니다.');
+    }
+    // 구조 검증 + 사진 변환 (여기서 실패하면 기존 데이터는 손대지 않는다)
+    const records = [];
+    for (let i = 0; i < data.receipts.length; i++) {
+      const r = data.receipts[i];
+      if (!r || typeof r !== 'object') throw backupError('CORRUPT', `백업의 ${i + 1}번째 지출 기록이 손상되었습니다.`);
       const rec = Object.assign({}, r);
-      rec.images = (r.images || []).map(img => (typeof img === 'string' && img.indexOf('data:') === 0) ? dataURLToBlob(img) : img);
+      if (!rec.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(rec.date))) throw backupError('CORRUPT', `백업의 ${i + 1}번째 지출 날짜가 올바르지 않습니다.`);
+      if (!(Number(rec.amount) >= 0)) throw backupError('CORRUPT', `백업의 ${i + 1}번째 지출 금액이 올바르지 않습니다.`);
+      const imgs = Array.isArray(rec.images) ? rec.images : [];
+      rec.images = imgs.map(img => (typeof img === 'string' && img.indexOf('data:') === 0) ? dataURLToBlob(img) : img);
+      rec.thumbs = Array.isArray(rec.thumbs) ? rec.thumbs : [];
       if (!rec.id) rec.id = uid();
-      if (mode !== 'replace') {
-        rec.id = rec.id + '-' + Math.random().toString(36).slice(2, 6);
-        rec.idem = null;
+      if (!rec.month) rec.month = monthOf(rec.date);
+      records.push(rec);
+    }
+    const queue = [];
+    for (const q of (Array.isArray(data.queue) ? data.queue : [])) {
+      if (!q || !q.id) continue;
+      const item = Object.assign({}, q);
+      item.blob = q.blob ? dataURLToBlob(q.blob) : null;
+      if (!item.blob) continue;              // 사진 없는 대기 항목은 복원 대상이 아니다
+      queue.push(item);
+    }
+    return {
+      data: data, encrypted: encrypted, records: records, queue: queue,
+      formatVersion: Number(data.version) || 1,
+      settings: data.settings || null,
+      learning: data.learning || null
+    };
+  }
+
+  /** 지출·큐를 한 트랜잭션으로 교체 — 중간에 실패하면 롤백되어 기존 데이터가 남는다 */
+  function replaceAllTx(records, queueItems) {
+    return openDB().then(db => new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction([STORE, QSTORE], 'readwrite'); } catch (e) { return reject(e); }
+      try {
+        const rs = tx.objectStore(STORE);
+        const qs = tx.objectStore(QSTORE);
+        rs.clear();
+        qs.clear();
+        records.forEach(r => rs.put(r));
+        (queueItems || []).forEach(q => qs.put(Object.assign({}, q, { savedAt: new Date().toISOString() })));
+      } catch (e) {
+        try { tx.abort(); } catch (e2) { /* noop */ }
+        return reject(e);
       }
-      await putReceipt(rec);
-      n++;
-    }
-    if (data.settings && mode === 'replace') {
-      saveSettings({
-        author: data.settings.author || DEFAULT_SETTINGS.author,
-        dept: data.settings.dept || DEFAULT_SETTINGS.dept,
-        deptCustom: data.settings.deptCustom || '',
-        card4: data.settings.card4 || '',
-        approval: data.settings.approval || '',
-        favorites: data.settings.favorites || DEFAULT_SETTINGS.favorites,
-        monthOverrides: data.settings.monthOverrides || {},
-        pin: data.settings.pin || null,
-        pinEnabled: !!data.settings.pinEnabled && !!data.settings.pin,
-        lastMonth: data.settings.lastMonth || DEFAULT_SETTINGS.lastMonth
-      });
-    }
+      tx.oncomplete = () => resolve(records.length);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('복원 저장이 중단되었습니다.'));
+    }));
+  }
+
+  /** 기존 기록에 추가(사진·큐 포함) — id 충돌을 피해 새 id로 넣는다 */
+  function appendAllTx(records, queueItems) {
+    return openDB().then(db => new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction([STORE, QSTORE], 'readwrite'); } catch (e) { return reject(e); }
+      const now = new Date().toISOString();
+      try {
+        const rs = tx.objectStore(STORE);
+        const qs = tx.objectStore(QSTORE);
+        records.forEach(r => {
+          const rec = Object.assign({}, r, { id: r.id + '-' + Math.random().toString(36).slice(2, 6), idem: null, updatedAt: now });
+          rs.put(rec);
+        });
+        (queueItems || []).forEach(q => {
+          qs.put(Object.assign({}, q, { id: q.id + '-' + Math.random().toString(36).slice(2, 6), savedAt: now }));
+        });
+      } catch (e) {
+        try { tx.abort(); } catch (e2) { /* noop */ }
+        return reject(e);
+      }
+      tx.oncomplete = () => resolve(records.length);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('추가 저장이 중단되었습니다.'));
+    }));
+  }
+
+  function applySettingsFromBackup(s) {
+    return saveSettings({
+      author: s.author || DEFAULT_SETTINGS.author,
+      dept: s.dept || DEFAULT_SETTINGS.dept,
+      deptCustom: s.deptCustom || '',
+      card4: s.card4 || '',
+      approval: s.approval || '',
+      favorites: Array.isArray(s.favorites) ? s.favorites : DEFAULT_SETTINGS.favorites,
+      monthOverrides: (s.monthOverrides && typeof s.monthOverrides === 'object') ? s.monthOverrides : {},
+      pin: s.pin || null,
+      pinEnabled: !!s.pinEnabled && !!s.pin,
+      lastMonth: s.lastMonth || DEFAULT_SETTINGS.lastMonth
+    });
+  }
+
+  /**
+   * 백업 복원 — parseBackup 을 먼저 통과시킨 뒤에만 호출된다.
+   * @returns {Promise<{receipts, queue, learning, settings, encrypted, formatVersion}>}
+   */
+  async function applyBackup(parsed, mode) {
+    const replace = mode === 'replace';
+    if (replace) await replaceAllTx(parsed.records, parsed.queue);
+    else await appendAllTx(parsed.records, parsed.queue);
     let learned = 0;
-    if (data.learning && window.CELearn) learned = window.CELearn.importState(data.learning, mode === 'replace' ? 'replace' : 'merge');
-    return { receipts: n, learning: learned, settings: !!(data.settings && mode === 'replace') };
+    let settingsApplied = false;
+    if (replace && parsed.settings) { applySettingsFromBackup(parsed.settings); settingsApplied = true; }
+    if (parsed.learning && window.CELearn) {
+      learned = window.CELearn.importState(parsed.learning, replace ? 'replace' : 'merge');
+    }
+    return {
+      receipts: parsed.records.length,
+      queue: parsed.queue.length,
+      learning: learned,
+      settings: settingsApplied,
+      encrypted: parsed.encrypted,
+      formatVersion: parsed.formatVersion
+    };
+  }
+
+  /** 예전 호출 방식 호환: importBackup(text, mode, password) */
+  async function importBackup(text, mode, password) {
+    const parsed = await parseBackup(text, password);
+    return applyBackup(parsed, mode || 'replace');
   }
 
   window.CEStore = {
@@ -340,6 +498,7 @@
     monthOverride, setMonthOverride,
     putReceipt, putReceiptOnce, findByIdem, getReceipt, deleteReceipt, allReceipts, monthReceipts, clearAll, storageEstimate, totals,
     qPut, qAll, qDelete, qClear, qCount, isQuotaError,
-    exportBackup, importBackup, blobToDataURL, dataURLToBlob
+    buildBackupPayload, exportBackup, backupKind, parseBackup, applyBackup, importBackup,
+    blobToDataURL, dataURLToBlob, backupError
   };
 })();

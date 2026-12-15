@@ -455,3 +455,7 @@ select{
 .bi-actions{display:flex;gap:6px;flex-wrap:wrap}
 .bi-actions .btn{flex:1;min-width:0;padding:0 8px;font-size:14px}
 .bi-saved{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--secondary);align-self:center}
+
+/* v1.3 학습 근거 배지 */
+.learn-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#0A5BBF;background:var(--blue-tint);border-radius:8px;padding:5px 9px}
+.learn-badge .ic{width:13px;height:13px;stroke:currentColor;fill:none}

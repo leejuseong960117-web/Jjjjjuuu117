@@ -853,6 +853,7 @@
     const date = parseDate(lines);
     const vendor = parseVendor(lines);
     const category = classify(clean);
+    const approvalNo = parseApprovalNo(lines);
     const warnings = [];
     if (amount.supplyVat && !amount.supplyVat.ok) warnings.push('공급가액+부가세와 합계가 일치하지 않습니다.');
     if (!amount.value) warnings.push('결제금액을 찾지 못했습니다.');
@@ -865,8 +866,10 @@
         amount: { value: amount.value, conf: amount.conf, evidence: amount.evidence },
         date: { value: date.value, conf: date.conf, evidence: date.evidence },
         vendor: { value: vendor.value, conf: vendor.conf, evidence: vendor.evidence },
-        category: { value: category.itemId, bucket: category.bucket, conf: category.conf, evidence: category.evidence }
+        category: { value: category.itemId, bucket: category.bucket, conf: category.conf, evidence: category.evidence },
+        approvalNo: { value: approvalNo.value, conf: approvalNo.conf, evidence: approvalNo.evidence }
       },
+      approvalNo: approvalNo,
       supplyVat: amount.supplyVat,
       warnings
     };
@@ -908,6 +911,47 @@
     if (full && /카드/.test(text)) cands.push(full[4]);
     for (const c of cands) if (plausibleCard(c)) return c;
     return '';
+  }
+
+  /* ============================================================ 승인번호 */
+  // 카드 승인번호(보통 8자리, 6~12자리) — 날짜·사업자번호·전화번호·카드번호와 구분한다.
+  const APPROVAL_LABEL = /승인\s*(?:번호|no\.?|넘버)|승인\s*코드|APPROVAL\s*(?:NO|NUMBER)?/i;
+  function digitsOf(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
+  function looksLikeDateDigits(d) {
+    if (!/^20\d{6}$/.test(d)) return false;
+    const y = Number(d.slice(0, 4)), mo = Number(d.slice(4, 6)), da = Number(d.slice(6, 8));
+    return validDate(y, mo, da);
+  }
+  function plausibleApproval(d) {
+    if (!/^\d{6,12}$/.test(d)) return false;
+    if (looksLikeDateDigits(d)) return false;
+    if (/^(\d)\1+$/.test(d)) return false;
+    if (/^(?:010|02|031|032|033|041|042|043|044|051|052|053|054|055|061|062|063|064)\d{6,9}$/.test(d)) return false;
+    return true;
+  }
+  function parseApprovalNo(lines) {
+    const cands = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const at = line.search(APPROVAL_LABEL);
+      if (at < 0) continue;
+      const tail = line.slice(at).replace(APPROVAL_LABEL, '');
+      let best = null;
+      for (const g of (tail.match(/\d[\d\s.-]{4,}/g) || [])) {
+        if (/[*Xx]/.test(g)) continue;                       // 마스킹된 카드번호 조각 제외
+        const d = digitsOf(g);
+        if (plausibleApproval(d) && (!best || d.length > best.length)) best = d;
+      }
+      if (best) { cands.push({ value: best, conf: 92, evidence: '승인번호 줄' }); continue; }
+      const next = i + 1 < lines.length ? lines[i + 1] : '';
+      if (next && next.length <= 24 && !/[*Xx]/.test(next)) {
+        const d = digitsOf(next);
+        if (plausibleApproval(d)) cands.push({ value: d, conf: 78, evidence: '승인번호 다음 줄' });
+      }
+    }
+    if (!cands.length) return { value: '', conf: 0, evidence: '승인번호를 찾지 못함' };
+    cands.sort((a, b) => b.conf - a.conf || b.value.length - a.value.length);
+    return cands[0];
   }
 
   /* ============================================================ 다중 패스 분석 */
@@ -1069,8 +1113,24 @@
       amount: { value: best.amount.value, conf: best.amount.conf, evidence: best.amount.evidence, candidates: best.amount.candidates },
       date: { value: best.date.value, time: best.date.time, conf: best.date.conf, evidence: best.date.evidence },
       vendor: { value: best.vendor.value, conf: best.vendor.conf, evidence: best.vendor.evidence },
-      category: { value: best.category.itemId, bucket: best.category.bucket, conf: best.category.conf, evidence: best.category.evidence }
+      category: { value: best.category.itemId, bucket: best.category.bucket, conf: best.category.conf, evidence: best.category.evidence },
+      approvalNo: (function () {
+        // 여러 패스에서 읽힌 승인번호 중 가장 확실한 값(일치 횟수 우선)
+        const map = new Map();
+        all.forEach(p => {
+          const v = p.approvalNo && p.approvalNo.value;
+          if (!v) return;
+          const cur = map.get(v) || { value: v, count: 0, conf: 0, evidence: p.approvalNo.evidence };
+          cur.count++;
+          if (p.approvalNo.conf > cur.conf) { cur.conf = p.approvalNo.conf; cur.evidence = p.approvalNo.evidence; }
+          map.set(v, cur);
+        });
+        if (!map.size) return { value: '', conf: 0, evidence: '승인번호를 찾지 못함' };
+        const arr = Array.from(map.values()).sort((a, b) => b.count - a.count || b.conf - a.conf);
+        return { value: arr[0].value, conf: Math.min(98, arr[0].conf + (arr[0].count > 1 ? 4 : 0)), evidence: arr[0].evidence };
+      })()
     };
+    result.approvalNo = result.fields.approvalNo;
     // 사용자가 고친 상호·분류 학습을 이 기기 안에서 적용 (같은/비슷한 업체 영수증)
     try {
       if (window.CELearn && window.CELearn.applyTo) {
@@ -1150,7 +1210,7 @@
 
   window.CEOcr = {
     debugDecode,
-    version: '1.2.0',
+    version: '1.3.0',
     analyze, parse, parseDetailed, recognize, preprocess, thumbnail, averageHash, hashDistance,
     plausibleCard, findCard4, terminate,
     passes: PASS_LABEL,

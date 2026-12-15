@@ -115,37 +115,57 @@
     return table.outerHTML;
   }
 
-  function checklistHtml(form, lines) {
-    const total = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-    const td = 'style="border:1px solid #000;padding:3px 4px;font-size:11px"';
-    const th = 'style="border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:center;background:#F2F2F2"';
+  const CHECK_PER_PAGE = 30;   // 영수증 정리표 한 쪽에 들어가는 줄 수(100건이면 4쪽)
+
+  function checklistTableHtml(form, lines, opts) {
+    opts = opts || {};
+    const pageTotal = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    const td = 'border:1px solid #000;padding:3px 4px;font-size:11px';
+    const th = 'border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:center;background:#F2F2F2';
     const rows = lines.map(l => `<tr>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${l.no}</td>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${escapeHtml(l.date || '')}</td>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px">${escapeHtml(l.vendor || '지출')}</td>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${escapeHtml(l.bucket || '기타')}</td>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:right">${fmt(l.amount)}</td>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${l.photos || 1}</td>
-      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:12px;text-align:center">☐</td>
+      <td style="${td};text-align:center">${l.no}</td>
+      <td style="${td};text-align:center">${escapeHtml(l.date || '')}</td>
+      <td style="${td}">${escapeHtml(l.vendor || '지출')}</td>
+      <td style="${td};text-align:center">${escapeHtml(l.bucket || '기타')}</td>
+      <td style="${td};text-align:right">${fmt(l.amount)}</td>
+      <td style="${td};text-align:center">${l.photos || 1}</td>
+      <td style="${td};text-align:center;font-size:12px">☐</td>
     </tr>`).join('');
+    const title = escapeHtml(monthLongLabel(form.ym)) + ' 영수증 정리표' + (opts.pageCount > 1 ? ` (${opts.pageIndex + 1}/${opts.pageCount}쪽)` : '');
+    const footer = `<tr>
+      <td style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:center">${opts.pageCount > 1 ? '소계' : '합계'}</td>
+      <td style="${td};padding:4px"></td>
+      <td style="${td};padding:4px">${lines.length}건</td>
+      <td style="${td};padding:4px"></td>
+      <td style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:right">${fmt(pageTotal)}</td>
+      <td style="${td};padding:4px"></td>
+      <td style="${td};padding:4px"></td>
+    </tr>` + (opts.grandTotal != null ? `<tr>
+      <td colspan="4" style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:right">전체 합계 (${lines.length}건)</td>
+      <td style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:right">${fmt(opts.grandTotal)}</td>
+      <td style="${td};padding:4px"></td>
+      <td style="${td};padding:4px"></td>
+    </tr>` : '');
     return `<table style="width:750px;table-layout:fixed;border-collapse:collapse;color:#000">
       <colgroup><col style="width:56px"><col style="width:96px"><col style="width:300px"><col style="width:70px"><col style="width:108px"><col style="width:60px"><col style="width:60px"></colgroup>
       <tbody>
-        <tr><td colspan="7" style="border:1px solid #000;padding:10px 6px;font-size:17px;font-weight:700;text-align:center">${escapeHtml(monthLongLabel(form.ym))} 영수증 정리표</td></tr>
-        <tr><td colspan="7" style="border:1px solid #000;padding:5px 6px;font-size:11px">정산품의서와 같은 순서입니다. 실물 영수증을 이 번호대로 붙이고, 붙인 뒤 확인란에 ✔ 하세요.</td></tr>
-        <tr><th ${th}>순번</th><th ${th}>지출일</th><th ${th}>상호명</th><th ${th}>분류</th><th ${th}>금액</th><th ${th}>영수증</th><th ${th}>확인</th></tr>
+        <tr><td colspan="7" style="${td};padding:10px 6px;font-size:17px;font-weight:700;text-align:center">${title}</td></tr>
+        <tr><td colspan="7" style="${td};padding:5px 6px;font-size:11px">정산품의서와 같은 순서입니다. 실물 영수증을 이 번호대로 붙이고, 붙인 뒤 확인란에 ✔ 하세요.</td></tr>
+        <tr><th style="${th}">순번</th><th style="${th}">지출일</th><th style="${th}">상호명</th><th style="${th}">분류</th><th style="${th}">금액</th><th style="${th}">영수증</th><th style="${th}">확인</th></tr>
         ${rows}
-        <tr>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:center">합계</td>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px">${lines.length}건</td>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:right">${fmt(total)}</td>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
-          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
-        </tr>
+        ${footer}
       </tbody>
     </table>`;
+  }
+
+  /** 영수증 정리표 — 100건처럼 많으면 쪽을 나누고, 마지막 쪽에 전체 합계를 적는다 */
+  function checklistPages(form, lines) {
+    const pages = chunk(lines, CHECK_PER_PAGE);
+    const grand = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    return pages.map((pageLines, i) => checklistTableHtml(form, pageLines, {
+      pageIndex: i, pageCount: pages.length,
+      grandTotal: i === pages.length - 1 ? grand : null
+    }));
   }
 
   /** 인쇄/미리보기 쪽 목록 (HTML 문자열 배열) */
@@ -159,7 +179,7 @@
     } else {
       out.push(fillHtml(form));
     }
-    if (form.checklist && lines.length) out.push(checklistHtml(form, lines));
+    if (form.checklist && lines.length) checklistPages(form, lines).forEach(h => out.push(h));
     return out;
   }
 
@@ -208,5 +228,5 @@
     return './print.html?d=' + encodeURIComponent(b64);
   }
 
-  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, values, makePrintUrl, PER_PAGE, get last() { return lastForm; } };
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, values, makePrintUrl, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
 })();

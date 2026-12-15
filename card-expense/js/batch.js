@@ -103,7 +103,7 @@
           status: r.status === 'saved' ? 'ready' : (r.status === 'running' ? 'queued' : (r.status || 'queued')),
           progress: 0, stage: '', text: r.text || '', fields: r.fields || null,
           conf: r.conf || { amount: 0, date: 0, vendor: 0, category: 0 },
-          f: r.f || { date: todayISO(), amount: 0, vendor: '', itemId: '', bucket: '기타', memo: '' },
+          f: r.f || { date: todayISO(), amount: 0, vendor: '', approvalNo: '', itemId: '', bucket: '기타', memo: '' },
           warnings: r.warnings || [], dup: null, persisted: true,
           passes: r.passes, ms: r.ms
         });
@@ -149,7 +149,7 @@
         text: '',
         fields: null,
         conf: { amount: 0, date: 0, vendor: 0, category: 0 },
-        f: { date: todayISO(), amount: 0, vendor: '', itemId: '', bucket: '기타', memo: '' },
+        f: { date: todayISO(), amount: 0, vendor: '', approvalNo: '', itemId: '', bucket: '기타', memo: '' },
         warnings: [],
         dup: null
       };
@@ -174,6 +174,12 @@
       }
     } finally {
       running = false;
+      // 처리 순서 때문에 앞 항목이 뒤 항목과 비교되지 않았을 수 있어, 끝난 뒤 한 번 더 확인한다
+      try {
+        for (const it of items) {
+          if (it.status === 'ready') it.dup = await findDup(it);
+        }
+      } catch (e) { /* 후보 확인은 보조 기능 */ }
       render();
     }
   }
@@ -224,6 +230,7 @@
         date: res.fields.date.value || todayISO(),
         amount: res.fields.amount.value || 0,
         vendor: res.fields.vendor.value || '',
+        approvalNo: (res.fields.approvalNo && res.fields.approvalNo.value) || '',
         itemId: res.fields.category.value || '',
         bucket: res.fields.category.bucket || '기타',
         memo: ''
@@ -245,18 +252,18 @@
   }
 
   async function findDup(it) {
-    if (!it.f.amount) return null;
+    if (!it || !it.f || !it.f.amount || !window.CEDup) return null;
+    const rec = {
+      id: 'queue:' + it.id, date: it.f.date, amount: it.f.amount, vendor: it.f.vendor,
+      approvalNo: it.f.approvalNo || '', hash: it.hash || ''
+    };
+    let saved = [];
     try {
-      const rows = await Store.allReceipts();
-      for (const o of rows) {
-        if (o.status === 'draft') continue;
-        if (Number(o.amount) !== Number(it.f.amount)) continue;
-        if (o.date !== it.f.date) continue;
-        return o;
-      }
-    } catch (e) { /* noop */ }
-    const other = items.find(o => o !== it && o.status !== 'saved' && o.f.amount === it.f.amount && o.f.date === it.f.date);
-    return other ? { vendor: other.f.vendor, date: other.f.date, amount: other.f.amount, inBatch: true } : null;
+      saved = await window.CEDup.findCandidates(rec, { excludeQueueId: it.id, includeQueue: true, limit: 2 });
+    } catch (e) { saved = []; }
+    const inBatch = window.CEDup.findInBatch(rec, items, it.id);
+    const all = saved.concat(inBatch).sort((a, b) => b.score - a.score);
+    return all.length ? all[0] : null;
   }
 
   /* ---------------- 저장 ---------------- */
@@ -296,6 +303,16 @@
       App().toast(it.f.itemId ? '금액과 날짜를 확인해 주세요.' : '지출 항목을 골라 주세요.');
       return false;
     }
+    if (status === 'saved' && it.dup && !it.dupAck) {
+      App().dialog('중복 후보 확인', `<p>이미 등록된 지출이나 이번 일괄 등록의 다른 항목과 비슷합니다.</p>
+        <div style="margin-top:8px;padding:9px 11px;border-radius:9px;background:#FFF6E5;border:1px solid #FFE0A3;font-size:13.5px;line-height:1.45">
+        <strong>${escapeHtml(window.CEDup.summary(it.dup))}</strong><br>${escapeHtml((it.dup.reasons || []).join(' · '))}</div>
+        <p style="margin-top:8px">정상적인 별도 결제 건이면 <strong>그래도 저장</strong>을 눌러 주세요.</p>`, [
+        { label: '취소', kind: 'default' },
+        { label: '그래도 저장', kind: 'primary', onClick: () => { it.dupAck = true; saveItem(it, status); } }
+      ]);
+      return false;
+    }
     saving.add(it.id);
     try {
       const rec = {
@@ -305,6 +322,7 @@
         bucket: it.f.bucket || (ITEM_BY_ID[it.f.itemId] || {}).bucket || '기타',
         vendor: it.f.vendor || '',
         amount: Number(it.f.amount) || 0,
+        approvalNo: it.f.approvalNo || '',
         payMethod: '법인카드',
         memo: it.f.memo || '',
         status: status,
@@ -312,7 +330,7 @@
         ocrText: it.text || '',
         ocrConf: it.conf.amount || 0,
         ocrFields: it.fields || null,
-        ocrEngine: 'v1.2',
+        ocrEngine: 'v1.3',
         hash: it.hash || '',
         images: [it.blob],
         thumbs: [it.thumb],
@@ -344,6 +362,16 @@
     if (savingAll) return;                            // 모두 저장 연속 탭 방지
     const list = items.filter(i => i.status !== 'saved' && canSave(i));
     if (!list.length) return App().toast('저장할 항목이 없습니다. 금액·날짜·항목을 확인해 주세요.');
+    const flagged = list.filter(i => i.dup && !i.dupAck);
+    if (flagged.length) {
+      App().dialog('중복 후보 확인', `<p>${flagged.length}건이 이미 등록된 지출이나 이번 일괄 등록의 다른 항목과 비슷합니다.</p>
+        ${flagged.map(i => `<div style="margin-top:6px;padding:8px 10px;border-radius:9px;background:#FFF6E5;border:1px solid #FFE0A3;font-size:13px;line-height:1.4"><strong>${escapeHtml(window.CEDup.summary(i.dup))}</strong><br>${escapeHtml((i.dup.reasons || []).join(' · '))}</div>`).join('')}
+        <p style="margin-top:8px">정상적인 별도 결제 건이면 <strong>모두 저장</strong>을 눌러 주세요.</p>`, [
+        { label: '취소', kind: 'default' },
+        { label: '모두 저장', kind: 'primary', onClick: () => { flagged.forEach(i => { i.dupAck = true; }); saveAll(); } }
+      ]);
+      return;
+    }
     savingAll = true;
     const btn = $('#batchSaveAll');
     if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
@@ -465,9 +493,11 @@
     const amtLow = it.conf.amount < 65 ? 'low' : '';
     const dateTxt = it.f.date ? dateShort(it.f.date) : '날짜';
     const item = ITEM_BY_ID[it.f.itemId];
-    const dupHtml = it.dup ? `<div class="bi-dup">중복 의심 · ${escapeHtml(it.dup.vendor || '지출')} ${won(it.dup.amount)}</div>` : '';
+    const dupHtml = it.dup ? `<div class="bi-dup">중복 후보 · ${escapeHtml(window.CEDup.summary(it.dup))}<br>${escapeHtml((it.dup.reasons || []).join(' · '))}</div>` : '';
     const learnHtml = (it.learn && it.learn.applied && it.learn.applied.length)
       ? `<div class="bi-learn">학습 적용 · ${escapeHtml(it.learn.applied.join('·'))}</div>` : '';
+    const conflictHtml = (it.learn && it.learn.conflict && it.learn.conflict.candidates && it.learn.conflict.candidates.length)
+      ? `<div class="bi-learn" style="background:#FFF6E5;color:#6B5A00">분류 후보 · ${escapeHtml(it.learn.conflict.candidates.map(c => { const x = ITEM_BY_ID[c.itemId]; return (x ? x.name : c.itemId) + ' ' + c.count + '회'; }).join(' / '))} — 항목을 눌러 선택</div>` : '';
     return `<article class="batch-item ${cls}" data-id="${it.id}">
       <div class="bi-head">
         <div class="bi-thumb">${it.thumb ? `<img src="${it.thumb}" alt="">` : ''}${it.status === 'saved' ? '<span class="bi-done"><svg class="ic"><use href="#ic-check"/></svg></span>' : ''}</div>
@@ -486,6 +516,7 @@
           </div>
           ${it.status === 'running' ? `<div class="bi-progress"><span style="width:${Math.round(it.progress * 100)}%"></span></div>` : ''}
           ${learnHtml}
+          ${conflictHtml}
           ${dupHtml}
         </div>
       </div>

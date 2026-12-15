@@ -340,12 +340,13 @@
     return `정산품의서_${form.ym.replace('-', '')}_${who || '작성자'}.xlsx`;
   }
 
-  /** 쪽 수 계산(앱 화면 안내용): 품의서 쪽 + 정리표 1쪽 */
+  /** 쪽 수 계산(앱 화면 안내용): 품의서 쪽 + 영수증 정리표 쪽 */
   function pagePlan(form) {
     const lines = Array.isArray(form.lines) ? form.lines : [];
     const detail = !!form.detail && lines.length > 0;
     const pages = detail ? window.CE.chunk(lines, PER_PAGE).length : 1;
-    return { pages, perPage: PER_PAGE, checklist: !!(form.checklist && lines.length), total: pages + (form.checklist && lines.length ? 1 : 0) };
+    const checklistPages = form.checklist && lines.length ? Math.ceil(lines.length / 30) : 0;
+    return { pages, perPage: PER_PAGE, checklist: checklistPages, total: pages + checklistPages };
   }
 
   window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue };

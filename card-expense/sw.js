@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v1.2.0';
+const CACHE = 'cardexpense-v1.3.0';
 const CORE = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const CORE = [
   './css/app.css',
   './js/data.js',
   './js/learning.js',
+  './js/cryptobox.js',
+  './js/dup.js',
   './js/store.js',
   './js/ocr.js',
   './js/xlsx.js',
@@ -24,7 +26,7 @@ const CORE = [
   './icons/maskable-512.png',
   './icons/icon-1024.png'
 ];
-const RUNTIME = 'cardexpense-runtime-v1.2.0';
+const RUNTIME = 'cardexpense-runtime-v1.3.0';
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

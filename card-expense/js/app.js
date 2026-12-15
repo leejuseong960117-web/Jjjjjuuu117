@@ -247,7 +247,8 @@
     return {
       id: null, itemId: null, date: todayISO(), photos: [], vendor: '', amount: 0,
       payMethod: '법인카드', memo: '', status: 'saved', card4: '', ocrText: '', ocrConf: 0,
-      hash: '', bucket: '기타', createdAt: null, ocrFields: null, ocrEngine: '', idem: null
+      hash: '', bucket: '기타', createdAt: null, ocrFields: null, ocrEngine: '', idem: null,
+      approvalNo: '', learnConflict: null
     };
   }
 
@@ -266,6 +267,11 @@
       liveDuplicateCheck();
     });
     $('#regVendor').addEventListener('input', e => { state.reg.vendor = e.target.value; });
+    $('#regApprovalNo').addEventListener('input', e => {
+      e.target.value = e.target.value.replace(/[^\d]/g, '').slice(0, 12);
+      state.reg.approvalNo = e.target.value;
+      liveDuplicateCheck();
+    });
     $('#regPayMethod').addEventListener('change', e => { state.reg.payMethod = e.target.value; });
     $('#regMemo').addEventListener('input', e => {
       state.reg.memo = e.target.value;
@@ -292,6 +298,7 @@
       state.reg.photos = (rec.images || []).map((blob, i) => ({ blob, thumb: (rec.thumbs || [])[i] || '' }));
       state.reg.amount = Number(rec.amount) || 0;
       state.reg.hash = rec.hash || '';
+      state.reg.approvalNo = rec.approvalNo || '';
       state.reg.status = rec.status || 'saved';
       $('#regTitle').textContent = '지출 수정';
       $('#regDelete').hidden = false;
@@ -324,6 +331,7 @@
       ocrConf: (it.conf && it.conf.amount) || 0,
       hash: it.hash || '',
       ocrFields: it.fields || null,
+      approvalNo: (it.f && it.f.approvalNo) || (it.fields && it.fields.approvalNo && it.fields.approvalNo.value) || '',
       idem: 'batch:' + it.id
     });
     state.ocrFields = it.fields || null;
@@ -352,6 +360,7 @@
     $('#regDate').value = r.date || todayISO();
     $('#regAmount').value = r.amount ? fmt(r.amount) : '';
     $('#regVendor').value = r.vendor || '';
+    $('#regApprovalNo').value = r.approvalNo || '';
     $('#regPayMethod').value = r.payMethod || '법인카드';
     $('#regMemo').value = r.memo || '';
     $('#regMemoCount').textContent = `${(r.memo || '').length}/500`;
@@ -360,6 +369,7 @@
     renderOcrCard();
     applyFieldConfidence();
     $('#regDupWarn').hidden = true;
+    renderLearnInfo(r.ocrFields && r.ocrFields.learning ? r.ocrFields.learning : (r.learnConflict || null));
   }
 
   function updateDateHuman() {
@@ -486,7 +496,8 @@
       r.ocrText = res.text;
       r.ocrConf = Math.max.apply(null, res.passes.map(p => p.conf).concat([0]));
       r.ocrFields = res.fields;
-      r.ocrEngine = 'v1.2';
+      r.ocrEngine = 'v1.3';
+      r.learnConflict = res.learning ? res.learning.conflict : null;
       const filled = [];
       const f = res.fields;
       if (f.date.value && (!r.date || r.date === todayISO())) {
@@ -497,6 +508,9 @@
       }
       if (f.vendor.value && !r.vendor) {
         r.vendor = f.vendor.value; $('#regVendor').value = f.vendor.value; filled.push('상호명');
+      }
+      if (f.approvalNo && f.approvalNo.value && !r.approvalNo) {
+        r.approvalNo = f.approvalNo.value; $('#regApprovalNo').value = f.approvalNo.value; filled.push('승인번호');
       }
       if (!r.itemId && f.category.value) { setRegItem(f.category.value); filled.push('항목'); }
       const card4 = Ocr.findCard4(res.text);
@@ -530,6 +544,7 @@
         }
       }
       applyFieldConfidence();
+      renderLearnInfo(res.learning);
       liveDuplicateCheck();
       card.dataset.state = 'done';
     } catch (e) {
@@ -576,30 +591,31 @@
     $('#regItemSub').textContent = `${item.parent} → ${item.bucket}`;
   }
 
-  async function findDuplicate(r) {
-    const rows = await Store.allReceipts();
-    for (const o of rows) {
-      if (o.id === r.id || o.status === 'draft') continue;
-      const sameMoney = Number(o.amount) === Number(r.amount);
-      const sameDate = o.date === r.date;
-      const sameVendor = !!r.vendor && (o.vendor || '').trim() === String(r.vendor).trim();
-      const hd = (r.hash && o.hash && r.hash.length === o.hash.length) ? Ocr.hashDistance(r.hash, o.hash) : 999;
-      if (sameDate && sameMoney && sameVendor) return { row: o, reason: '같은 날짜·같은 금액·같은 상호' };
-      if (sameDate && sameMoney) return { row: o, reason: '같은 날짜·같은 금액' };
-      if (sameMoney && hd <= 14) return { row: o, reason: '같은 사진으로 보입니다' };
-      if (sameDate && sameVendor && hd <= 14) return { row: o, reason: '같은 상호·같은 날짜, 사진도 비슷합니다' };
-    }
-    return null;
+  async function duplicateCandidates(r) {
+    if (!r || !(Number(r.amount) > 0) || !window.CEDup) return [];
+    try {
+      return await window.CEDup.findCandidates({
+        id: r.id, date: r.date, amount: r.amount, vendor: r.vendor,
+        approvalNo: r.approvalNo || ((r.ocrFields && r.ocrFields.approvalNo) ? r.ocrFields.approvalNo.value : ''),
+        hash: r.hash
+      }, { excludeId: r.id, includeQueue: true, limit: 3 });
+    } catch (e) { return []; }
+  }
+
+  function candidateLines(cands) {
+    return cands.map(c => `<div style="margin-top:6px;padding:8px 10px;border-radius:9px;background:#FFF6E5;border:1px solid #FFE0A3;font-size:13.5px;line-height:1.45">
+      <strong>${escapeHtml(CEDup.summary(c))}</strong><br>${escapeHtml(c.reasons.join(' · '))}</div>`).join('');
   }
 
   async function liveDuplicateCheck() {
     const r = state.reg;
     const box = $('#regDupWarn');
     if (!r || !r.amount) { box.hidden = true; return; }
-    const dup = await findDuplicate(r);
-    if (!dup) { box.hidden = true; return; }
+    const cands = await duplicateCandidates(r);
+    if (!cands.length) { box.hidden = true; return; }
     box.hidden = false;
-    box.innerHTML = `<strong>중복일 수 있습니다</strong>${escapeHtml(dateShort(dup.row.date))} · ${escapeHtml(dup.row.vendor || '지출')} · ${won(dup.row.amount)} (${escapeHtml(dup.reason)})<br>같은 영수증을 두 번 등록하지 않았는지 확인하세요.`;
+    box.innerHTML = `<strong>중복 후보 ${cands.length}건</strong>${candidateLines(cands)}
+      <div style="margin-top:6px;font-size:12.5px">같은 영수증을 두 번 등록하려는 것이 아닌지 확인하세요. 별도 결제 건이면 그대로 등록할 수 있습니다.</div>`;
   }
 
   async function saveRegistration(status) {
@@ -609,11 +625,10 @@
     if (!r.itemId) return toast('지출 항목을 선택해 주세요.');
     if (!r.date) return toast('지출 날짜를 선택해 주세요.');
     if (status === 'saved' && !(Number(r.amount) > 0)) return toast('지출 금액을 입력해 주세요.');
-    const dup = await findDuplicate(r);
-    if (dup && status === 'saved') {
-      dialog('중복 등록 확인', `<p>이미 등록된 지출과 같아 보입니다.</p>
-        <p style="margin-top:8px"><strong>${escapeHtml(dateShort(dup.row.date))} · ${escapeHtml(dup.row.vendor || '지출')} · ${won(dup.row.amount)}</strong><br>${escapeHtml(dup.reason)}</p>
-        <p style="margin-top:8px">그래도 등록할까요?</p>`, [
+    const cands = await duplicateCandidates(r);
+    if (cands.length && status === 'saved') {
+      dialog('중복 등록 확인', `<p>이미 등록된 지출과 같아 보입니다.</p>${candidateLines(cands)}
+        <p style="margin-top:8px">정상적인 별도 결제 건이면 <strong>그래도 등록</strong>을 눌러 주세요.</p>`, [
         { label: '취소', kind: 'default' },
         { label: '그래도 등록', kind: 'primary', onClick: () => persistRegistration(status) }
       ]);
@@ -682,6 +697,7 @@
         ocrText: r.ocrText || '',
         ocrConf: r.ocrConf || 0,
         hash: r.hash || '',
+        approvalNo: r.approvalNo || '',
         ocrFields: r.ocrFields || null,
         ocrEngine: r.ocrEngine || '',
         images: r.photos.map(p => p.blob),
@@ -983,7 +999,7 @@
       const parts = [];
       if (state.outDetail) parts.push(`품의서 ${plan.pages}쪽(쪽당 ${plan.perPage}행)`);
       else parts.push('품의서 1쪽(분류 요약)');
-      if (plan.checklist) parts.push('영수증 정리표 1쪽');
+      if (plan.checklist) parts.push(`영수증 정리표 ${plan.checklist}쪽`);
       hint.textContent = parts.join(' + ') + (state.outDetail && plan.pages > 1 ? ' · 입력 행을 넘는 항목은 자동으로 다음 쪽에 이어집니다.' : '');
     }
   }
@@ -1075,7 +1091,7 @@
     box.innerHTML = warnings.length ? `<strong>확인해 주세요</strong>${warnings.map(w => '· ' + escapeHtml(w)).join('<br>')}` : '';
     const plan = Xlsx.pagePlan(form);
     $('#outFileName').textContent = `파일명: ${Xlsx.fileName(form)} · 총 ${plan.total}쪽` +
-      (plan.pages > 1 ? ` (품의서 ${plan.pages}쪽 + ${plan.checklist ? '정리표 1쪽' : '정리표 없음'})` : (plan.checklist ? ' (품의서 1쪽 + 정리표 1쪽)' : ''));
+      ` (품의서 ${plan.pages}쪽${plan.checklist ? ` + 정리표 ${plan.checklist}쪽` : ''})`;
     $('#sheetOutput').hidden = false;
     renderPreview();
   }
@@ -1125,7 +1141,7 @@
     $('#stDeptCustom').value = settings.deptCustom || '';
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
-    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '1.2.0';
+    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '1.3.0';
   }
 
   function bindSettings() {
@@ -1163,6 +1179,7 @@
     });
     $('#btnChangePin').addEventListener('click', () => askPin('set'));
     $('#btnBackup').addEventListener('click', backup);
+    if ($('#btnBackupEnc')) $('#btnBackupEnc').addEventListener('click', askBackupPassword);
     $('#btnRestore').addEventListener('click', () => $('#fileRestore').click());
     $('#fileRestore').addEventListener('change', restore);
     $('#btnWipe').addEventListener('click', wipe);
@@ -1176,31 +1193,83 @@
   }
 
   function renderLearning() {
-    const host = $('#stLearnList');
-    const countEl = $('#stLearnCount');
-    if (!host) return;
-    const list = (window.CELearn && window.CELearn.list()) || [];
-    if (countEl) countEl.textContent = `${list.length}개`;
-    if (!list.length) {
-      host.innerHTML = '<div class="empty small"><strong>아직 학습된 기록이 없습니다</strong>영수증 인식 결과의 상호나 분류를 고쳐 저장하면 여기에 쌓입니다.</div>';
-      return;
-    }
-    host.innerHTML = list.map(e => {
-      const item = ITEM_BY_ID[e.itemId];
-      const when = String(e.updatedAt || '').slice(0, 10);
-      return `<div class="learn-item" data-learn="${escapeHtml(e.id)}">
+    const vhost = $('#stLearnVendorList');
+    const chost = $('#stLearnCatList');
+    if (!vhost || !chost || !window.CELearn) return;
+    const vendors = window.CELearn.listVendors();
+    const cats = window.CELearn.listCategories();
+    const vCount = $('#stLearnVendorCount');
+    const cCount = $('#stLearnCatCount');
+    if (vCount) vCount.textContent = `${vendors.length}개`;
+    if (cCount) cCount.textContent = `${cats.length}개`;
+
+    if (!vendors.length) {
+      vhost.innerHTML = '<div class="empty small"><strong>상호명 보정 기록이 없습니다</strong>인식된 상호를 고쳐 저장하면 여기에 쌓입니다.</div>';
+    } else {
+      vhost.innerHTML = vendors.map(v => `<div class="learn-item">
         <div class="li-main">
-          <div class="li-top"><span class="li-vendor">${escapeHtml(e.vendor || e.ocrVendor || '상호')}</span>
-            <span class="li-count">${e.count || 1}회</span></div>
-          <div class="li-sub">${e.ocrVendor && e.ocrVendor !== e.vendor ? `원본 “${escapeHtml(e.ocrVendor)}” → ` : ''}${item ? escapeHtml(item.name) + ' · ' + escapeHtml(e.bucket || item.bucket) : '분류 없음'} · ${escapeHtml(when)}</div>
+          <div class="li-top"><span class="li-vendor">${escapeHtml(v.vendor || v.ocrVendor || '상호')}</span>
+            <span class="li-count">${v.vendorFix || 1}회</span></div>
+          <div class="li-sub">원본 “${escapeHtml(v.ocrVendor || '')}” → ${escapeHtml(v.vendor || '')} · ${escapeHtml(String(v.updatedAt || '').slice(0, 10))}</div>
         </div>
-        <button class="icon-btn" type="button" data-learn-del="${escapeHtml(e.id)}" aria-label="학습 기록 삭제"><svg class="ic"><use href="#ic-close"/></svg></button>
-      </div>`;
-    }).join('');
-    host.querySelectorAll('[data-learn-del]').forEach(b => b.addEventListener('click', () => {
-      window.CELearn.remove(b.dataset.learnDel);
+        <button class="icon-btn" type="button" data-vendor-del="${escapeHtml(v.id)}" aria-label="상호 규칙 삭제"><svg class="ic"><use href="#ic-close"/></svg></button>
+      </div>`).join('');
+    }
+
+    if (!cats.length) {
+      chost.innerHTML = '<div class="empty small"><strong>분류 학습 기록이 없습니다</strong>항목을 고쳐 저장하면 업체별로 쌓입니다.</div>';
+    } else {
+      chost.innerHTML = cats.map(c => `<div class="learn-item">
+        <div class="li-main">
+          <div class="li-top"><span class="li-vendor">${escapeHtml(c.vendor || c.id)}</span>
+            ${c.conflict ? '<span class="li-count" style="background:#FFF3D6;color:#8A5A00">분류 갈림</span>' : `<span class="li-count">${c.total}회</span>`}</div>
+          <div class="li-sub">${c.items.map(i => {
+            const item = ITEM_BY_ID[i.itemId];
+            return `${escapeHtml(item ? item.name : i.itemId)} ${i.count}회`;
+          }).join(' · ')}${c.conflict ? ' — 자동 적용하지 않습니다' : ''}</div>
+        </div>
+        <button class="icon-btn" type="button" data-cat-del="${escapeHtml(c.id)}" aria-label="분류 기록 삭제"><svg class="ic"><use href="#ic-close"/></svg></button>
+      </div>`).join('');
+    }
+
+    vhost.querySelectorAll('[data-vendor-del]').forEach(b => b.addEventListener('click', () => {
+      window.CELearn.removeVendor(b.dataset.vendorDel);
       renderLearning();
-      toast('기록을 지웠습니다.');
+      toast('상호 보정 기록을 지웠습니다.');
+    }));
+    chost.querySelectorAll('[data-cat-del]').forEach(b => b.addEventListener('click', () => {
+      window.CELearn.removeCategory(b.dataset.catDel);
+      renderLearning();
+      toast('분류 학습 기록을 지웠습니다.');
+    }));
+  }
+
+  /** 인식 결과에 학습이 적용되면 근거 배지, 분류가 갈리면 후보를 보여 준다 */
+  function renderLearnInfo(learning) {
+    const box = $('#regLearnInfo');
+    if (!box) return;
+    const applied = learning && learning.applied ? learning.applied : [];
+    const conflict = learning && (learning.conflict || learning.learningConflict);
+    if (!applied.length && !conflict) { box.hidden = true; box.innerHTML = ''; return; }
+    let html = '';
+    if (applied.length) {
+      html += `<div class="learn-badge"><svg class="ic" width="14" height="14"><use href="#ic-check"/></svg>학습 적용 · ${escapeHtml(applied.join('·'))}</div>`;
+    }
+    if (conflict && conflict.candidates && conflict.candidates.length) {
+      html += `<div style="margin-top:8px;font-size:13px;color:#6B5A00"><strong>이 상호는 분류 이력이 갈려 있습니다.</strong><br>예전에 ${conflict.candidates.map(c => {
+        const it = ITEM_BY_ID[c.itemId];
+        return `${escapeHtml(it ? it.name : c.itemId)} ${c.count}회`;
+      }).join(' · ')}로 기록됐습니다. 이번 건의 분류를 골라 주세요.</div>`;
+      html += `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">` + conflict.candidates.map(c => {
+        const it = ITEM_BY_ID[c.itemId];
+        return `<button class="btn small" type="button" data-conflict-pick="${escapeHtml(c.itemId)}">${escapeHtml(it ? it.name : c.itemId)}</button>`;
+      }).join('') + '</div>';
+    }
+    box.hidden = false;
+    box.innerHTML = html;
+    box.querySelectorAll('[data-conflict-pick]').forEach(b => b.addEventListener('click', () => {
+      setRegItem(b.dataset.conflictPick);
+      toast('분류를 적용했습니다.');
     }));
   }
 
@@ -1211,19 +1280,57 @@
     $('#stStorage').textContent = est ? `${bytesText(est.usage)} 사용` : '알 수 없음';
   }
 
-  async function backup() {
+  function downloadBlob(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  }
+
+  function backupFileName(encrypted) {
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    return `정산품의서_백업${encrypted ? '_암호' : ''}_${stamp}.json`;
+  }
+
+  /** 백업 내보내기 — 일반 또는 암호화 선택 */
+  function backup() {
+    dialog('백업 내보내기', `<p>지출·영수증 사진·설정·학습 기록과 <strong>일괄 등록 대기 항목(사진 포함)</strong>을 한 파일로 저장합니다.</p>
+      <p style="margin-top:8px">비밀번호를 걸면 파일을 열 수 없도록 암호화합니다(Web Crypto AES-GCM-256). 비밀번호는 어디에도 저장되지 않으니 잊지 마세요.</p>`, [
+      { label: '취소', kind: 'default' },
+      { label: '일반 백업', kind: 'default', onClick: () => doBackup('') },
+      { label: '암호 걸어 백업', kind: 'primary', onClick: () => askBackupPassword() }
+    ]);
+  }
+
+  function askBackupPassword() {
+    dialog('암호화 백업', `<label class="field"><span class="field-label">비밀번호 (8자 이상)</span>
+        <input id="bkPw1" type="password" autocomplete="new-password" placeholder="복원할 때 사용할 암호"></label>
+      <label class="field" style="margin-top:10px"><span class="field-label">비밀번호 확인</span>
+        <input id="bkPw2" type="password" autocomplete="new-password"></label>
+      <p class="hint" style="margin-top:8px">이 비밀번호를 잊으면 백업 파일을 다시 열 수 없습니다. 앱은 비밀번호를 저장하지 않습니다.</p>`, [
+      { label: '취소', kind: 'default' },
+      { label: '암호화 저장', kind: 'primary', onClick: () => {
+        const a = $('#bkPw1') ? $('#bkPw1').value : '';
+        const b = $('#bkPw2') ? $('#bkPw2').value : '';
+        if (a.length < 8) return toast('비밀번호는 8자 이상으로 정해 주세요.');
+        if (a !== b) return toast('비밀번호가 서로 다릅니다. 다시 확인해 주세요.');
+        doBackup(a);
+      } }
+    ]);
+  }
+
+  async function doBackup(password) {
+    toast(password ? '암호화 백업을 만드는 중…' : '백업을 만드는 중…', 5000);
     try {
-      const blob = await Store.exportBackup();
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      const d = new Date();
-      a.download = `정산품의서_백업_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-      toast('백업 파일을 저장했습니다.');
+      const out = await Store.exportBackup({ password: password || '' });
+      downloadBlob(out.blob, backupFileName(out.encrypted));
+      const c = out.counts || {};
+      toast(`${out.encrypted ? '암호화 백업' : '백업'} 저장 완료 · 지출 ${c.receipts || 0}건 · 대기 ${c.queue || 0}장 · ${bytesText(out.bytes || 0)}`, 4200);
     } catch (e) {
-      toast('백업 실패: ' + e.message);
+      dialog('백업 실패', `<p>${escapeHtml(e.message || '알 수 없는 오류')}</p><p style="margin-top:8px">기존 데이터는 그대로 있습니다.</p>`, [{ label: '확인', kind: 'primary' }]);
     }
   }
 
@@ -1232,28 +1339,74 @@
     e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      dialog('백업 불러오기', '<p>기존 기록에 추가할까요, 아니면 모두 지우고 백업 내용으로 바꿀까요?</p>', [
-        { label: '취소', kind: 'default' },
-        { label: '추가', kind: 'default', onClick: async () => { await doRestore(reader.result, 'append'); } },
-        { label: '모두 바꾸기', kind: 'primary', onClick: async () => { await doRestore(reader.result, 'replace'); } }
-      ]);
-    };
+    reader.onload = () => { handleRestoreText(String(reader.result || '')); };
+    reader.onerror = () => toast('파일을 읽지 못했습니다.');
     reader.readAsText(file);
   }
 
-  async function doRestore(text, mode) {
+  /** 파일 종류 확인 → (암호화면 암호 입력) → 복호화·무결성 검증 → 모드 선택 */
+  async function handleRestoreText(text, password) {
+    const kind = Store.backupKind ? Store.backupKind(text) : 'plain';
+    if (kind === 'corrupt') {
+      dialog('백업 파일을 읽을 수 없음', `<p>파일이 손상되었거나 이 앱의 백업 파일이 아닙니다.</p>
+        <p style="margin-top:8px"><strong>지금 기기의 지출·사진·설정은 그대로 있습니다.</strong></p>`, [{ label: '확인', kind: 'primary' }]);
+      return;
+    }
+    if (kind === 'encrypted' && !password) return askRestorePassword(text);
+    let parsed;
     try {
-      const n = await Store.importBackup(text, mode);
+      parsed = await Store.parseBackup(text, password || '');
+    } catch (err) {
+      if (err.code === 'BAD_PASSWORD') {
+        dialog('암호가 맞지 않습니다', `<p>입력한 암호로 백업을 열 수 없습니다.</p><p style="margin-top:8px"><strong>기존 데이터는 그대로 있습니다.</strong></p>`, [
+          { label: '취소', kind: 'default' },
+          { label: '다시 입력', kind: 'primary', onClick: () => askRestorePassword(text) }
+        ]);
+        return;
+      }
+      if (err.code === 'NEED_PASSWORD') return askRestorePassword(text);
+      dialog('복원할 수 없습니다', `<p>${escapeHtml(err.message || '백업을 열 수 없습니다.')}</p>
+        <p style="margin-top:8px"><strong>기존 데이터는 하나도 바뀌지 않았습니다.</strong></p>`, [{ label: '확인', kind: 'primary' }]);
+      return;
+    }
+    const images = parsed.records.reduce((n, r) => n + (r.images || []).length, 0);
+    const info = `지출 ${parsed.records.length}건 · 사진 ${images}장 · 일괄 대기 ${parsed.queue.length}장` + (parsed.encrypted ? ' · 암호화 백업' : '');
+    dialog('백업 불러오기', `<p>${escapeHtml(info)}</p><p style="margin-top:8px">기존 기록에 추가할까요, 아니면 모두 지우고 백업 내용으로 바꿀까요?</p>`, [
+      { label: '취소', kind: 'default' },
+      { label: '추가', kind: 'default', onClick: async () => { await doRestore(parsed, 'append'); } },
+      { label: '모두 바꾸기', kind: 'primary', onClick: async () => { await doRestore(parsed, 'replace'); } }
+    ]);
+  }
+
+  function askRestorePassword(text) {
+    dialog('암호 입력', `<p>암호화된 백업입니다. 백업할 때 정한 비밀번호를 입력해 주세요.</p>
+      <label class="field" style="margin-top:10px"><span class="field-label">비밀번호</span>
+        <input id="rsPw" type="password" autocomplete="off" autofocus></label>`, [
+      { label: '취소', kind: 'default' },
+      { label: '열기', kind: 'primary', onClick: () => {
+        const pw = $('#rsPw') ? $('#rsPw').value : '';
+        if (!pw) return toast('비밀번호를 입력해 주세요.');
+        handleRestoreText(text, pw);
+      } }
+    ]);
+  }
+
+  async function doRestore(parsed, mode) {
+    try {
+      const n = await Store.applyBackup(parsed, mode);
       settings = Store.loadSettings();
       fillSettingsInputs();
       fillApprovalDefaults();
       renderLearning();
-      const learned = n && n.learning ? ` (학습 ${n.learning}개)` : '';
-      toast(`${n.receipts || n}건을 불러왔습니다.${learned}`);
+      const parts = [`지출 ${n.receipts}건`];
+      if (n.queue) parts.push(`일괄 대기 ${n.queue}장`);
+      if (n.learning) parts.push(`학습 ${n.learning}개`);
+      toast(`${parts.join(' · ')}을 불러왔습니다.`, 3600);
       if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome();
+      checkBatchResume();
     } catch (err) {
-      toast('불러오기 실패: ' + err.message);
+      console.error(err);
+      dialog('복원 실패', `<p>${escapeHtml(err.message || '복원하지 못했습니다.')}</p><p style="margin-top:8px"><strong>기존 데이터는 그대로 있습니다.</strong></p>`, [{ label: '확인', kind: 'primary' }]);
     }
   }
 
@@ -1419,11 +1572,21 @@
   /* ================= service worker ================= */
   function registerSW() {
     if (!('serviceWorker' in navigator)) return;
+    const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(reg => {
       reg.addEventListener('updatefound', () => { /* 새 버전은 다음 실행 때 반영 */ });
       updateOfflineState();
     }).catch(e => console.warn('SW 등록 실패', e));
-    navigator.serviceWorker.addEventListener('controllerchange', updateOfflineState);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      updateOfflineState();
+      // 업데이트로 새 서비스 워커가 이 화면을 넘겨받으면 한 번만 새로고침해 새 화면으로 바꾼다
+      try {
+        if (!hadController) return;
+        if (sessionStorage.getItem('ce.swReloaded')) return;
+        sessionStorage.setItem('ce.swReloaded', '1');
+        location.reload();
+      } catch (e) { /* 무시 */ }
+    });
   }
 
   /* 시작 */
@@ -1433,7 +1596,8 @@
   // 테스트/디버그용
   window.__CE_APP = {
     state, get settings() { return settings; }, openRegister, openBatchRegister, switchTab, renderBuckets, buildForm,
-    toast, dialog, closeDialog, setRegItem, findDuplicate, applyFieldConfidence,
-    renderLinesPreview, updatePagePlan, currentLines, checkBatchResume, persistRegistration
+    toast, dialog, closeDialog, setRegItem, duplicateCandidates, applyFieldConfidence,
+    renderLinesPreview, updatePagePlan, currentLines, checkBatchResume, persistRegistration,
+    backup, askBackupPassword, doBackup, handleRestoreText, doRestore, renderLearning, renderLearnInfo
   };
 })();
