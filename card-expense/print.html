@@ -11,8 +11,10 @@
   .bar button{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid #D7DAE0;background:#fff;font-size:15px;font-weight:700}
   .bar button.primary{background:#007AFF;border-color:#007AFF;color:#fff}
   .sheet-wrap{padding:76px 12px 40px;display:flex;flex-direction:column;align-items:center;gap:14px}
-  #sheet{transform-origin:top left}
-  .pg{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.12);padding:18mm 2mm 2mm 5.8mm}
+  #sheet{width:100%;transform-origin:top left}
+  .pg{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+  @media screen{.pg{padding:0;overflow:hidden;width:100%}}
+  @media print{.pg{padding:18mm 2mm 2mm 5.8mm}}
   .pg .xz{border-collapse:collapse;table-layout:fixed}
   .pg td{overflow:hidden;padding:0 2px;color:#000;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.2}
   .pg .dn{display:inline-block;min-width:100%}
@@ -55,13 +57,23 @@
     setTimeout(function () { try { window.print(); } catch (e) {} }, 500);
   }
   function fitScreen() {
-    if (window.matchMedia('print').matches) { host.style.transform = 'none'; return; }
+    var pages = host.querySelectorAll('.pg');
+    if (window.matchMedia('print').matches) {
+      Array.prototype.forEach.call(pages, function (pg) { pg.style.height = ''; });
+      return;
+    }
     var avail = Math.min(window.innerWidth - 24, 900) - 2;
-    var natural = 750;
-    var first = host.querySelector('.pg table');
-    if (first) natural = first.offsetWidth + 1;
-    var scale = Math.min(1, avail / natural);
-    host.style.transform = scale < 1 ? 'scale(' + scale + ')' : 'none';
+    Array.prototype.forEach.call(pages, function (pg) {
+      var table = pg.querySelector('table');
+      if (!table) return;
+      table.style.transform = 'none';
+      var natural = table.offsetWidth + 1;
+      var scale = Math.min(1, avail / natural);
+      table.style.transformOrigin = 'top left';
+      table.style.transform = scale < 1 ? 'scale(' + scale + ')' : 'none';
+      pg.style.height = Math.ceil(table.offsetHeight * scale) + 'px';
+    });
+    host.style.transform = 'none';
   }
   window.addEventListener('resize', fitScreen);
   setTimeout(fitScreen, 30);
