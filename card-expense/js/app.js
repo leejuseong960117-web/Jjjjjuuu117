@@ -443,6 +443,7 @@
       $('#ocrConf').textContent = `신뢰도 ${Math.round(res.confidence)}%`;
       $('#ocrPreview').textContent = res.text;
       bar.style.width = '100%';
+      setTimeout(() => { bar.style.width = '100%'; }, 150);
       const modeName = state.ocrMode === 'gray' ? '기본' : state.ocrMode === 'contrast' ? '고대비' : state.ocrMode === 'binary' ? '이진화' : '원본';
       const found = [parsed.date, parsed.amount, parsed.vendor, parsed.card4].filter(Boolean).length;
       status.textContent = filled.length
