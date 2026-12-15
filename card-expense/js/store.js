@@ -13,7 +13,9 @@
     pin: null,
     pinEnabled: false,
     monthOverrides: {},
-    lastMonth: monthOf(todayISO())
+    lastMonth: monthOf(todayISO()),
+    lastBackupAt: null,            // 마지막으로 백업 파일을 만든 시각(기기 안에만 기록)
+    backupNoticeSnooze: null       // 백업 안내를 잠시 숨긴 만료 시각
   };
   const DEPTS = ['서비스팀', '영업팀'];
   const SKEY = 'ce.settings.v1';
@@ -189,6 +191,9 @@
   async function clearAll() {
     return txOp(STORE, 'readwrite', store => store.clear());
   }
+  async function countReceipts() {
+    try { return await txOp(STORE, 'readonly', store => store.count()); } catch (e) { return 0; }
+  }
   async function storageEstimate() {
     try {
       if (navigator.storage && navigator.storage.estimate) {
@@ -296,7 +301,7 @@
     return {
       app: 'CardExpense',
       version: BACKUP_VERSION,
-      appVersion: (window.CE && window.CE.VERSION) || '1.3.0',
+      appVersion: (window.CE && window.CE.VERSION) || '1.3.1',
       exportedAt: new Date().toISOString(),
       // 설정은 PIN 해시·잠금 여부까지 그대로 담는다(복원 시 잠금 상태 재현)
       settings: {
@@ -339,8 +344,17 @@
     };
   }
 
-  /** 파일 종류만 확인(복호화 없이) — 'encrypted' | 'plain' | 'corrupt' */
+  /**
+   * 파일 종류만 확인(복호화 없이) — 'encrypted' | 'plain' | 'corrupt'
+   * v1.3.1: 큰 백업(100장·80MB)에서 JSON 전체를 두 번 파싱하지 않도록 앞부분만 보고 판별한다.
+   *        판별이 확실치 않을 때만 전체를 파싱한다(기존 동작과 결과 동일).
+   */
   function backupKind(text) {
+    const whole = String(text == null ? '' : text).trim();
+    if (!whole || whole.charAt(whole.length - 1) !== '}') return 'corrupt';   // 잘리거나 비어 있는 파일
+    const head = whole.slice(0, 4096).replace(/\s+/g, '');
+    if (head.indexOf('"format":"CardExpense-Encrypted"') >= 0 || head.indexOf('"ciphertext"') >= 0) return 'encrypted';
+    if (head.indexOf('"app":"CardExpense"') >= 0) return 'plain';
     try {
       const obj = JSON.parse(text);
       if (window.CEBox && window.CEBox.isEnvelope(obj)) return 'encrypted';
@@ -496,7 +510,7 @@
     DEPTS, DEFAULT_SETTINGS, BACKUP_VERSION,
     loadSettings, saveSettings, resetSettings, effectiveDept,
     monthOverride, setMonthOverride,
-    putReceipt, putReceiptOnce, findByIdem, getReceipt, deleteReceipt, allReceipts, monthReceipts, clearAll, storageEstimate, totals,
+    putReceipt, putReceiptOnce, findByIdem, getReceipt, deleteReceipt, allReceipts, monthReceipts, clearAll, countReceipts, storageEstimate, totals,
     qPut, qAll, qDelete, qClear, qCount, isQuotaError,
     buildBackupPayload, exportBackup, backupKind, parseBackup, applyBackup, importBackup,
     blobToDataURL, dataURLToBlob, backupError

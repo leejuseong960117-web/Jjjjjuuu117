@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v1.3.0';
+const CACHE = 'cardexpense-v1.3.1';
 const CORE = [
   './',
   './index.html',
@@ -26,7 +26,7 @@ const CORE = [
   './icons/maskable-512.png',
   './icons/icon-1024.png'
 ];
-const RUNTIME = 'cardexpense-runtime-v1.3.0';
+const RUNTIME = 'cardexpense-runtime-v1.3.1';
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

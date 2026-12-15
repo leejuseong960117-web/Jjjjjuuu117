@@ -102,6 +102,17 @@
         <button class="btn small primary" type="button" id="btnResumeBatch">이어서 확인</button>
       </div>
 
+      <div id="backupBanner" class="banner quiet" hidden>
+        <div class="banner-text">
+          <strong id="backupBannerTitle">아직 백업을 받지 않았습니다</strong>
+          <span id="backupBannerSub">지출이 이 기기에만 있습니다. 기기를 바꾸기 전에 받아 두세요.</span>
+        </div>
+        <button class="btn small primary" type="button" id="btnBackupNow">백업</button>
+        <button class="icon-btn quiet-x" type="button" id="btnBackupLater" aria-label="나중에 알림">
+          <svg class="ic"><use href="#ic-close"/></svg>
+        </button>
+      </div>
+
       <div class="quick-row">
         <button class="quick" type="button" id="btnQuickAdd">
           <span class="quick-ic blue"><svg class="ic"><use href="#ic-plus"/></svg></span>
@@ -305,6 +316,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>데이터</h2><span class="pill" id="stStorage">-</span></div>
+        <div class="info-row backup-row"><span>마지막 백업</span><span id="stLastBackup">아직 없음</span></div>
         <button class="row-btn" type="button" id="btnBackup">
           <svg class="ic"><use href="#ic-download"/></svg><span>JSON 백업 내보내기</span>
         </button>
@@ -322,7 +334,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">1.3.0</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">1.3.1</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 영수증 사진·카드번호·지출 내역은 어떤 서버로도 전송되지 않습니다.</p>

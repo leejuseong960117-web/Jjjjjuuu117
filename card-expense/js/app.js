@@ -87,6 +87,14 @@
     window.addEventListener('resize', () => {
       if (!document.getElementById('sheetOutput').hidden) renderPreview();
     });
+    const hdr = $('#appHeader');
+    const onScroll = () => {
+      if (!hdr) return;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      hdr.classList.toggle('scrolled', y > 6);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
   }
 
   function revealApp() {
@@ -105,6 +113,13 @@
     $('#btnQuickDoc').addEventListener('click', () => switchTab('approval'));
     $('#fab').addEventListener('click', () => openRegister());
     $('#btnQuickBatch').addEventListener('click', () => window.CEBatch && window.CEBatch.open());
+    const bn = $('#btnBackupNow');
+    if (bn) bn.addEventListener('click', backup);
+    const bl = $('#btnBackupLater');
+    if (bl) bl.addEventListener('click', () => {
+      settings = Store.saveSettings({ backupNoticeSnooze: new Date(Date.now() + 7 * 86400000).toISOString() });
+      updateBackupNotice();
+    });
     $('#regBatchLink').addEventListener('click', () => {
       closeRegister();
       if (window.CEBatch) window.CEBatch.open();
@@ -164,6 +179,7 @@
     dl.textContent = ddayText(ym);
     dl.parentElement.classList.toggle('due', isDueSoon(ym));
     $('#setupBanner').hidden = !!settings.card4;
+    updateBackupNotice();
 
     const recent = rows.slice(0, 3);
     const host = $('#homeRecent');
@@ -174,6 +190,39 @@
       host.querySelectorAll('[data-open-id]').forEach(el => el.addEventListener('click', () => openRegister(el.dataset.openId)));
     }
     checkBatchResume();
+  }
+
+  /** 마지막 백업 안내 — 미백업(지출 보유) 또는 14일 경과 시 조용히 한 줄만 알린다 */
+  const DAY = 86400000;
+  async function updateBackupNotice() {
+    const b = $('#backupBanner');
+    if (!b || !Store.countReceipts) return;
+    let n = 0;
+    try { n = await Store.countReceipts(); } catch (e) { n = 0; }
+    const now = Date.now();
+    const last = settings.lastBackupAt ? Date.parse(settings.lastBackupAt) : 0;
+    const snooze = settings.backupNoticeSnooze ? Date.parse(settings.backupNoticeSnooze) : 0;
+    let show = false, title = '', sub = '';
+    if (n > 0 && now > snooze) {
+      if (!last) {
+        show = true;
+        title = '아직 백업을 받지 않았습니다';
+        sub = '지출 ' + n + '건이 이 기기에만 있습니다. 기기를 바꾸기 전에 받아 두세요.';
+      } else {
+        const days = Math.floor((now - last) / DAY);
+        if (days >= 14) {
+          show = true;
+          title = '마지막 백업에서 ' + days + '일 지났습니다';
+          sub = '새로 등록한 지출이 백업 파일에 들어 있지 않습니다.';
+        }
+      }
+    }
+    b.hidden = !show;
+    if (show) {
+      const t = $('#backupBannerTitle'), s2 = $('#backupBannerSub');
+      if (t) t.textContent = title;
+      if (s2) s2.textContent = sub;
+    }
   }
 
   async function checkBatchResume() {
@@ -1141,7 +1190,7 @@
     $('#stDeptCustom').value = settings.deptCustom || '';
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
-    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '1.3.0';
+    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '1.3.1';
   }
 
   function bindSettings() {
@@ -1278,6 +1327,18 @@
     renderLearning();
     const est = await Store.storageEstimate();
     $('#stStorage').textContent = est ? `${bytesText(est.usage)} 사용` : '알 수 없음';
+    const lb = $('#stLastBackup');
+    if (lb) {
+      if (!settings.lastBackupAt) {
+        lb.textContent = '아직 없음';
+      } else {
+        const d = new Date(settings.lastBackupAt);
+        const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+        const p2 = n => String(n).padStart(2, '0');
+        lb.textContent = `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}` + (days >= 14 ? ` · ${days}일 전` : (days <= 0 ? ' · 오늘' : ` · ${days}일 전`));
+        if (days >= 14) lb.classList.add('stale'); else lb.classList.remove('stale');
+      }
+    }
   }
 
   function downloadBlob(blob, name) {
@@ -1300,8 +1361,26 @@
     dialog('백업 내보내기', `<p>지출·영수증 사진·설정·학습 기록과 <strong>일괄 등록 대기 항목(사진 포함)</strong>을 한 파일로 저장합니다.</p>
       <p style="margin-top:8px">비밀번호를 걸면 파일을 열 수 없도록 암호화합니다(Web Crypto AES-GCM-256). 비밀번호는 어디에도 저장되지 않으니 잊지 마세요.</p>`, [
       { label: '취소', kind: 'default' },
-      { label: '일반 백업', kind: 'default', onClick: () => doBackup('') },
+      { label: '일반 백업', kind: 'default', onClick: () => plainBackupWarning() },
       { label: '암호 걸어 백업', kind: 'primary', onClick: () => askBackupPassword() }
+    ]);
+  }
+
+  /** 평문 백업 전 경고 — 상호·금액·카드 끝 4자리·영수증 사진이 암호 없이 들어간다는 사실을 먼저 알린다 */
+  async function plainBackupWarning() {
+    let n = 0, imgs = 0;
+    try {
+      const rows = await Store.allReceipts();
+      n = rows.length;
+      imgs = rows.reduce((k, r) => k + ((r.images || []).length), 0);
+    } catch (e) { n = 0; }
+    if (!n && !imgs) return doBackup('');           // 저장된 지출이 없으면 경고 없이 진행
+    dialog('일반 백업은 암호가 없습니다', `<p>이 파일은 <strong>암호화하지 않은 평문</strong>입니다. 누구든 열어서 내용을 볼 수 있습니다.</p>
+      <p style="margin-top:8px">들어가는 개인정보·결제정보: 상호명 ${n}건 · 지출 금액 · 승인번호 · 카드 끝 4자리 · 영수증 사진 ${imgs}장 · 작성자 이름 · PIN 해시</p>
+      <p style="margin-top:8px">메신저·메일로 보내거나 공용 컴퓨터에 두지 마세요. 남에게 보이면 안 되는 파일이면 <strong>암호 걸어 백업</strong>을 쓰세요.</p>`, [
+      { label: '취소', kind: 'default' },
+      { label: '암호 걸어 백업', kind: 'default', onClick: () => askBackupPassword() },
+      { label: '확인 후 저장', kind: 'primary', onClick: () => doBackup('') }
     ]);
   }
 
@@ -1327,8 +1406,11 @@
     try {
       const out = await Store.exportBackup({ password: password || '' });
       downloadBlob(out.blob, backupFileName(out.encrypted));
+      settings = Store.saveSettings({ lastBackupAt: new Date().toISOString(), backupNoticeSnooze: null });
       const c = out.counts || {};
       toast(`${out.encrypted ? '암호화 백업' : '백업'} 저장 완료 · 지출 ${c.receipts || 0}건 · 대기 ${c.queue || 0}장 · ${bytesText(out.bytes || 0)}`, 4200);
+      updateBackupNotice();
+      if (state.tab === 'settings') renderSettings();
     } catch (e) {
       dialog('백업 실패', `<p>${escapeHtml(e.message || '알 수 없는 오류')}</p><p style="margin-top:8px">기존 데이터는 그대로 있습니다.</p>`, [{ label: '확인', kind: 'primary' }]);
     }
@@ -1544,6 +1626,7 @@
     $('#dlgBody').innerHTML = bodyHtml;
     const host = $('#dlgActions');
     host.innerHTML = '';
+    host.className = 'dlg-actions' + ((actions || []).length >= 3 ? ' three' : '');
     (actions || [{ label: '확인', kind: 'primary' }]).forEach(a => {
       const b = document.createElement('button');
       b.className = 'btn ' + (a.kind === 'primary' ? 'primary' : a.kind === 'danger' ? 'danger' : '');
