@@ -187,9 +187,10 @@
     return next;
   }
 
-  /** 멱등 저장: rec.idem 이 이미 저장된 기록과 같으면 새로 넣지 않고 기존 기록을 돌려준다. */
+  /** 멱등 저장: 새로 만드는 기록(rec.id 없음)의 idem 이 이미 저장된 기록과 같으면 새로 넣지 않고 기존 기록을 돌려준다.
+   *  v2.0: 기존 기록을 수정할 때(rec.id 있음)는 멱등 판정을 건너뛰고 실제로 저장한다(수정 내용이 사라지지 않도록). */
   async function putReceiptOnce(rec) {
-    if (rec.idem) {
+    if (rec.idem && !rec.id) {
       const found = await findByIdem(rec.idem);
       if (found) return { record: found, created: false };
     }

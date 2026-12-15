@@ -1307,11 +1307,12 @@
 
   async function afterLogin() {
     syncMsg('');
+    const before = await Store.allReceipts();     // 로그인 직전, 이 기기에만 있던 기록
     settings = Store.loadSettings();
     renderSync();
     toast('로그인했습니다. 동기화를 시작합니다.', 2600);
     await autoSync('login');
-    const local = await Store.allReceipts();
+    const local = before;
     if (local.length) {
       const imgs = local.reduce((n, r) => n + (r.images || []).length, 0);
       dialog('이 기기 기록을 클라우드에 올릴까요?', `<p>이 기기에 이미 저장된 지출 <strong>${local.length}건</strong> · 사진 <strong>${imgs}장</strong>이 있습니다.</p>
