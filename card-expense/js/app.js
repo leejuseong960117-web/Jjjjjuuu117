@@ -21,8 +21,9 @@
     pickerTab: 'general',
     pickerQuery: '',
     reg: null,
-    ocrMode: 'gray',
     ocrBusy: false,
+    ocrFields: null,
+    batchTarget: null,
     apMonth: null,
     apDateTouched: false,
     outputForm: null,
@@ -95,6 +96,11 @@
     $('#btnQuickAdd').addEventListener('click', () => openRegister());
     $('#btnQuickDoc').addEventListener('click', () => switchTab('approval'));
     $('#fab').addEventListener('click', () => openRegister());
+    $('#btnQuickBatch').addEventListener('click', () => window.CEBatch && window.CEBatch.open());
+    $('#regBatchLink').addEventListener('click', () => {
+      closeRegister();
+      if (window.CEBatch) window.CEBatch.open();
+    });
   }
 
   function switchTab(tab, force) {
@@ -221,7 +227,7 @@
     return {
       id: null, itemId: null, date: todayISO(), photos: [], vendor: '', amount: 0,
       payMethod: '법인카드', memo: '', status: 'saved', card4: '', ocrText: '', ocrConf: 0,
-      hash: '', bucket: '기타', createdAt: null
+      hash: '', bucket: '기타', createdAt: null, ocrFields: null, ocrEngine: ''
     };
   }
 
@@ -275,6 +281,31 @@
       $('#regTitle').textContent = '지출 등록';
       $('#regDelete').hidden = true;
     }
+    state.ocrFields = state.reg.ocrFields || null;
+    fillRegisterForm();
+    $('#sheetRegister').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  // 일괄 등록 큐의 항목을 상세 편집으로 연다
+  function openBatchRegister(it) {
+    if (!it) return;
+    state.batchTarget = it;
+    state.reg = Object.assign(newReg(), {
+      date: it.f.date || todayISO(),
+      amount: Number(it.f.amount) || 0,
+      vendor: it.f.vendor || '',
+      itemId: it.f.itemId || null,
+      bucket: it.f.bucket || '기타',
+      photos: [{ blob: it.blob, thumb: it.thumb }],
+      ocrText: it.text || '',
+      ocrConf: (it.conf && it.conf.amount) || 0,
+      hash: it.hash || '',
+      ocrFields: it.fields || null
+    });
+    state.ocrFields = it.fields || null;
+    $('#regTitle').textContent = '지출 확인';
+    $('#regDelete').hidden = true;
     fillRegisterForm();
     $('#sheetRegister').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -303,6 +334,7 @@
     updateDateHuman();
     renderPhotos();
     renderOcrCard();
+    applyFieldConfidence();
     $('#regDupWarn').hidden = true;
   }
 
@@ -393,64 +425,84 @@
   async function runOcr(force) {
     const r = state.reg;
     if (!r || !r.photos.length || state.ocrBusy) return;
-    if (!force) {
-      if (r.ocrText) return;
-    } else {
-      const modes = ['gray', 'contrast', 'binary', 'raw'];
-      state.ocrMode = modes[(modes.indexOf(state.ocrMode) + 1) % modes.length];
-    }
+    if (!force && r.ocrText && r.ocrFields) return;
     state.ocrBusy = true;
     const card = $('#ocrCard');
     card.dataset.state = 'running';
     const status = $('#ocrStatus');
     const bar = $('#ocrProgressBar');
+    const hint = $('#ocrHint');
     bar.style.width = '0%';
     status.textContent = '엔진 준비 중…';
+    if (hint) hint.textContent = '';
     try {
-      const res = await Ocr.recognize(r.photos[0].blob, {
-        mode: state.ocrMode,
+      const res = await Ocr.analyze(r.photos[0].blob, {
+        maxPasses: 3,
         onProgress: m => {
-          const p = m.progress || 0;
-          bar.style.width = Math.round(p * 100) + '%';
-          const names = {
-            'loading tesseract core': '인식 엔진 불러오는 중',
-            'initializing tesseract': '인식 엔진 초기화',
-            'loading language traineddata': '한국어 데이터 불러오는 중',
-            'initializing api': '준비 중',
-            'recognizing text': '글자 인식 중'
-          };
-          status.textContent = names[m.status] || m.status || '처리 중';
+          const p = typeof m.progress === 'number' ? m.progress : 0;
+          if (m.stage === 'preprocess') {
+            bar.style.width = '6%';
+            status.textContent = `${m.pass}차 보정 · ${m.label || ''}`;
+            return;
+          }
+          if (m.stage === 'ocr') {
+            bar.style.width = Math.round(12 + p * 86) + '%';
+            const names = {
+              'loading tesseract core': '인식 엔진 불러오는 중',
+              'initializing tesseract': '인식 엔진 초기화',
+              'loading language traineddata': '한국어 데이터 불러오는 중',
+              'initializing api': '준비 중',
+              'recognizing text': '글자 인식 중'
+            };
+            const label = names[m.status] || m.status || '처리 중';
+            status.textContent = `${m.pass || 1}차 · ${label}${p ? ' ' + Math.round(p * 100) + '%' : ''}`;
+          }
         }
       });
       r.ocrText = res.text;
-      r.ocrConf = res.confidence;
-      const parsed = Ocr.parse(res.text);
-      let filled = [];
-      if (parsed.date && (!r.date || r.date === todayISO())) { r.date = parsed.date; $('#regDate').value = parsed.date; updateDateHuman(); filled.push('날짜'); }
-      if (parsed.amount && !r.amount) { r.amount = parsed.amount; $('#regAmount').value = fmt(parsed.amount); filled.push('금액'); }
-      if (parsed.vendor && !r.vendor) { r.vendor = parsed.vendor; $('#regVendor').value = parsed.vendor; filled.push('상호명'); }
-      if (!r.itemId && parsed.itemId) { setRegItem(parsed.itemId); filled.push('항목'); }
-      if (parsed.card4) {
-        r.card4 = parsed.card4;
-        if (!settings.card4 && Ocr.plausibleCard(parsed.card4)) {
-          settings = Store.saveSettings({ card4: parsed.card4 });
+      r.ocrConf = Math.max.apply(null, res.passes.map(p => p.conf).concat([0]));
+      r.ocrFields = res.fields;
+      r.ocrEngine = 'v1.1';
+      const filled = [];
+      const f = res.fields;
+      if (f.date.value && (!r.date || r.date === todayISO())) {
+        r.date = f.date.value; $('#regDate').value = f.date.value; updateDateHuman(); filled.push('날짜');
+      }
+      if (f.amount.value && !r.amount) {
+        r.amount = f.amount.value; $('#regAmount').value = fmt(f.amount.value); filled.push('금액');
+      }
+      if (f.vendor.value && !r.vendor) {
+        r.vendor = f.vendor.value; $('#regVendor').value = f.vendor.value; filled.push('상호명');
+      }
+      if (!r.itemId && f.category.value) { setRegItem(f.category.value); filled.push('항목'); }
+      const card4 = Ocr.findCard4(res.text);
+      if (card4) {
+        r.card4 = card4;
+        if (!settings.card4 && Ocr.plausibleCard(card4)) {
+          settings = Store.saveSettings({ card4 });
           fillSettingsInputs();
           fillApprovalDefaults();
           filled.push('카드 끝 4자리');
-          toast(`영수증에서 카드 끝 4자리(${parsed.card4})를 인식해 기본값으로 저장했습니다. 설정에서 확인하세요.`, 3600);
+          toast(`영수증에서 카드 끝 4자리(${card4})를 인식해 기본값으로 저장했습니다.`, 3600);
         }
       }
-      $('#ocrConf').textContent = `신뢰도 ${Math.round(res.confidence)}%`;
       $('#ocrPreview').textContent = res.text;
       bar.style.width = '100%';
-      setTimeout(() => { bar.style.width = '100%'; }, 150);
-      const modeName = state.ocrMode === 'gray' ? '기본' : state.ocrMode === 'contrast' ? '고대비' : state.ocrMode === 'binary' ? '이진화' : '원본';
-      const found = [parsed.date, parsed.amount, parsed.vendor, parsed.card4].filter(Boolean).length;
+      const conf = Math.max.apply(null, res.passes.map(p => p.conf));
+      const modeNames = res.passes.map(p => p.label).join(' → ');
       status.textContent = filled.length
-        ? `인식 완료 — ${filled.join(' · ')} 자동 입력 (${modeName} 처리)`
-        : (found
-          ? `인식 완료 — 이미 입력된 값을 유지했습니다 (${modeName} 처리)`
-          : '인식 완료 — 자동 입력할 값을 찾지 못했습니다. 직접 입력하거나 "다시 인식"을 눌러 보세요.');
+        ? `인식 완료 — ${filled.join(' · ')} 자동 입력`
+        : (f.amount.value || f.date.value ? '인식 완료 — 이미 입력된 값을 유지했습니다.' : '인식 완료 — 자동 입력할 값을 찾지 못했습니다. 직접 입력해 주세요.');
+      if (hint) {
+        const low = [];
+        if (f.amount.conf < 65) low.push('금액');
+        if (f.date.conf < 65) low.push('날짜');
+        if (f.vendor.conf < 65) low.push('상호');
+        if (f.category.conf < 65) low.push('항목');
+        hint.textContent = `금액 ${f.amount.conf}% · 날짜 ${f.date.conf}% · 상호 ${f.vendor.conf}% · 분류 ${f.category.conf}%` +
+          (low.length ? ` — ${low.join('·')} 확인 필요` : '') + (res.passes.length > 1 ? ` (${modeNames})` : '');
+      }
+      applyFieldConfidence();
       liveDuplicateCheck();
       card.dataset.state = 'done';
     } catch (e) {
@@ -462,6 +514,30 @@
       const st = $('#stOcrState');
       if (st) st.textContent = Ocr.state === 'ready' ? '준비됨 (기기 내 처리)' : '대기';
     }
+  }
+
+  function markField(el, conf, label) {
+    if (!el) return;
+    const badge = el.querySelector('.fconf');
+    const wrap = el.closest('.field') || el;
+    wrap.classList.remove('low', 'bad');
+    if (badge) { badge.hidden = true; badge.textContent = ''; }
+    if (conf == null) return;
+    if (conf < 65) {
+      wrap.classList.add(conf < 45 ? 'bad' : 'low');
+      if (badge) {
+        badge.hidden = false;
+        badge.textContent = conf < 45 ? `${label} 직접 확인` : `${label} 확인 필요`;
+      }
+    }
+  }
+
+  function applyFieldConfidence() {
+    const f = state.ocrFields;
+    markField($('#regAmount').closest('.field'), f ? f.amount.conf : null, '금액');
+    markField($('#regDate').closest('.field'), f ? f.date.conf : null, '날짜');
+    markField($('#regVendor').closest('.field'), f ? f.vendor.conf : null, '상호');
+    markField($('#regItemBtn').closest('.field'), f ? f.category.conf : null, '항목');
   }
 
   function setRegItem(itemId) {
@@ -535,6 +611,8 @@
       ocrText: r.ocrText || '',
       ocrConf: r.ocrConf || 0,
       hash: r.hash || '',
+      ocrFields: r.ocrFields || null,
+      ocrEngine: r.ocrEngine || '',
       images: r.photos.map(p => p.blob),
       thumbs: r.photos.map(p => p.thumb),
       createdAt: r.createdAt || null
@@ -542,8 +620,11 @@
     const saved = await Store.putReceipt(rec);
     state.month = saved.month;
     Store.saveSettings({ lastMonth: saved.month });
+    const batchTarget = state.batchTarget;
+    state.batchTarget = null;
     closeRegister();
     toast(status === 'draft' ? '임시 저장했습니다.' : '등록했습니다.');
+    if (batchTarget && window.CEBatch) window.CEBatch.markSaved(batchTarget.id, saved.id, status);
     if (state.tab === 'list') renderList(); else renderHome();
   }
 
@@ -875,7 +956,7 @@
     $('#stDeptCustom').value = settings.deptCustom || '';
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
-    $('#stVersion').textContent = '1.0.0';
+    $('#stVersion').textContent = '1.1.0';
   }
 
   function bindSettings() {
@@ -1140,5 +1221,8 @@
   if (document.readyState !== 'loading') init();
 
   // 테스트/디버그용
-  window.__CE_APP = { state, get settings() { return settings; }, openRegister, switchTab, renderBuckets, buildForm };
+  window.__CE_APP = {
+    state, get settings() { return settings; }, openRegister, openBatchRegister, switchTab, renderBuckets, buildForm,
+    toast, dialog, closeDialog, setRegItem, findDuplicate, applyFieldConfidence
+  };
 })();

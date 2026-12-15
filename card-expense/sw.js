@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v1.0.0';
+const CACHE = 'cardexpense-v1.1.0';
 const CORE = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const CORE = [
   './js/xlsx.js',
   './js/print.js',
   './js/app.js',
+  './js/batch.js',
   './js/template-data.js',
   './js/print-template.js',
   './vendor/jszip.min.js',
@@ -18,9 +19,11 @@ const CORE = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  './icons/maskable-512.png',
+  './icons/icon-1024.png'
 ];
-const RUNTIME = 'cardexpense-runtime-v1.0.0';
+const RUNTIME = 'cardexpense-runtime-v1.1.0';
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
