@@ -280,6 +280,8 @@ select{
 .select-like .sel-main{font-size:15.5px;font-weight:650;letter-spacing:-.2px}
 .select-like .sel-sub{flex:1;font-size:12px;color:var(--tertiary);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .select-like .ic{transform:rotate(90deg);color:var(--tertiary);width:17px;height:17px}
+/* iOS Safari: 버튼이 라벨/이웃 요소에 터치를 빼앗기지 않도록 */
+#regItemBtn{touch-action:manipulation;position:relative;z-index:1}
 
 /* bucket editor */
 .bucket{
@@ -394,6 +396,8 @@ select{
 }
 .sheet-footer .btn{flex:1}
 .sheet-footer .btn.primary{flex:1.4}
+/* 항목 선택 시트는 지출 등록 시트 위에 열린다 */
+#sheetPicker{z-index:70}
 .picker-body{gap:12px}
 .picker-search{
   display:flex;align-items:center;gap:8px;padding:10px 16px;background:#fff;
