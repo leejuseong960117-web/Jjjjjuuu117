@@ -443,9 +443,13 @@
       $('#ocrConf').textContent = `신뢰도 ${Math.round(res.confidence)}%`;
       $('#ocrPreview').textContent = res.text;
       bar.style.width = '100%';
+      const modeName = state.ocrMode === 'gray' ? '기본' : state.ocrMode === 'contrast' ? '고대비' : state.ocrMode === 'binary' ? '이진화' : '원본';
+      const found = [parsed.date, parsed.amount, parsed.vendor, parsed.card4].filter(Boolean).length;
       status.textContent = filled.length
-        ? `인식 완료 — ${filled.join(' · ')} 자동 입력 (${state.ocrMode === 'gray' ? '기본' : state.ocrMode === 'contrast' ? '고대비' : state.ocrMode === 'binary' ? '이진화' : '원본'} 처리)`
-        : '인식 완료 — 자동 입력할 값을 찾지 못했습니다. 직접 입력하거나 "다시 인식"을 눌러 보세요.';
+        ? `인식 완료 — ${filled.join(' · ')} 자동 입력 (${modeName} 처리)`
+        : (found
+          ? `인식 완료 — 이미 입력된 값을 유지했습니다 (${modeName} 처리)`
+          : '인식 완료 — 자동 입력할 값을 찾지 못했습니다. 직접 입력하거나 "다시 인식"을 눌러 보세요.');
       liveDuplicateCheck();
       card.dataset.state = 'done';
     } catch (e) {
