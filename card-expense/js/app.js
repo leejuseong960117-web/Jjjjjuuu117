@@ -9,6 +9,7 @@
   const Ocr = window.CEOcr;
   const Xlsx = window.CEXlsx;
   const Print = window.CEPrint;
+  const Sync = window.CESync;
 
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
@@ -57,6 +58,7 @@
     bindPicker();
     bindApproval();
     bindSettings();
+    bindSync();
     bindOutput();
     bindDialog();
     const resumeBtn = $('#btnResumeBatch');
@@ -84,6 +86,9 @@
     }
     window.addEventListener('online', updateOfflineState);
     window.addEventListener('offline', updateOfflineState);
+    // v2.0: 로그인해 둔 기기면 앱을 열 때·온라인 복귀 시 자동으로 한 번 맞춘다
+    window.addEventListener('online', () => autoSync('online'));
+    setTimeout(() => autoSync('boot'), 1200);
     window.addEventListener('resize', () => {
       if (!document.getElementById('sheetOutput').hidden) renderPreview();
     });
@@ -363,6 +368,15 @@
     fillRegisterForm();
     $('#sheetRegister').hidden = false;
     document.body.style.overflow = 'hidden';
+    // 다른 기기에서 올린 사진이면, 이 기기로 내려받아 붙인다(처음 열 때만)
+    if (id && state.reg && !state.reg.photos.length && state.reg.photoPaths && state.reg.photoPaths.length && Sync) {
+      Sync.hydrate(Object.assign({}, state.reg)).then(rec => {
+        if (!rec || !rec.images || !rec.images.length) return;
+        state.reg.photos = rec.images.map((blob, i) => ({ blob, thumb: (rec.thumbs || [])[i] || '' }));
+        renderPhotos();
+        toast('다른 기기에서 올린 영수증 사진을 내려받았습니다.');
+      });
+    }
   }
 
   // 일괄 등록 큐의 항목을 상세 편집으로 연다
@@ -765,6 +779,7 @@
       toast(!res.created ? '이미 저장된 지출입니다.' : (status === 'draft' ? '임시 저장했습니다.' : '등록했습니다.'));
       if (batchTarget && window.CEBatch) window.CEBatch.markSaved(batchTarget.id, saved.id, status);
       if (state.tab === 'list') renderList(); else renderHome();
+      if (Sync && Sync.signedIn()) setTimeout(() => autoSync('save'), 400);
     } catch (e) {
       console.error(e);
       if (Store.isQuotaError(e)) showQuotaHelp();
@@ -784,6 +799,7 @@
         closeRegister();
         toast('삭제했습니다.');
         if (state.tab === 'list') renderList(); else renderHome();
+        if (Sync && Sync.signedIn()) setTimeout(() => autoSync('delete'), 300);
       } }
     ]);
   }
@@ -1190,7 +1206,7 @@
     $('#stDeptCustom').value = settings.deptCustom || '';
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
-    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '1.3.1';
+    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '2.0.0';
   }
 
   function bindSettings() {
@@ -1237,6 +1253,144 @@
       dialog('학습 기록 지우기', '<p>이 기기에 쌓인 상호·분류 학습 기록을 모두 지웁니다.</p><p style="margin-top:8px">지출 내역과 설정은 그대로 남습니다.</p>', [
         { label: '취소', kind: 'default' },
         { label: '모두 지우기', kind: 'danger', onClick: () => { window.CELearn.reset(); renderLearning(); toast('학습 기록을 지웠습니다.'); } }
+      ]);
+    });
+  }
+
+  /* ================= 클라우드 동기화 (v2.0) ================= */
+  function syncMsg(text, isError) {
+    const el = $('#syMsg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = isError ? '#c0392b' : '';
+  }
+
+  function fmtSyncTime(iso) {
+    if (!iso) return '아직 없음';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '아직 없음';
+    const p2 = n => String(n).padStart(2, '0');
+    const diffMin = Math.round((Date.now() - d.getTime()) / 60000);
+    const rel = diffMin < 1 ? '방금' : (diffMin < 60 ? diffMin + '분 전' : (diffMin < 1440 ? Math.round(diffMin / 60) + '시간 전' : Math.round(diffMin / 1440) + '일 전'));
+    return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} · ${rel}`;
+  }
+
+  async function renderSync() {
+    if (!Sync) return;
+    const on = Sync.signedIn();
+    const out = $('#syOut'), inn = $('#syIn');
+    if (!out || !inn) return;
+    out.hidden = on;
+    inn.hidden = !on;
+    $('#syPill').textContent = on ? '켜짐' : '꺼짐';
+    if (!on) return;
+    $('#syWho').textContent = Sync.userEmail() || '-';
+    const st = await Sync.status();
+    const offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    $('#syState').textContent = offline ? '오프라인 (변경은 기기에 쌓였다가 연결되면 올라갑니다)' : (st.pending ? `대기 ${st.pending}건` : '최신');
+    $('#syLast').textContent = fmtSyncTime(st.lastSyncAt);
+  }
+
+  let syncRunning = false;
+  async function autoSync(why) {
+    if (!Sync || !Sync.signedIn() || syncRunning) return;
+    syncRunning = true;
+    try {
+      const res = await Sync.sync();
+      if (res && res.ok) {
+        if (why !== 'boot' && (res.applied || res.pushed)) toast(`동기화했습니다. (올림 ${res.pushed} · 받음 ${res.applied})`, 2600);
+        if (res.applied) { if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome(); }
+      }
+      if (state.tab === 'settings') renderSync();
+    } finally { syncRunning = false; }
+  }
+
+  async function afterLogin() {
+    syncMsg('');
+    settings = Store.loadSettings();
+    renderSync();
+    toast('로그인했습니다. 동기화를 시작합니다.', 2600);
+    await autoSync('login');
+    const local = await Store.allReceipts();
+    if (local.length) {
+      const imgs = local.reduce((n, r) => n + (r.images || []).length, 0);
+      dialog('이 기기 기록을 클라우드에 올릴까요?', `<p>이 기기에 이미 저장된 지출 <strong>${local.length}건</strong> · 사진 <strong>${imgs}장</strong>이 있습니다.</p>
+        <p style="margin-top:8px">클라우드에 같은 기록이 없거나 이 기기 기록이 더 최신이면 그 기록만 올립니다. 이미 있는 기록은 덮어쓰지 않습니다.</p>`,
+        [{ label: '나중에', kind: 'default' },
+         { label: '올리기', kind: 'primary', onClick: async () => {
+           try {
+             toast('올리는 중…', 8000);
+             const r = await Sync.migrateLocal();
+             toast(`이 기기 기록 ${r.pushed}건을 올렸습니다.` + (r.left ? ` (남은 ${r.left}건은 다음 동기화에서)` : ''), 3600);
+             renderSync();
+           } catch (e) { toast('올리기 실패: ' + e.message, 4000); }
+         } }]);
+    }
+  }
+
+  function bindSync() {
+    if (!Sync) return;
+    const login = $('#syLogin'), signup = $('#sySignup');
+    if (!login) return;
+    const creds = () => ({ email: ($('#syEmail').value || '').trim(), pw: $('#syPw').value || '' });
+    const busy = on => { login.disabled = on; signup.disabled = on; login.textContent = on ? '처리 중…' : '로그인'; };
+
+    login.addEventListener('click', async () => {
+      const c = creds();
+      if (!c.email || c.email.indexOf('@') < 0) return syncMsg('이메일을 확인해 주세요.', true);
+      if (!c.pw) return syncMsg('비밀번호를 입력해 주세요.', true);
+      busy(true);
+      try {
+        await Sync.signIn(c.email, c.pw);
+        $('#syPw').value = '';
+        await afterLogin();
+      } catch (e) {
+        syncMsg(e.status === 400 ? '이메일 또는 비밀번호가 맞지 않습니다.' : ('로그인 실패: ' + e.message), true);
+      } finally { busy(false); }
+    });
+
+    signup.addEventListener('click', async () => {
+      const c = creds();
+      if (!c.email || c.email.indexOf('@') < 0) return syncMsg('이메일을 확인해 주세요.', true);
+      if (c.pw.length < 8) return syncMsg('비밀번호는 8자 이상으로 정해 주세요.', true);
+      busy(true);
+      try {
+        await Sync.signUp(c.email, c.pw);
+        $('#syPw').value = '';
+        await afterLogin();
+      } catch (e) {
+        syncMsg(/already|registered|exists/i.test(e.message) ? '이미 가입된 이메일입니다. 로그인해 주세요.' : ('가입 실패: ' + e.message), true);
+      } finally { busy(false); }
+    });
+
+    $('#syNow').addEventListener('click', async () => {
+      toast('동기화 중…', 3000);
+      await autoSync('manual');
+      const st = await Sync.status();
+      toast(st.pending ? `동기화했습니다. 대기 ${st.pending}건` : '동기화 완료', 2600);
+      renderSync();
+    });
+
+    $('#syMigrate').addEventListener('click', () => {
+      Store.allReceipts().then(local => {
+        dialog('이 기기 데이터 올리기', `<p>이 기기의 지출 ${local.length}건을 클라우드에 올립니다. 사진은 줄인 사본으로 함께 올라갑니다.</p><p style="margin-top:8px">클라우드에 이미 있는 기록은 이 기기 것이 더 최신일 때만 덮어씁니다.</p>`, [
+          { label: '취소', kind: 'default' },
+          { label: '올리기', kind: 'primary', onClick: async () => {
+            try {
+              toast('올리는 중…', 8000);
+              const r = await Sync.migrateLocal();
+              toast(`올렸습니다: ${r.pushed}건` + (r.left ? ` · 남은 ${r.left}건` : ''), 4000);
+              renderSync();
+            } catch (e) { toast('올리기 실패: ' + e.message, 4000); }
+          } }
+        ]);
+      });
+    });
+
+    $('#syLogout').addEventListener('click', () => {
+      dialog('로그아웃', '<p>이 기기에서만 클라우드 연결을 해제합니다. 기기에 저장된 지출·사진은 그대로 남고, 클라우드의 기록도 지워지지 않습니다.</p>', [
+        { label: '취소', kind: 'default' },
+        { label: '로그아웃', kind: 'danger', onClick: async () => { await Sync.signOut(); renderSync(); toast('로그아웃했습니다.'); } }
       ]);
     });
   }
@@ -1325,6 +1479,7 @@
   async function renderSettings() {
     fillSettingsInputs();
     renderLearning();
+    renderSync();
     const est = await Store.storageEstimate();
     $('#stStorage').textContent = est ? `${bytesText(est.usage)} 사용` : '알 수 없음';
     const lb = $('#stLastBackup');
@@ -1493,10 +1648,12 @@
   }
 
   function wipe() {
-    dialog('모든 데이터 삭제', '<p>등록한 지출·영수증 사진·설정이 모두 삭제됩니다. 되돌릴 수 없습니다.</p><p style="margin-top:8px">먼저 JSON 백업을 받아 두는 것을 권합니다.</p>', [
+    const cloud = !!(Sync && Sync.signedIn());
+    dialog('모든 데이터 삭제', '<p>등록한 지출·영수증 사진·설정이 모두 삭제됩니다. 되돌릴 수 없습니다.</p><p style="margin-top:8px">먼저 JSON 백업을 받아 두는 것을 권합니다.</p>' +
+      (cloud ? '<p style="margin-top:8px"><strong>클라우드에 동기화된 기록도 함께 삭제 표시되어 아이폰·PC에서도 빠집니다.</strong></p>' : ''), [
       { label: '취소', kind: 'default' },
       { label: '모두 삭제', kind: 'danger', onClick: async () => {
-        await Store.clearAll();
+        await Store.clearAll({ cloud: cloud });
         await Store.qClear();
         if (window.CELearn) window.CELearn.reset();
         settings = Store.resetSettings();
@@ -1505,6 +1662,7 @@
         renderLearning();
         toast('삭제했습니다.');
         renderSettings();
+        if (cloud) setTimeout(() => autoSync('wipe'), 300);
       } }
     ]);
   }

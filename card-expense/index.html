@@ -258,6 +258,46 @@
 
     <!-- 설정 -->
     <section id="screen-settings" class="screen" data-screen="settings" hidden>
+
+      <!-- v2.0 클라우드 동기화 -->
+      <div class="card form-card" id="syncCard">
+        <div class="card-title"><h2>클라우드 동기화</h2><span class="pill" id="syPill">꺼짐</span></div>
+        <p class="hint">로그인하지 않아도 지금처럼 이 기기에서만 쓸 수 있습니다. 로그인하면 등록한 내역·사진·설정이 아이폰과 PC에서 자동으로 맞춰집니다.</p>
+
+        <div id="syOut">
+          <label class="field">
+            <span class="field-label">이메일</span>
+            <input id="syEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com">
+          </label>
+          <label class="field">
+            <span class="field-label">비밀번호 (8자 이상)</span>
+            <input id="syPw" type="password" autocomplete="current-password" placeholder="비밀번호">
+          </label>
+          <div class="grid-2">
+            <button class="btn primary" type="button" id="syLogin">로그인</button>
+            <button class="btn" type="button" id="sySignup">회원가입</button>
+          </div>
+          <p class="hint" id="syMsg"></p>
+        </div>
+
+        <div id="syIn" hidden>
+          <div class="info-row"><span>계정</span><span id="syWho">-</span></div>
+          <div class="info-row"><span>상태</span><span id="syState">-</span></div>
+          <div class="info-row"><span>마지막 동기화</span><span id="syLast">아직 없음</span></div>
+          <button class="row-btn" type="button" id="syNow">
+            <svg class="ic"><use href="#ic-refresh"/></svg><span>지금 동기화</span>
+          </button>
+          <button class="row-btn" type="button" id="syMigrate">
+            <svg class="ic"><use href="#ic-upload"/></svg><span>이 기기 데이터 클라우드로 올리기</span>
+          </button>
+          <button class="row-btn danger" type="button" id="syLogout">
+            <svg class="ic"><use href="#ic-trash"/></svg><span>로그아웃 (이 기기에서만 해제)</span>
+          </button>
+        </div>
+
+        <p class="hint">사진은 긴 변 1600px·JPEG로 줄인 사본만 클라우드에 올라갑니다(기기 원본은 그대로). 지출일 90일이 지난 클라우드 사진은 그 달의 드라이브 보관이 확인된 경우에만 정리되고, 내역(날짜·상호·금액)은 계속 남습니다.</p>
+      </div>
+
       <div class="card form-card">
         <div class="card-title"><h2>기본값</h2></div>
         <label class="field">
@@ -334,10 +374,10 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">1.3.1</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.0.0</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
-        <p class="hint">모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 영수증 사진·카드번호·지출 내역은 어떤 서버로도 전송되지 않습니다.</p>
+        <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
         <p class="hint">Safari 공유 → “홈 화면에 추가”로 설치하면 앱처럼 열리고 데이터가 더 안전하게 보관됩니다. 기기를 바꾸기 전에는 JSON 백업을 받아 두세요.</p>
       </div>
     </section>
@@ -538,6 +578,7 @@
 <script src="./js/learning.js"></script>
 <script src="./js/cryptobox.js"></script>
 <script src="./js/store.js"></script>
+<script src="./js/sync.js"></script>
 <script src="./js/dup.js"></script>
 <script src="./js/ocr.js"></script>
 <script src="./js/xlsx.js"></script>
