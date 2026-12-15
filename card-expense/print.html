@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>정산품의서 인쇄</title>
+<style>
+  html,body{margin:0;padding:0;background:#EDEDF0;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+  .bar{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#fff;border-bottom:1px solid #DCDCE0;z-index:5}
+  .bar strong{flex:1;font-size:15px}
+  .bar button{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid #D7DAE0;background:#fff;font-size:15px;font-weight:700}
+  .bar button.primary{background:#007AFF;border-color:#007AFF;color:#fff}
+  .sheet-wrap{padding:76px 12px 40px;display:flex;justify-content:center}
+  .sheet{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.12);padding:18mm 2mm 2mm 5.8mm}
+  .xz{border-collapse:collapse;table-layout:fixed}
+  .xz td{overflow:hidden;padding:0 2px;color:#000;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.2}
+  .xz .dn{display:inline-block;min-width:100%}
+  @page{size:A4 portrait;margin:18mm 2mm 2mm 5.8mm}
+  @media print{
+    .bar{display:none}
+    .sheet-wrap{padding:0;display:block}
+    .sheet{box-shadow:none;padding:0}
+    body{background:#fff}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <strong>정산품의서</strong>
+  <button type="button" id="btnPrint" class="primary">인쇄 / PDF</button>
+  <button type="button" id="btnClose">닫기</button>
+</div>
+<div class="sheet-wrap"><div class="sheet" id="sheet"></div></div>
+<script src="./js/data.js"></script>
+<script src="./js/print-template.js"></script>
+<script src="./js/print.js"></script>
+<script>
+(function () {
+  var p = new URLSearchParams(location.search);
+  var raw = p.get('d') || '';
+  var form = null;
+  try { form = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(raw))))); } catch (e) { form = null; }
+  var host = document.getElementById('sheet');
+  if (!form) {
+    host.innerHTML = '<p style="padding:20px;font-size:15px">인쇄할 내용을 찾지 못했습니다. 앱에서 다시 시도해 주세요.</p>';
+  } else {
+    host.innerHTML = window.CEPrint.fillHtml(form);
+    document.title = '정산품의서 ' + (form.ym || '');
+    setTimeout(function () { try { window.print(); } catch (e) {} }, 500);
+  }
+  document.getElementById('btnPrint').addEventListener('click', function () { window.print(); });
+  document.getElementById('btnClose').addEventListener('click', function () { window.close(); });
+})();
+</script>
+</body>
+</html>

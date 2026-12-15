@@ -1,0 +1,91 @@
+const CACHE = 'cardexpense-v1.0.0';
+const CORE = [
+  './',
+  './index.html',
+  './print.html',
+  './manifest.webmanifest',
+  './css/app.css',
+  './js/data.js',
+  './js/store.js',
+  './js/ocr.js',
+  './js/xlsx.js',
+  './js/print.js',
+  './js/app.js',
+  './js/template-data.js',
+  './js/print-template.js',
+  './vendor/jszip.min.js',
+  './vendor/tesseract.min.js',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png'
+];
+const RUNTIME = 'cardexpense-runtime-v1.0.0';
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.allSettled(CORE.map(async url => {
+      try {
+        const res = await fetch(new Request(url, { cache: 'reload' }));
+        if (res.ok) await cache.put(url, res);
+      } catch (e) { /* 개별 실패는 무시하고 나머지를 캐싱 */ }
+    }));
+    const entry = await cache.match('./index.html');
+    if (!entry) throw new Error('index.html 캐싱 실패');
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.indexOf('cardexpense-') === 0 && k !== CACHE && k !== RUNTIME).map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // 앱 화면 이동: 네트워크 우선, 실패 시 캐시된 index
+  if (req.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        const cache = await caches.open(CACHE);
+        cache.put('./index.html', res.clone()).catch(() => {});
+        return res;
+      } catch (e) {
+        const cache = await caches.open(CACHE);
+        return (await cache.match('./index.html')) || new Response('오프라인입니다.', { status: 503 });
+      }
+    })());
+    return;
+  }
+
+  // 그 외: 캐시 우선 + 백그라운드 갱신
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const cached = await cache.match(req, { ignoreSearch: false });
+    if (cached) {
+      fetch(req).then(res => { if (res && res.ok) cache.put(req, res.clone()); }).catch(() => {});
+      return cached;
+    }
+    try {
+      const res = await fetch(req);
+      if (res && res.ok) {
+        const rt = await caches.open(RUNTIME);
+        rt.put(req, res.clone()).catch(() => {});
+        // OCR 엔진·언어 데이터는 앱 캐시에도 넣어 오프라인에서 바로 쓰도록
+        if (/\/vendor\/(lang\/|worker|tesseract-core)/.test(url.pathname)) cache.put(req, res.clone()).catch(() => {});
+      }
+      return res;
+    } catch (e) {
+      return new Response('', { status: 504 });
+    }
+  })());
+});
