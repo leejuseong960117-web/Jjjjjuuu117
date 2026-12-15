@@ -86,6 +86,14 @@
     }
     window.addEventListener('online', updateOfflineState);
     window.addEventListener('offline', updateOfflineState);
+    // v2.1: 동기화 중 충돌·보관 대장 무효화를 화면에 알린다
+    if (Sync && Sync.on) {
+      Sync.on((type, data) => {
+        if (type === 'stale' && data && data.length) {
+          toast(`${data.join(', ')} 보관 대장이 무효화되었습니다. 재보관이 필요합니다.`, 4200);
+        }
+      });
+    }
     // v2.0: 로그인해 둔 기기면 앱을 열 때·온라인 복귀 시 자동으로 한 번 맞춘다
     window.addEventListener('online', () => autoSync('online'));
     setTimeout(() => autoSync('boot'), 1200);
@@ -1206,7 +1214,7 @@
     $('#stDeptCustom').value = settings.deptCustom || '';
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
-    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '2.0.0';
+    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '2.1.0';
   }
 
   function bindSettings() {
@@ -1287,11 +1295,59 @@
     $('#syWho').textContent = Sync.userEmail() || '-';
     const st = await Sync.status();
     const offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
-    $('#syState').textContent = offline ? '오프라인 (변경은 기기에 쌓였다가 연결되면 올라갑니다)' : (st.pending ? `대기 ${st.pending}건` : '최신');
+    if (st.allowed === false) {
+      $('#syState').textContent = '허용되지 않은 계정 — 동기화 중지(기기 기록은 그대로)';
+    } else {
+      $('#syState').textContent = offline ? '오프라인 (변경은 기기에 쌓였다가 연결되면 올라갑니다)' : (st.pending ? `대기 ${st.pending}건` : '최신');
+    }
     $('#syLast').textContent = fmtSyncTime(st.lastSyncAt);
+    const localEl = $('#syLocal');
+    if (localEl) {
+      try { localEl.textContent = (await Store.allReceipts()).length + '건'; } catch (e) { localEl.textContent = '-'; }
+    }
+    const cbtn = $('#syConflicts');
+    if (cbtn) {
+      cbtn.hidden = !st.conflicts;
+      const lab = cbtn.querySelector('span');
+      if (lab) lab.textContent = `충돌 ${st.conflicts}건 확인`;
+    }
+    const manEl = $('#syManifest');
+    if (manEl) {
+      try {
+        const man = await Sync.manifests();
+        const stale = man.filter(m => m.stale || m.invalidated_at);
+        manEl.textContent = !man.length ? '없음' : (stale.length ? `${stale.map(m => m.month).join(', ')} 재보관 필요` : `${man.length}개월 정상`);
+      } catch (e) { manEl.textContent = '-'; }
+    }
+  }
+  /** 충돌 보관함 — 두 판을 모두 보여 주고 사용자가 고른다 */
+  async function showConflicts() {
+    const list = await Sync.conflicts();
+    if (!list.length) { toast('충돌이 없습니다.'); return; }
+    const c = list[0];
+    const mine = c.mine || {};
+    const th = c.theirs;
+    const line = (o, del) => `${escapeHtml(o.vendor || '(상호 없음)')} · ${won(Number(o.amount) || 0)}${del ? ' · 삭제' : ''}`;
+    dialog('동기화 충돌', `<p>같은 지출을 두 기기에서 서로 다르게 고쳐서 어느 쪽을 남길지 정해야 합니다. <strong>두 내용 모두 지금 보관되어 있으니 잃는 내용은 없습니다.</strong></p>
+      <div class="info-row"><span>이 기기</span><span>${line(mine, mine.deleted)}</span></div>
+      <div class="info-row"><span>서버(다른 기기)</span><span>${th ? line(th, th.deleted) : '없음'}</span></div>
+      ${list.length > 1 ? `<p class="hint">남은 충돌 ${list.length - 1}건은 이어서 확인할 수 있습니다.</p>` : ''}`, [
+      { label: '나중에', kind: 'default' },
+      { label: '서버 것으로 맞추기', onClick: async () => {
+        try { await Sync.resolveConflict(c.id, 'server'); toast('서버 내용으로 맞췄습니다.'); } catch (e) { toast('실패: ' + e.message); }
+        renderSync(); if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome();
+        if ((await Store.confCount())) showConflicts();
+      } },
+      { label: '내 것으로 올리기', kind: 'primary', onClick: async () => {
+        try { await Sync.resolveConflict(c.id, 'mine'); toast('이 기기 내용으로 확정했습니다.'); } catch (e) { toast('실패: ' + e.message); }
+        renderSync(); if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome();
+        if ((await Store.confCount())) showConflicts();
+      } }
+    ]);
   }
 
   let syncRunning = false;
+  let staleToastAt = 0;
   async function autoSync(why) {
     if (!Sync || !Sync.signedIn() || syncRunning) return;
     syncRunning = true;
@@ -1299,30 +1355,48 @@
       const res = await Sync.sync();
       if (res && res.ok) {
         if (why !== 'boot' && (res.applied || res.pushed)) toast(`동기화했습니다. (올림 ${res.pushed} · 받음 ${res.applied})`, 2600);
-        if (res.applied) { if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome(); }
+        if (res.conflicts) toast(`충돌 ${res.conflicts}건 — 설정에서 어느 쪽을 남길지 골라 주세요.`, 3600);
+        if (res.stale && res.stale.length && Date.now() - staleToastAt > 60000) {
+          staleToastAt = Date.now();
+          toast(`${res.stale.join(', ')} 보관 대장이 무효화되었습니다. 재보관이 필요합니다.`, 4200);
+        }
+        if (res.applied || res.conflicts) { if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome(); }
+      } else if (res && res.reason === 'not-allowed') {
+        toast('이 계정은 허용 목록에 없어 동기화하지 않습니다. 기기 기록은 그대로입니다.', 4200);
       }
       if (state.tab === 'settings') renderSync();
     } finally { syncRunning = false; }
   }
 
-  async function afterLogin() {
+  async function afterLogin(info) {
     syncMsg('');
-    const before = await Store.allReceipts();     // 로그인 직전, 이 기기에만 있던 기록
+    if (info && info.switchedFrom) {
+      // 다른 계정으로 바뀌면 화면·메모리에 남은 이전 계정 값이 없도록 새로 연다.
+      toast('계정을 바꿨습니다. 이전 계정 기록은 이 기기에 그대로 있습니다.', 3600);
+      setTimeout(() => location.reload(), 700);
+      return;
+    }
     settings = Store.loadSettings();
+    fillSettingsInputs();
+    renderLearning();
     renderSync();
+    if (info && info.allowed === false) {
+      syncMsg('이 계정은 허용 목록에 없습니다. 관리자에게 허용 이메일 추가를 요청해 주세요(동기화는 멈춥니다).', true);
+      return;
+    }
     toast('로그인했습니다. 동기화를 시작합니다.', 2600);
     await autoSync('login');
-    const local = before;
-    if (local.length) {
-      const imgs = local.reduce((n, r) => n + (r.images || []).length, 0);
-      dialog('이 기기 기록을 클라우드에 올릴까요?', `<p>이 기기에 이미 저장된 지출 <strong>${local.length}건</strong> · 사진 <strong>${imgs}장</strong>이 있습니다.</p>
+    const before = await Store.allReceipts();     // 로그인 직후, 이 기기에만 있던 기록
+    if (before.length) {
+      const imgs = before.reduce((n, r) => n + (r.images || []).length, 0);
+      dialog('이 기기 기록을 클라우드에 올릴까요?', `<p>이 기기에 이미 저장된 지출 <strong>${before.length}건</strong> · 사진 <strong>${imgs}장</strong>이 있습니다.</p>
         <p style="margin-top:8px">클라우드에 같은 기록이 없거나 이 기기 기록이 더 최신이면 그 기록만 올립니다. 이미 있는 기록은 덮어쓰지 않습니다.</p>`,
         [{ label: '나중에', kind: 'default' },
          { label: '올리기', kind: 'primary', onClick: async () => {
            try {
              toast('올리는 중…', 8000);
              const r = await Sync.migrateLocal();
-             toast(`이 기기 기록 ${r.pushed}건을 올렸습니다.` + (r.left ? ` (남은 ${r.left}건은 다음 동기화에서)` : ''), 3600);
+             toast(`이 기기 기록 ${r.pushed}건을 올렸습니다.` + (r.left ? ` (남은 ${r.left}건은 다음 동기화에서)` : '') + (r.conflicts ? ` · 충돌 ${r.conflicts}건` : ''), 4200);
              renderSync();
            } catch (e) { toast('올리기 실패: ' + e.message, 4000); }
          } }]);
@@ -1336,18 +1410,37 @@
     const creds = () => ({ email: ($('#syEmail').value || '').trim(), pw: $('#syPw').value || '' });
     const busy = on => { login.disabled = on; signup.disabled = on; login.textContent = on ? '처리 중…' : '로그인'; };
 
+    const doLogin = async (c) => {
+      busy(true);
+      try {
+        const info = await Sync.signIn(c.email, c.pw);
+        const pwEl = $('#syPw'); if (pwEl) pwEl.value = '';
+        await afterLogin(info);
+      } catch (e) {
+        syncMsg(e.status === 400 ? '이메일 또는 비밀번호가 맞지 않습니다.' : ('로그인 실패: ' + e.message), true);
+      } finally { busy(false); }
+    };
+
     login.addEventListener('click', async () => {
       const c = creds();
       if (!c.email || c.email.indexOf('@') < 0) return syncMsg('이메일을 확인해 주세요.', true);
       if (!c.pw) return syncMsg('비밀번호를 입력해 주세요.', true);
-      busy(true);
-      try {
-        await Sync.signIn(c.email, c.pw);
-        $('#syPw').value = '';
-        await afterLogin();
-      } catch (e) {
-        syncMsg(e.status === 400 ? '이메일 또는 비밀번호가 맞지 않습니다.' : ('로그인 실패: ' + e.message), true);
-      } finally { busy(false); }
+      // v2.1: 다른 계정으로 바뀌는 경우 — 이 기기의 기존 계정 기록을 잃지 않도록 먼저 알린다
+      let info = null;
+      try { info = await Sync.switchInfo(); } catch (e) { info = null; }
+      const switching = !!(info && info.owner && info.currentEmail &&
+        info.currentEmail.toLowerCase() !== c.email.toLowerCase());
+      if (switching) {
+        dialog('다른 계정으로 로그인', `<p>지금 이 기기는 <strong>${escapeHtml(info.currentEmail)}</strong> 계정으로 쓰고 있고, 그 기록이 <strong>${info.receipts}건</strong> 있습니다${info.pending ? ` (아직 클라우드에 못 올린 ${info.pending}건 포함)` : ''}.</p>
+          <p style="margin-top:8px">이 기록은 <strong>이 기기에 그대로 남고</strong>, 새 계정 화면에는 보이지도 새 계정 클라우드로 올라가지도 않습니다. 나중에 원래 계정으로 로그인하면 그대로 이어서 씁니다.</p>
+          <p class="hint">기기를 넘기거나 저장공간을 비울 예정이면 먼저 백업을 받아 두세요.</p>`, [
+          { label: '취소', kind: 'default' },
+          { label: '백업 받기', onClick: () => backup() },
+          { label: '이 계정으로 로그인', kind: 'primary', onClick: () => doLogin(c) }
+        ]);
+        return;
+      }
+      await doLogin(c);
     });
 
     signup.addEventListener('click', async () => {
@@ -1356,13 +1449,16 @@
       if (c.pw.length < 8) return syncMsg('비밀번호는 8자 이상으로 정해 주세요.', true);
       busy(true);
       try {
-        await Sync.signUp(c.email, c.pw);
-        $('#syPw').value = '';
-        await afterLogin();
+        const info = await Sync.signUp(c.email, c.pw);
+        const pwEl = $('#syPw'); if (pwEl) pwEl.value = '';
+        await afterLogin(info);
       } catch (e) {
         syncMsg(/already|registered|exists/i.test(e.message) ? '이미 가입된 이메일입니다. 로그인해 주세요.' : ('가입 실패: ' + e.message), true);
       } finally { busy(false); }
     });
+
+    const confBtn = $('#syConflicts');
+    if (confBtn) confBtn.addEventListener('click', () => showConflicts());
 
     $('#syNow').addEventListener('click', async () => {
       toast('동기화 중…', 3000);
@@ -1389,7 +1485,7 @@
     });
 
     $('#syLogout').addEventListener('click', () => {
-      dialog('로그아웃', '<p>이 기기에서만 클라우드 연결을 해제합니다. 기기에 저장된 지출·사진은 그대로 남고, 클라우드의 기록도 지워지지 않습니다.</p>', [
+      dialog('로그아웃', '<p>이 기기에서만 클라우드 연결을 해제합니다. 기기에 저장된 지출·사진은 그대로 남고, 클라우드의 기록도 지워지지 않습니다.</p><p style="margin-top:8px">기록은 이 계정 것으로 표시된 채 남아, 다른 계정으로 로그인해도 섞이지 않습니다.</p>', [
         { label: '취소', kind: 'default' },
         { label: '로그아웃', kind: 'danger', onClick: async () => { await Sync.signOut(); renderSync(); toast('로그아웃했습니다.'); } }
       ]);

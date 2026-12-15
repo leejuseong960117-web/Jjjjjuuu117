@@ -15,7 +15,7 @@
   CE_EMAIL=... python3 ce_archive.py archive --month 2026-12 --drive-root CardExpense --drive-parent <folderId>
   CE_EMAIL=... python3 ce_archive.py prune  --month 2026-09 --dry-run
 """
-import argparse, datetime as dt, hashlib, json, os, re, subprocess, sys, urllib.request, urllib.error, zipfile
+import argparse, datetime as dt, hashlib, json, os, re, subprocess, sys, time, urllib.request, urllib.error, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -432,6 +432,22 @@ def drive_mkdir(name, parent=None):
     j = gog(args)
     return _first_id(j), j
 
+def drive_ls(parent=None, maxn=200):
+    args = ['drive', 'ls', '--max', str(maxn)]
+    if parent: args += ['--parent', parent]
+    j = gog(args)
+    if not isinstance(j, dict): return []
+    data = j.get('data') or {}
+    return data.get('files') or []
+
+def drive_ensure_folder(name, parent=None):
+    """같은 이름의 폴더가 있으면 그대로 쓰고, 없을 때만 만든다(재보관 때 폴더가 쌓이지 않도록)."""
+    for f in drive_ls(parent):
+        if f.get('name') == name and 'folder' in (f.get('mimeType') or ''):
+            return f.get('id')
+    fid, _ = drive_mkdir(name, parent)
+    return fid
+
 def ws_path(p):
     a = os.path.abspath(p)
     root = '/workspace'
@@ -444,11 +460,35 @@ def drive_upload(path, parent):
         print('upload 실패/응답: ' + json.dumps(j, ensure_ascii=False)[:400], file=sys.stderr)
     return _first_id(j), j
 
-def drive_download_sha(file_id, out_path):
-    j = gog(['drive', 'download', file_id, '--out', ws_path(out_path)])
-    if not os.path.exists(out_path): return None, j
-    h = hashlib.sha256(open(out_path, 'rb').read()).hexdigest()
-    return h, j
+def drive_download_sha(file_id, out_path, retry=1):
+    """드라이브에서 내려받아 SHA-256을 돌려준다. 업로드 직후 일시적 실패를 위해 한 번 재시도."""
+    last = None
+    for attempt in range(retry + 1):
+        if os.path.exists(out_path):
+            try: os.remove(out_path)
+            except Exception: pass
+        j = gog(['drive', 'download', file_id, '--out', ws_path(out_path)])
+        if os.path.exists(out_path):
+            h = hashlib.sha256(open(out_path, 'rb').read()).hexdigest()
+            if h:
+                return h, j
+        last = j
+        if attempt < retry:
+            time.sleep(1.5)
+    return None, last
+
+def drive_exists(file_id):
+    """드라이브에 그 id의 파일이 실제로 있는지(메타데이터 조회)."""
+    if not file_id: return False
+    j = gog(['drive', 'get', file_id])
+    if isinstance(j, dict) and j.get('ok') is False: return False
+    return bool(_first_id(j))
+
+def storage_download(token, path):
+    st, b = _req('GET', '/storage/v1/object/%s/%s' % (BUCKET, path), token=token)
+    if st != 200 or not isinstance(b, (bytes, bytearray)):
+        return None
+    return bytes(b)
 
 # ---------------------------------------------------------------- 명령
 def cmd_inspect(m):
@@ -494,52 +534,83 @@ def cmd_archive(m):
     outdir = m.out or os.path.join('work', 'out', m.month)
     xlsx, pages, grand = build_xlsx(form, outdir)
     pdf = build_pdf(form, outdir)
-    folder, j1 = drive_mkdir(m.drive_root or 'CardExpense', m.drive_parent)
-    j2 = None
-    sub = None
-    if folder:
-        sub, j2 = drive_mkdir(m.month, folder)
+    folder = drive_ensure_folder(m.drive_root or 'CardExpense', m.drive_parent)
+    j1 = j2 = None
+    sub = drive_ensure_folder(m.month, folder) if folder else None
     target = sub or folder
     if not target:
         sys.exit('드라이브 폴더를 만들지 못했습니다: %s / %s' % (json.dumps(j1, ensure_ascii=False)[:200], json.dumps(j2, ensure_ascii=False)[:200] if j2 else ''))
     up1, _ = drive_upload(xlsx, target)
     up2, _ = drive_upload(pdf, target)
+    # v2.1: 영수증 사진도 드라이브에 함께 보관한다 — 나중에 클라우드 사진을 정리(prune)해도
+    #       드라이브에서 같은 사진을 꺼내 복구할 수 있어야 하기 때문이다.
+    photo_dir = drive_ensure_folder('photos', target)
+    photos = []
+    for r in rows:
+        paths = r.get('photos') or []
+        for idx, p in enumerate(paths):
+            data = storage_download(token, p)
+            if data is None:
+                photos.append({'receipt_id': r['id'], 'idx': idx, 'storage_path': p, 'stored': False, 'reason': 'storage 다운로드 실패'})
+                continue
+            local = os.path.join(outdir, 'photo_%s_%d.jpg' % (r['id'][:12], idx))
+            open(local, 'wb').write(data)
+            fid, _ = drive_upload(local, photo_dir or target)
+            photos.append({
+                'receipt_id': r['id'], 'idx': idx, 'storage_path': p,
+                'drive_file_id': fid, 'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data),
+                'stored': bool(fid),
+            })
     # manifest
     files = []
-    for p in (xlsx, pdf):
+    for p, fid in ((xlsx, up1), (pdf, up2)):
         b = open(p, 'rb').read()
-        files.append({'name': os.path.basename(p), 'bytes': len(b), 'sha256': hashlib.sha256(b).hexdigest()})
+        files.append({'name': os.path.basename(p), 'bytes': len(b), 'sha256': hashlib.sha256(b).hexdigest(), 'drive_file_id': fid})
     manifest = {
-        'app': 'CardExpense', 'version': '2.0.0', 'month': m.month, 'author': form['author'], 'dept': form['dept'],
+        'app': 'CardExpense', 'version': '2.1.0', 'month': m.month, 'author': form['author'], 'dept': form['dept'],
         'generatedAt': dt.datetime.now().isoformat(timespec='seconds'),
         'receiptCount': rep['count_billable'], 'totalAmount': rep['totals']['all'], 'totals': rep['totals'],
         'driveFolderId': target, 'files': files, 'lineCount': len(form['lines']),
-        'inspection': {'duplicates': rep['duplicates'], 'issues': rep['issues']},
+        'photos': photos, 'inspection': {'duplicates': rep['duplicates'], 'issues': rep['issues']},
     }
     mpath = os.path.join(outdir, '_manifest.json')
     open(mpath, 'w', encoding='utf-8').write(json.dumps(manifest, ensure_ascii=False, indent=2))
     up3, _ = drive_upload(mpath, target)
-    # 검증: 재다운로드 후 해시 대조
+    # 검증: 재다운로드 후 해시 대조(엑셀·PDF + 사진 전부)
     verify = []
-    for i, f in enumerate(files):
-        fid = up1 if i == 0 else up2
-        if not fid: verify.append({'name': f['name'], 'verified': False, 'reason': '업로드 id 없음'}); continue
+    for f in files:
+        if not f['drive_file_id']:
+            verify.append({'name': f['name'], 'verified': False, 'reason': '업로드 id 없음'}); continue
         tmp = os.path.join(outdir, 'verify_' + f['name'])
-        got, _ = drive_download_sha(fid, tmp)
+        got, _ = drive_download_sha(f['drive_file_id'], tmp)
         verify.append({'name': f['name'], 'verified': got == f['sha256'], 'sha256': got})
-    ok = all(v['verified'] for v in verify)
+    pverify = []
+    for ph in photos:
+        if not ph.get('drive_file_id'):
+            pverify.append({'receipt_id': ph['receipt_id'], 'idx': ph['idx'], 'verified': False}); continue
+        tmp = os.path.join(outdir, 'verify_ph_%s_%s.jpg' % (ph['receipt_id'][:12], ph['idx']))
+        got, _ = drive_download_sha(ph['drive_file_id'], tmp)
+        pverify.append({'receipt_id': ph['receipt_id'], 'idx': ph['idx'], 'verified': got == ph['sha256']})
+    ok = all(v['verified'] for v in verify) and all(v['verified'] for v in pverify)
     st, body = _req('POST', '/rest/v1/archive_manifests?on_conflict=user_id,month', [{
         'user_id': uid, 'month': m.month, 'id': 'm-' + uid[:8] + '-' + m.month,
         'drive_folder_id': target, 'receipt_count': rep['count_billable'],
         'total_amount': rep['totals']['all'],
         'sha256': files[0]['sha256'],
         'archived_at': dt.datetime.now().isoformat(timespec='seconds'),
+        'photos': photos,
+        'files': files,
+        'app_version': '2.1.0',
+        'invalidated_at': None, 'stale': False, 'invalid_reason': None,
     }], token=token, headers={'Prefer': 'resolution=merge-duplicates,return=minimal'})
-    print(json.dumps({'month': m.month, 'drive_folder_id': target, 'uploaded': [up1, up2, up3],
-                      'verify': verify, 'verified': ok, 'manifest': mpath, 'xlsx': xlsx, 'pdf': pdf,
+    print(json.dumps({'month': m.month, 'drive_folder_id': target, 'photo_folder_id': photo_dir,
+                      'uploaded': [up1, up2, up3], 'photos_stored': sum(1 for p in photos if p.get('stored')),
+                      'verify': verify, 'photo_verify': pverify, 'verified': ok,
+                      'manifest': mpath, 'xlsx': xlsx, 'pdf': pdf,
                       'db_status': st, 'db_body': body if st >= 300 else None}, ensure_ascii=False, indent=2))
 
 def cmd_prune(m):
+    """사진 정리 — v2.1: 대장 무효화·드라이브 실제 파일·해시 일치·복구 가능성을 모두 확인한 뒤에만 큐에 넣는다."""
     token, uid = login()
     st, mans = _req('GET', '/rest/v1/archive_manifests?select=*&month=eq.%s' % m.month, token=token)
     man = mans[0] if st == 200 and mans else None
@@ -561,19 +632,62 @@ def cmd_prune(m):
         'manifest_found': bool(man),
         'manifest_receipts': (man or {}).get('receipt_count'),
         'manifest_total': (man or {}).get('total_amount'),
+        'manifest_stale': bool((man or {}).get('stale')),
+        'invalidated_at': (man or {}).get('invalidated_at'),
         'targets': len(targets),
     }
     if not man:
         print(json.dumps({'gate': gate, 'action': '보류 — 아카이빙 대장 없음(드라이브 보관 확인 필요)', 'queued': 0}, ensure_ascii=False, indent=2))
         return
+    if man.get('stale') or man.get('invalidated_at'):
+        print(json.dumps({'gate': gate, 'action': '차단 — 보관 대장이 무효화됨(그 달 내역이 보관 뒤 바뀜). 재보관(archive) 후 다시 시도하세요.',
+                          'invalid_reason': man.get('invalid_reason'), 'queued': 0}, ensure_ascii=False, indent=2))
+        return
+    # ① 대장에 적힌 엑셀·PDF가 드라이브에 실제로 있고 내용이 같은가
+    outdir = m.out or os.path.join('work', 'out', m.month)
+    os.makedirs(outdir, exist_ok=True)
+    verify = []
+    for f in (man.get('files') or []):
+        fid = f.get('drive_file_id')
+        if not fid or not drive_exists(fid):
+            verify.append({'name': f.get('name'), 'verified': False, 'reason': '드라이브에 없음'}); continue
+        tmp = os.path.join(outdir, 'prune_verify_' + str(f.get('name')))
+        got, _ = drive_download_sha(fid, tmp)
+        verify.append({'name': f.get('name'), 'verified': got == f.get('sha256'), 'sha256': got})
+    # ② 정리 대상 사진이 드라이브에 있고 저장소 사본과 해시가 같은가 (=나중에 복구 가능)
+    photo_index = {}
+    for ph in (man.get('photos') or []):
+        photo_index[(ph.get('receipt_id'), ph.get('idx'))] = ph
+    rmap = {r['id']: r for r in rows}
+    recoverable = []
+    for t in targets:
+        idx = (rmap.get(t['receipt_id'], {}).get('photo_paths') or []).index(t['path'])
+        ph = photo_index.get((t['receipt_id'], idx))
+        if not ph or not ph.get('drive_file_id'):
+            recoverable.append({'receipt_id': t['receipt_id'], 'path': t['path'], 'ok': False, 'reason': '대장에 사진 기록 없음'}); continue
+        tmp = os.path.join(outdir, 'prune_ph_%s_%s.jpg' % (t['receipt_id'][:12], idx))
+        got, _ = drive_download_sha(ph['drive_file_id'], tmp)
+        data = storage_download(token, t['path'])
+        same_as_manifest = got == ph.get('sha256')
+        same_as_storage = data is not None and hashlib.sha256(data).hexdigest() == got
+        recoverable.append({'receipt_id': t['receipt_id'], 'path': t['path'], 'ok': bool(same_as_manifest and same_as_storage),
+                            'drive_sha256': got, 'storage_present': data is not None})
+    verified_ok = all(v['verified'] for v in verify) and all(p['ok'] for p in recoverable)
+    gate['drive_verified'] = verified_ok
+    if not verified_ok:
+        print(json.dumps({'gate': gate, 'action': '차단 — 드라이브 파일/사진 검증 실패(존재·해시·복구 가능성). 정리를 하지 않았습니다.',
+                          'files': verify, 'photos': recoverable, 'queued': 0}, ensure_ascii=False, indent=2))
+        return
     if m.dry_run or not m.apply:
-        print(json.dumps({'gate': gate, 'action': '예행(dry-run) — 실제 삭제 없음', 'candidates': targets[:20]}, ensure_ascii=False, indent=2))
+        print(json.dumps({'gate': gate, 'action': '예행(dry-run) — 실제 삭제 없음', 'files': verify, 'photos': recoverable,
+                          'candidates': targets[:20]}, ensure_ascii=False, indent=2))
         return
     queued = 0
-    for t in targets:
+    for t, chk in zip(targets, recoverable):
         st, _ = _req('POST', '/rest/v1/photo_prune_queue?on_conflict=user_id,id', [{
             'user_id': uid, 'id': 'p-' + hashlib.sha1((t['path'] + t['receipt_id']).encode()).hexdigest()[:20],
             'receipt_id': t['receipt_id'], 'photo_path': t['path'],
+            'verified_sha256': chk.get('drive_sha256'), 'drive_file_id': chk.get('drive_file_id'),
         }], token=token, headers={'Prefer': 'resolution=merge-duplicates,return=minimal'})
         if st < 300: queued += 1
     # 30일 유예가 지난 항목만 실제 삭제
@@ -584,12 +698,34 @@ def cmd_prune(m):
         if st2 < 300:
             _req('PATCH', '/rest/v1/photo_prune_queue?id=eq.%s' % q['id'], {'done_at': dt.datetime.now().isoformat(timespec='seconds')}, token=token)
             removed += 1
-    print(json.dumps({'gate': gate, 'queued': queued, 'deleted_now': removed}, ensure_ascii=False, indent=2))
+    print(json.dumps({'gate': gate, 'queued': queued, 'deleted_now': removed, 'photos': recoverable}, ensure_ascii=False, indent=2))
+
+def cmd_recover(m):
+    """드라이브 보관본에서 특정 영수증 사진을 실제로 꺼내 해시를 확인한다(복구 가능 증명)."""
+    token, uid = login()
+    st, mans = _req('GET', '/rest/v1/archive_manifests?select=*&month=eq.%s' % m.month, token=token)
+    man = mans[0] if st == 200 and mans else None
+    if not man:
+        sys.exit('아카이빙 대장이 없습니다: ' + m.month)
+    outdir = m.out or os.path.join('work', 'out', 'recover', m.month)
+    os.makedirs(outdir, exist_ok=True)
+    picks = [p for p in (man.get('photos') or []) if (not m.receipt or p.get('receipt_id') == m.receipt)]
+    results = []
+    for ph in picks:
+        if not ph.get('drive_file_id'):
+            results.append({'receipt_id': ph.get('receipt_id'), 'idx': ph.get('idx'), 'recovered': False, 'reason': '드라이브 id 없음'}); continue
+        out = os.path.join(outdir, 'restored_%s_%s.jpg' % (str(ph.get('receipt_id'))[:12], ph.get('idx')))
+        got, _ = drive_download_sha(ph['drive_file_id'], out)
+        results.append({'receipt_id': ph.get('receipt_id'), 'idx': ph.get('idx'), 'sha256': got,
+                        'expected': ph.get('sha256'), 'recovered': got == ph.get('sha256'), 'file': out})
+    print(json.dumps({'month': m.month, 'receipt': m.receipt, 'photos': len(results),
+                      'recovered': sum(1 for r in results if r.get('recovered')), 'results': results},
+                     ensure_ascii=False, indent=2))
 
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('inspect', 'build', 'archive', 'prune'):
+    for name in ('inspect', 'build', 'archive', 'prune', 'recover'):
         p = sub.add_parser(name)
         p.add_argument('--month', required=True)
         p.add_argument('--out')
@@ -599,8 +735,10 @@ def main():
             p.add_argument('--drive-root', default='CardExpense'); p.add_argument('--drive-parent')
         if name == 'prune':
             p.add_argument('--dry-run', action='store_true'); p.add_argument('--apply', action='store_true')
+        if name == 'recover':
+            p.add_argument('--receipt')
     m = ap.parse_args()
-    {'inspect': cmd_inspect, 'build': cmd_build, 'archive': cmd_archive, 'prune': cmd_prune}[m.cmd](m)
+    {'inspect': cmd_inspect, 'build': cmd_build, 'archive': cmd_archive, 'prune': cmd_prune, 'recover': cmd_recover}[m.cmd](m)
 
 if __name__ == '__main__':
     main()

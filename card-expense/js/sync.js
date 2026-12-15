@@ -1,10 +1,14 @@
-/* CardExpense v2.0 — 클라우드 동기화 (Supabase)
+/* CardExpense v2.1 — 클라우드 동기화 (Supabase)
    설계 요약
    · 로컬 우선: 저장·수정·삭제는 지금처럼 IndexedDB에 먼저 반영되고, 로그인·온라인일 때만 클라우드로 올린다.
-   · 올리기: outbox(대기열) → 지출 1건씩 upsert + 사진 압축 업로드. 실패한 항목은 다음 동기화에서 재시도.
-   · 받기: 서버가 쓰기마다 새로 매기는 seq 커서로 '바뀐 것만' 받는다(기기 시계 차이의 영향 없음).
-   · 충돌: 기록 단위 updatedAt 최신 우선(LWW). 같으면 로컬 유지 + conflict 표시(데이터를 지우지 않음).
-   · 삭제: deletedAt(tombstone)으로 전파. 로컬 사진은 기기에 그대로, 클라우드 사진은 1600px 사본만.
+   · 올리기: outbox(대기열) → 지출 1건씩 서버 함수 ce_push_receipt 로 올린다.
+     - 지금 서버에 있는 버전(seq)을 base_seq 로 함께 보내고, 서버가 그 사이에 바뀌었으면
+       '덮어쓰지 않고 충돌로 돌려준다'. 기기 시계가 어긋나도 최신 수정이 조용히 사라지지 않는다.
+   · 받기: 서버가 쓰기마다 새로 매기는 seq 커서로 '바뀐 것만' 받는다. 순서 판단도 seq(서버 기준)로만 한다.
+     - 이 기기에 아직 안 올린 수정이 있으면 절대 덮어쓰지 않고 충돌로 보관한다.
+   · 충돌: 로컬·서버 두 판을 모두 보관하고 사용자가 '내 것 / 서버 것'을 고른다(데이터 손실 0).
+   · 삭제: deletedAt(tombstone)으로 전파.
+   · 계정: ownerUserId 로 기록·설정·학습·대기열을 격리한다(다른 계정으로 로그인해도 섞이지 않음).
    · 설정·학습: 작은 JSON이라 필요할 때 1행 upsert. PIN 해시는 기기 전용이라 동기화하지 않는다. */
 (function () {
   'use strict';
@@ -22,7 +26,7 @@
     pullRounds: 5
   };
   const AKEY = 'ce.auth.v1';
-  const M = { LAST: 'lastSyncAt', CUR: 'cursor', SET: 'settingsHash', LEARN: 'learnHash', UID: 'uid' };
+  const M = { LAST: 'lastSyncAt', CUR: 'cursor', SET: 'settingsHash', LEARN: 'learnHash', UID: 'uid', ALLOW: 'allowed' };
 
   const listeners = [];
   function on(fn) { if (typeof fn === 'function') listeners.push(fn); }
@@ -30,6 +34,14 @@
 
   /* ---------------- 세션 ---------------- */
   let auth = null;
+  let cancelRequested = false;           // 계정 전환·로그아웃 때 진행 중 동기화를 멈춘다
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+  /** 진행 중인 동기화가 끝날 때까지(또는 시간 한도까지) 기다린다 */
+  async function waitIdle(maxMs) {
+    const t0 = Date.now();
+    while (busy && Date.now() - t0 < (maxMs || 4000)) await sleep(60);
+    return !busy;
+  }
   function loadAuth() {
     if (auth) return auth;
     try {
@@ -46,7 +58,12 @@
   }
   function signedIn() { const a = loadAuth(); return !!(a && a.access_token && a.user && a.user.id); }
   function userEmail() { const a = loadAuth(); return a && a.user ? (a.user.email || '') : ''; }
+  /** 마지막으로 로그인했던 계정 이메일(로그아웃해도 남김) — 계정 전환 경고에 쓴다 */
+  function lastEmail() { try { return localStorage.getItem('ce.lastEmail.v1') || ''; } catch (e) { return ''; } }
+  function rememberEmail(email) { try { if (email) localStorage.setItem('ce.lastEmail.v1', email); } catch (e) { /* noop */ } }
   function userId() { const a = loadAuth(); return a && a.user ? a.user.id : ''; }
+  /** 지금 이 기기에서 데이터를 보고 쓰는 계정(로그아웃해도 마지막 계정 유지) */
+  function ownerId() { return Store.owner ? Store.owner() : ''; }
 
   /* ---------------- HTTP ---------------- */
   async function req(path, opts) {
@@ -71,9 +88,14 @@
       const err = new Error((data && (data.msg || data.message || data.error || data.error_description)) || ('HTTP ' + res.status));
       err.status = res.status;
       err.body = data;
+      err.code = data && data.code;
       throw err;
     }
     return data;
+  }
+  /** 서버 함수(SQL) 호출 */
+  async function rpc(name, args) {
+    return req('/rest/v1/rpc/' + name, { method: 'POST', body: args || {} });
   }
 
   async function ensureToken() {
@@ -94,15 +116,91 @@
     return r.access_token;
   }
 
+  /* ---------------- 허용 계정 확인 ---------------- */
+  /** 이 계정이 허용 목록(allowed_emails)에 있는지. 실패하면 null(판단 보류). */
+  async function checkAllowed() {
+    try {
+      const ok = await rpc('ce_is_allowed', {});
+      const v = (ok === true || ok === 'true');
+      await Store.metaSet(M.ALLOW, v ? 'yes' : 'no');
+      return v;
+    } catch (e) {
+      return null;
+    }
+  }
+  async function allowedState() {
+    const v = await Store.metaGet(M.ALLOW);
+    return v === 'yes' ? true : (v === 'no' ? false : null);
+  }
+
+  /* ---------------- 계정 전환 ---------------- */
+  /**
+   * 로그인 전에 이 기기 상태를 알려 준다(다른 계정 데이터가 남아 있는지).
+   * 반환: { owner, currentEmail, receipts, pending, settingsProfiles, learningProfiles, isOther }
+   */
+  async function switchInfo() {
+    const owner = ownerId();
+    const mine = await Store.allReceipts();
+    const fp = await Store.otherOwnerFootprint(owner);
+    return {
+      owner: owner,
+      currentEmail: userEmail() || lastEmail(),
+      signedIn: signedIn(),
+      receipts: mine.length,
+      pending: (await Store.outboxAll()).filter(it => it.kind === 'receipt').length,
+      conflicts: await Store.confCount(),
+      otherReceipts: fp.receipts || 0,
+      otherPending: fp.pending || 0,
+      otherSettings: fp.settingsProfiles || 0,
+      otherLearning: fp.learningProfiles || 0
+    };
+  }
+
+  /** 아직 계정이 없던(또는 로그아웃 상태로 만든) 이 기기 기록을 이 계정 것으로 확정한다. */
+  async function claimAnonymous(uid) {
+    const moved = await Store.claimAnonymous(uid);
+    return moved;
+  }
+
   /* ---------------- 인증 ---------------- */
+  async function afterAuth(r) {
+    const newUid = r.user.id;
+    // 계정이 바뀌는 중에 이전 계정 동기화가 돌고 있으면 먼저 멈춘다(남의 계정 기록에 새 소유자가 붙는 사고 방지)
+    cancelRequested = true;
+    await waitIdle(5000);
+    cancelRequested = false;
+    const prevOwner = ownerId();
+    let claimed = null;
+    if (prevOwner && prevOwner !== newUid) {
+      // 다른 계정 → 이전 계정 데이터는 그대로 두고(그 계정 것), 새 계정 화면에서는 완전히 빠진다.
+      await Store.setOwner(newUid);
+    } else if (!prevOwner) {
+      // 이 기기 첫 로그인 → 로그인 전에 만든 기록은 이 계정 것으로 확정한다.
+      await Store.setOwner(newUid);
+      claimed = await Store.claimAnonymous(newUid);
+    } else {
+      await Store.setOwner(newUid);
+    }
+    settingsCacheReset();
+    const allowed = await checkAllowed();
+    return { user: r.user, switchedFrom: (prevOwner && prevOwner !== newUid) ? prevOwner : '', claimed: claimed, allowed: allowed };
+  }
+
+  function settingsCacheReset() {
+    // 설정·학습 캐시만 비운다(계정별 키를 다시 읽도록). 저장된 값은 건드리지 않는다.
+    try { if (window.CEStore && window.CEStore.clearSettingsCache) window.CEStore.clearSettingsCache(); } catch (e) { /* noop */ }
+  }
+
   async function signIn(email, password) {
     const r = await req('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: email, password: password }, token: null });
     saveAuth({
       access_token: r.access_token, refresh_token: r.refresh_token,
       expires_at: r.expires_at || (Math.floor(Date.now() / 1000) + (r.expires_in || 3600)), user: r.user
     });
+    const info = await afterAuth(r);
+    rememberEmail(r.user.email || email);
     await Store.metaSet(M.UID, r.user.id);
-    return r.user;
+    return info;
   }
   async function signUp(email, password) {
     const r = await req('/auth/v1/signup', { method: 'POST', body: { email: email, password: password }, token: null });
@@ -114,17 +212,21 @@
       access_token: r.access_token, refresh_token: r.refresh_token,
       expires_at: r.expires_at || (Math.floor(Date.now() / 1000) + (r.expires_in || 3600)), user: r.user
     });
+    const info = await afterAuth(r);
+    rememberEmail(r.user.email || email);
     await Store.metaSet(M.UID, r.user.id);
-    return r.user;
+    return info;
   }
   async function signOut() {
     const a = loadAuth();
+    cancelRequested = true;
+    await waitIdle(4000);          // 진행 중 동기화를 멈추고 나서 세션을 비운다
+    cancelRequested = false;
     saveAuth(null);
+    // 계정 소유자(owner)는 그대로 둔다: 로그아웃해도 이 계정의 로컬 기록은 계속 쓴다.
     await Store.metaSet(M.UID, null);
-    await Store.metaSet(M.CUR, null);
-    await Store.metaSet(M.SET, null);
-    await Store.metaSet(M.LEARN, null);
-    // 대기열은 남겨 둔다: 다음에 다시 로그인하면 이어서 올라간다.
+    await Store.metaSet(M.ALLOW, null);
+    // 대기열은 남겨 둔다: 이 계정으로 다시 로그인하면 이어서 올라간다.
     return a ? true : false;
   }
 
@@ -287,6 +389,10 @@
       photoPaths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
       updatedAt: row.updated_at,
       deletedAt: row.deleted_at || null,
+      serverSeq: row.seq != null ? Number(row.seq) : null,
+      baseSeq: row.seq != null ? Number(row.seq) : 0,
+      serverUpdatedAt: row.server_updated_at || null,
+      conflict: false,
       images: []
     });
     // 사진 구성이 그대로면 이 기기에 이미 받아 둔 사진을 유지한다(다시 내려받지 않음)
@@ -297,84 +403,172 @@
     return rec;
   }
 
+  /* ---------------- 충돌 보관 ---------------- */
+  async function recordConflict(localRec, remoteRow, forOwner) {
+    const entry = {
+      id: localRec.id,
+      local: recordData(localRec),
+      remote: remoteRow || null,
+      detectedAt: new Date().toISOString()
+    };
+    const ownerForEntry = forOwner === undefined ? null : forOwner;
+    if (ownerForEntry !== null) {
+      // 소유자를 명시해 저장한다(동기화 도중 계정이 바뀌어도 남의 계정으로 섞이지 않게)
+      const saved = await Store.confPutAs(entry, ownerForEntry);
+      await Store.localPatch(localRec.id, { conflict: true });
+      emit('conflict', { id: localRec.id });
+      return saved;
+    }
+    const saved = await Store.confPut(entry);
+    await Store.localPatch(localRec.id, { conflict: true });
+    emit('conflict', { id: localRec.id });
+    return saved;
+  }
+
+  /** 충돌 목록(사용자가 고를 수 있게 요약해 준다) */
+  async function conflicts() {
+    const rows = await Store.confAll();
+    return rows.map(c => ({
+      id: c.id,
+      detectedAt: c.detectedAt || c.at,
+      mine: { vendor: (c.local || {}).vendor || '', amount: Number((c.local || {}).amount) || 0, date: (c.local || {}).date || '', deleted: !!(c.local || {}).deletedAt },
+      theirs: c.remote ? { vendor: c.remote.vendor || '', amount: Number(c.remote.amount) || 0, date: c.remote.date || '', deleted: !!c.remote.deleted_at } : null
+    }));
+  }
+
+  /**
+   * 충돌 해결 — choice: 'mine'(이 기기 것으로 올리기) | 'server'(서버 것으로 맞추기)
+   */
+  async function resolveConflict(id, choice) {
+    const c = await Store.confGet(id);
+    if (!c) throw new Error('충돌 정보를 찾지 못했습니다.');
+    if (choice === 'server') {
+      if (c.remote) {
+        const rec = recordOf(c.remote);
+        await Store.applyRemote(rec, Store.owner());
+      } else {
+        await Store.localPatch(id, { conflict: false });
+      }
+      await Store.confDel(id);
+      return { resolved: 'server' };
+    }
+    // 내 것으로 올리기: 서버가 그 사이 또 바뀌었더라도 사용자가 고른 쪽을 확정한다.
+    const localRec = c.local || {};
+    const base = c.remote && c.remote.seq != null ? Number(c.remote.seq) : 0;
+    const rec = Object.assign({}, localRec, { id: id, baseSeq: base, forcePush: true, conflict: false });
+    await Store.applyRemote(rec, Store.owner());            // 로컬에 확정 저장
+    await Store.outboxPut('receipt', id);
+    await Store.confDel(id);
+    const r = await pushOutbox();
+    return { resolved: 'mine', pushed: r.pushed };
+  }
+
   /* ---------------- 올리기 ---------------- */
   let busy = false;
-  async function pushOutbox() {
+  async function pushOutbox(runOwner) {
     const items = (await Store.outboxAll()).filter(it => it.kind === 'receipt');
-    if (!items.length) return { pushed: 0, left: 0 };
+    if (!items.length) return { pushed: 0, left: 0, conflicts: 0, months: {} };
     const raws = await Store.allReceiptsRaw();
     const byId = {};
     raws.forEach(r => { byId[r.id] = r; });
     const queue = items.slice(0, CFG.pushLimit);
-    let pushed = 0;
+    let pushed = 0, conflictHits = 0;
+    const months = {};
     for (const it of queue) {
+      if (cancelRequested) break;
       const rec = byId[it.ref];
       if (!rec) { await Store.outboxDel('receipt:' + it.ref); continue; }
+      let res = null;
       try {
         if (!rec.deletedAt) {
           const up = await uploadPhotos(rec);
-          if (Array.isArray(up.paths) && up.paths.length) {
+          if (up && Array.isArray(up.paths) && up.paths.length) {
             rec.photoPaths = up.paths;
             rec.cloudPhotos = up.cloudPhotos;
             await Store.localPatch(rec.id, { photoPaths: up.paths, cloudPhotos: up.cloudPhotos });
           }
         }
-        const row = rowOf(rec);
-        await req('/rest/v1/receipts?on_conflict=user_id,id', {
-          method: 'POST',
-          body: [row],
-          prefer: 'resolution=merge-duplicates,return=minimal'
+        const payload = Object.assign(rowOf(rec), {
+          base_seq: Number(rec.baseSeq || 0),
+          force: !!rec.forcePush
+        });
+        res = await rpc('ce_push_receipt', { p: payload });
+      } catch (e) {
+        if (e.status === 401) { try { await ensureToken(); } catch (e2) { break; } }
+        break;                                // 네트워크·서버 오류: 남은 항목은 다음 동기화에서 재시도
+      }
+      if (res && (res.status === 'ok' || res.status === 'noop')) {
+        const row = res.row || {};
+        await Store.localPatch(rec.id, {
+          baseSeq: row.seq != null ? Number(row.seq) : (rec.baseSeq || 0),
+          serverSeq: row.seq != null ? Number(row.seq) : (rec.serverSeq || null),
+          serverUpdatedAt: row.server_updated_at || null,
+          forcePush: false,
+          conflict: false
         });
         await Store.outboxDel('receipt:' + rec.id);
         pushed++;
-      } catch (e) {
-        if (e.status === 401) { await ensureToken(); }
-        // 네트워크·서버 오류: 남은 항목은 다음 동기화에서 재시도한다.
-        break;
+        months[rec.month || monthOf(rec.date)] = true;
+      } else if (res && res.status === 'conflict') {
+        await recordConflict(rec, res.row || null, runOwner);
+        await Store.outboxDel('receipt:' + rec.id);     // 무한 재시도 방지(두 판 모두 보관됨)
+        conflictHits++;
       }
     }
     const left = (await Store.outboxAll()).filter(it => it.kind === 'receipt').length;
-    return { pushed: pushed, left: left };
+    return { pushed: pushed, left: left, conflicts: conflictHits, months: months };
   }
 
   /* ---------------- 받기 ---------------- */
-  async function pullChanges() {
+  async function pullChanges(runOwner) {
     let cursor = Number(await Store.metaGet(M.CUR) || 0);
     let applied = 0, conflicts = 0, rounds = 0;
+    const months = {};
     const raws = await Store.allReceiptsRaw();
     const local = {};
     raws.forEach(r => { local[r.id] = r; });
+    const pending = {};
+    (await Store.outboxAll()).filter(it => it.kind === 'receipt').forEach(it => { pending[it.ref] = true; });
     while (rounds < CFG.pullRounds) {
       rounds++;
+      if (cancelRequested) break;
       const rows = await req('/rest/v1/receipts?select=*&seq=gt.' + cursor + '&order=seq.asc&limit=' + CFG.pullLimit);
       if (!Array.isArray(rows) || !rows.length) break;
       for (const row of rows) {
+        if (cancelRequested) break;
         const prev = local[row.id] || null;
         const incoming = recordOf(row, prev);
-        const mine = prev ? String(prev.updatedAt || '') : '';
-        const theirs = String(row.updated_at || '');
+        const sameTime = prev && String(prev.updatedAt || '') === String(row.updated_at || '') &&
+          String(prev.deletedAt || '') === String(row.deleted_at || '');
         if (!prev) {
-          await Store.applyRemote(incoming);
+          await Store.applyRemote(incoming, runOwner);
           applied++;
-        } else if (theirs > mine) {
-          await Store.applyRemote(incoming);
-          applied++;
-        } else if (theirs === mine) {
-          const a = JSON.stringify(recordData(prev));
-          const b = JSON.stringify(recordData(incoming));
-          if (a !== b) {                       // 같은 시각에 서로 다르게 고친 경우 — 로컬을 남기고 표시만 한다
-            if (!prev.conflict) await Store.localPatch(prev.id, { conflict: true });
-            conflicts++;
-          }
+          months[row.month] = true;
+        } else if (prev.conflict) {
+          // 이미 충돌로 보관 중 → 로컬을 건드리지 않고 서버 쪽 판만 최신으로 갱신
+          const c = await Store.confGet(prev.id);
+          if (c) { c.remote = row; await Store.confPut(c); }
+        } else if (sameTime) {
+          // 같은 판 → 서버 기준 버전만 기록(시계 비교 없이 seq만 쓴다)
+          await Store.localPatch(prev.id, {
+            serverSeq: Number(row.seq), baseSeq: Number(row.seq),
+            serverUpdatedAt: row.server_updated_at || null
+          });
+        } else if (pending[row.id]) {
+          // 이 기기에 아직 안 올린 수정이 있다 → 덮어쓰지 않고 충돌로 남긴다
+          await recordConflict(prev, row, runOwner);
+          conflicts++;
         } else {
-          // 로컬이 더 최신 — 이 기기의 변경이 outbox로 올라간다.
+          await Store.applyRemote(incoming, runOwner);
+          applied++;
+          months[row.month] = true;
         }
         if (Number(row.seq) > cursor) cursor = Number(row.seq);
       }
       if (rows.length < CFG.pullLimit) break;
     }
     await Store.metaSet(M.CUR, cursor);
-    return { applied: applied, conflicts: conflicts, cursor: cursor };
+    return { applied: applied, conflicts: conflicts, cursor: cursor, months: months };
   }
 
   /* ---------------- 설정·학습 ---------------- */
@@ -456,24 +650,61 @@
     return 'none';
   }
 
+  /* ---------------- 보관 대장 상태 ---------------- */
+  /** 월별 드라이브 보관 대장 — 무효화(stale)된 달은 사진 정리 대상에서 빠지고 재보관이 필요하다 */
+  async function manifests() {
+    if (!signedIn()) return [];
+    try {
+      const rows = await req('/rest/v1/archive_manifests?select=month,archived_at,invalidated_at,stale,receipt_count,total_amount&order=month.desc');
+      return Array.isArray(rows) ? rows : [];
+    } catch (e) { return []; }
+  }
+  /** 이번 동기화로 바뀐 달 중 '보관 대장이 무효화된' 달을 찾는다 */
+  async function staleMonths(months) {
+    const keys = Object.keys(months || {});
+    if (!keys.length) return [];
+    const all = await manifests();
+    return all.filter(m => m.stale || m.invalidated_at).filter(m => keys.indexOf(m.month) >= 0).map(m => m.month);
+  }
+
   /* ---------------- 동기화 실행 ---------------- */
   async function sync(opts) {
     opts = opts || {};
     if (!signedIn()) return { ok: false, reason: 'signed-out' };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, reason: 'offline' };
     if (busy) return { ok: false, reason: 'busy' };
+    const allowed = await checkAllowed();
+    if (allowed === false) {
+      emit('not-allowed');
+      return { ok: false, reason: 'not-allowed' };
+    }
     busy = true;
+    cancelRequested = false;
+    const runOwner = Store.owner();
     emit('start');
     try {
       await ensureToken();
-      const push = await pushOutbox();
-      const pull = await pullChanges();
+      let push = { pushed: 0, left: 0, conflicts: 0, months: {} };
+      let pull = { applied: 0, conflicts: 0, cursor: 0, months: {} };
+      try {
+        push = await pushOutbox(runOwner);
+      } catch (e) { if (e.status === 401) await ensureToken(); else throw e; }
+      try {
+        pull = await pullChanges(runOwner);
+      } catch (e) { if (e.status === 401) await ensureToken(); else throw e; }
       const set = await syncSettings();
       const learn = await syncLearning();
       const at = new Date().toISOString();
       await Store.metaSet(M.LAST, at);
-      const out = { ok: true, pushed: push.pushed, left: push.left, applied: pull.applied, conflicts: pull.conflicts, settings: set, learning: learn, at: at };
+      const months = Object.assign({}, push.months || {}, pull.months || {});
+      const stale = await staleMonths(months);
+      const out = {
+        ok: true, pushed: push.pushed, left: push.left, applied: pull.applied,
+        conflicts: (push.conflicts || 0) + (pull.conflicts || 0),
+        settings: set, learning: learn, at: at, stale: stale
+      };
       emit('done', out);
+      if (stale.length) emit('stale', stale);
       return out;
     } catch (e) {
       emit('error', e);
@@ -494,36 +725,47 @@
     let queued = 0;
     for (const r of raws) {
       const theirs = cloud[r.id];
-      if (!theirs || String(r.updatedAt || '') > String(theirs)) {
+      // 서버에 없거나, 이 기기 기록이 더 최신일 때만 올린다. (서버가 그 사이 바뀌었으면 서버가 충돌로 돌려준다)
+      if (!theirs || String(r.updatedAt || '') > String(theirs) || r.forcePush) {
         await Store.outboxPut('receipt', r.id);
         queued++;
       }
     }
-    let rounds = 0, pushed = 0;
+    let rounds = 0, pushed = 0, conflicts = 0;
     while (rounds < 40) {
       rounds++;
       const res = await pushOutbox();
       pushed += res.pushed;
+      conflicts += res.conflicts || 0;
       if (!res.left || !res.pushed) break;
     }
-    return { queued: queued, pushed: pushed, left: (await Store.outboxAll()).filter(i => i.kind === 'receipt').length };
+    return {
+      queued: queued, pushed: pushed, conflicts: conflicts,
+      left: (await Store.outboxAll()).filter(i => i.kind === 'receipt').length
+    };
   }
 
   async function status() {
-    if (!signedIn()) return { signedIn: false, pending: await Store.outboxCount(), lastSyncAt: await Store.metaGet(M.LAST) };
+    const pending = (await Store.outboxAll()).filter(i => i.kind === 'receipt').length;
+    const conf = await Store.confCount();
+    if (!signedIn()) return { signedIn: false, pending: pending, conflicts: conf, lastSyncAt: await Store.metaGet(M.LAST) };
     return {
       signedIn: true,
       email: userEmail(),
-      pending: (await Store.outboxAll()).filter(i => i.kind === 'receipt').length,
+      owner: ownerId(),
+      allowed: await allowedState(),
+      pending: pending,
+      conflicts: conf,
       lastSyncAt: await Store.metaGet(M.LAST),
       cursor: await Store.metaGet(M.CUR)
     };
   }
 
   window.CESync = {
-    CFG, on, signedIn, userEmail, userId,
-    signIn, signUp, signOut, ensureToken,
-    sync, migrateLocal, status, hydrate,
+    CFG, on, signedIn, userEmail, lastEmail, userId, ownerId,
+    signIn, signUp, signOut, ensureToken, checkAllowed, allowedState, rpc,
+    sync, migrateLocal, status, hydrate, switchInfo,
+    conflicts, resolveConflict, manifests, staleMonths,
     compressForCloud, sha256Hex, loadImage,
     get busy() { return busy; }
   };

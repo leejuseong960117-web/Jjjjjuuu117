@@ -142,7 +142,7 @@
   }
 
   window.CE = {
-    VERSION: '2.0.0',
+    VERSION: '2.1.0',
     BUCKETS, ITEMS, ITEM_BY_ID, NOISE,
     sortForSheet, numberedLines, lineLabel, chunk,
     fmt, won, pad2, todayISO, monthOf, addMonths, monthLabel, monthLongLabel, lastDayISO, daysInMonth,

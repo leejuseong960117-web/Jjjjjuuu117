@@ -197,3 +197,232 @@ drop policy if exists ce_images_delete on storage.objects;
 create policy ce_images_delete on storage.objects
   for delete to authenticated
   using (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ===========================================================================
+-- v2.1 보완 (2026-12-16)
+--   1) 허용 계정 화이트리스트(allowed_emails) + 모든 테이블 RLS에 적용
+--   2) 충돌 감지 서버 함수 ce_push_receipt(base_seq) — 기기 시계와 무관하게 서버 seq로 판정
+--   3) 보관 대장(archive_manifests) 자동 무효화 트리거 — 보관 후 그 달 지출이 바뀌면 stale
+-- 이 절은 여러 번 실행해도 같은 결과가 되도록 작성했습니다.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1) 허용 계정 — 회원가입 자체는 열려 있어도, 허용 목록에 없으면 어떤 행도 읽고 쓸 수 없다.
+--    (행 자체는 아무도 조회하지 못하게 정책을 만들지 않고, 판단은 ce_is_allowed() 함수로만 한다)
+-- ---------------------------------------------------------------------------
+create table if not exists public.allowed_emails (
+  email      text        primary key,
+  note       text,
+  created_at timestamptz not null default now()
+);
+alter table public.allowed_emails enable row level security;
+
+create or replace function public.ce_is_allowed()
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.allowed_emails a
+    where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+grant execute on function public.ce_is_allowed() to authenticated;
+
+insert into public.allowed_emails (email, note) values
+  ('leejuseong960117@gmail.com', '이주성 — 앱 계정')
+on conflict (email) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 2) 충돌 감지 upsert — 클라이언트가 마지막으로 본 서버 seq(base_seq)를 함께 보낸다.
+--    · 그 사이 서버 행이 바뀌었으면(base_seq 불일치) 덮어쓰지 않고 conflict + 현재 행을 돌려준다.
+--    · force=true 는 사용자가 '내 것으로 확정'을 고른 경우에만 쓴다.
+--    · 같은 내용 재전송은 noop(멱등).
+-- ---------------------------------------------------------------------------
+create or replace function public.ce_push_receipt(p jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_id    text := nullif(p->>'id', '');
+  v_base  bigint := coalesce(nullif(p->>'base_seq', '')::bigint, 0);
+  v_force boolean := coalesce(nullif(p->>'force', '')::boolean, false);
+  v_upd   timestamptz := coalesce(nullif(p->>'updated_at', '')::timestamptz, now());
+  v_del   timestamptz := nullif(p->>'deleted_at', '')::timestamptz;
+  cur public.receipts;
+begin
+  if v_uid is null then raise exception 'not authenticated' using errcode = '28000'; end if;
+  if not public.ce_is_allowed() then raise exception 'email not allowed' using errcode = '42501'; end if;
+  if v_id is null then raise exception 'id required' using errcode = '22023'; end if;
+
+  select * into cur from public.receipts where user_id = v_uid and id = v_id for update;
+
+  if not found then
+    insert into public.receipts (user_id, id, date, month, item_id, bucket, vendor, amount, status,
+        pay_method, approval_no, memo, hash, idem, ocr_fields, photo_paths, data, updated_at, deleted_at)
+    values (v_uid, v_id,
+        coalesce(nullif(p->>'date', '')::date, current_date),
+        coalesce(nullif(p->>'month', ''), to_char(current_date, 'YYYY-MM')),
+        p->>'item_id', p->>'bucket', p->>'vendor',
+        coalesce(nullif(p->>'amount', '')::int, 0),
+        coalesce(nullif(p->>'status', ''), 'saved'),
+        p->>'pay_method', p->>'approval_no', p->>'memo', p->>'hash', p->>'idem',
+        p->'ocr_fields', coalesce(p->'photo_paths', '[]'::jsonb), coalesce(p->'data', '{}'::jsonb),
+        v_upd, v_del)
+    returning * into cur;
+    return jsonb_build_object('status', 'ok', 'row', to_jsonb(cur));
+  end if;
+
+  -- 같은 내용을 다시 보낸 경우(응답을 못 받아 재시도) — 아무것도 바꾸지 않는다.
+  if cur.updated_at = v_upd
+     and cur.deleted_at is not distinct from v_del
+     and coalesce(cur.photo_paths, '[]'::jsonb) = coalesce(p->'photo_paths', '[]'::jsonb)
+     and coalesce(cur.data, '{}'::jsonb) = coalesce(p->'data', '{}'::jsonb) then
+    return jsonb_build_object('status', 'noop', 'row', to_jsonb(cur));
+  end if;
+
+  if v_force or v_base = cur.seq then
+    update public.receipts set
+        date = coalesce(nullif(p->>'date', '')::date, cur.date),
+        month = coalesce(nullif(p->>'month', ''), cur.month),
+        item_id = p->>'item_id', bucket = p->>'bucket', vendor = p->>'vendor',
+        amount = coalesce(nullif(p->>'amount', '')::int, 0),
+        status = coalesce(nullif(p->>'status', ''), cur.status),
+        pay_method = p->>'pay_method', approval_no = p->>'approval_no', memo = p->>'memo',
+        hash = p->>'hash', idem = p->>'idem', ocr_fields = p->'ocr_fields',
+        photo_paths = coalesce(p->'photo_paths', '[]'::jsonb),
+        data = coalesce(p->'data', '{}'::jsonb),
+        updated_at = v_upd, deleted_at = v_del
+    where user_id = v_uid and id = v_id
+    returning * into cur;
+    return jsonb_build_object('status', 'ok', 'row', to_jsonb(cur));
+  end if;
+
+  return jsonb_build_object('status', 'conflict', 'row', to_jsonb(cur));
+end $$;
+
+grant execute on function public.ce_push_receipt(jsonb) to authenticated;
+
+-- 앱은 직접 insert/update/delete 하지 않는다(위 함수만 통한다) → 충돌 검사를 우회할 수 없다.
+revoke insert, update, delete on public.receipts from anon, authenticated;
+grant select on public.receipts to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3) 보관 대장 무효화 — 드라이브 보관(archived_at) 이후 그 달 지출이 추가·수정·삭제되면
+--    대장을 자동으로 무효화(stale)한다. 무효화된 달은 사진 정리 대상에서 빠지고 재보관이 필요하다.
+-- ---------------------------------------------------------------------------
+alter table public.archive_manifests
+  add column if not exists invalidated_at  timestamptz,
+  add column if not exists stale           boolean not null default false,
+  add column if not exists invalid_reason  text,
+  add column if not exists photos          jsonb   not null default '[]'::jsonb,
+  add column if not exists files           jsonb   not null default '[]'::jsonb,
+  add column if not exists app_version     text;
+
+alter table public.photo_prune_queue
+  add column if not exists verified_sha256 text,
+  add column if not exists drive_file_id   text;
+
+create or replace function public.ce_invalidate_manifest() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_uid   uuid;
+  v_month text;
+begin
+  if tg_op = 'DELETE' then
+    v_uid := old.user_id; v_month := old.month;
+  else
+    v_uid := new.user_id; v_month := new.month;
+    -- 달이 바뀐 수정이면 이전 달 대장도 무효화한다
+    if tg_op = 'UPDATE' and old.month is distinct from new.month then
+      update public.archive_manifests
+         set invalidated_at = now(), stale = true,
+             invalid_reason = coalesce(invalid_reason, '보관 이후 그 달 지출이 다른 달로 이동')
+       where user_id = old.user_id and month = old.month and stale = false;
+    end if;
+  end if;
+  if v_uid is null or v_month is null then return null; end if;
+  update public.archive_manifests
+     set invalidated_at = now(), stale = true,
+         invalid_reason = coalesce(invalid_reason,
+           case tg_op when 'INSERT' then '보관 이후 지출 추가'
+                      when 'UPDATE' then '보관 이후 지출 수정'
+                      else '보관 이후 지출 삭제' end)
+   where user_id = v_uid and month = v_month and stale = false;
+  return null;
+end $$;
+
+drop trigger if exists ce_invalidate_manifest_trg on public.receipts;
+create trigger ce_invalidate_manifest_trg
+  after insert or update or delete on public.receipts
+  for each row execute function public.ce_invalidate_manifest();
+
+-- ---------------------------------------------------------------------------
+-- 4) RLS 재적용 — 모든 테이블에 '허용 계정' 조건 추가
+-- ---------------------------------------------------------------------------
+drop policy if exists receipts_own on public.receipts;
+create policy receipts_own on public.receipts
+  for select to authenticated
+  using (auth.uid() = user_id and public.ce_is_allowed());
+
+drop policy if exists user_settings_own on public.user_settings;
+create policy user_settings_own on public.user_settings
+  for all to authenticated
+  using (auth.uid() = user_id and public.ce_is_allowed())
+  with check (auth.uid() = user_id and public.ce_is_allowed());
+
+drop policy if exists learning_rules_own on public.learning_rules;
+create policy learning_rules_own on public.learning_rules
+  for all to authenticated
+  using (auth.uid() = user_id and public.ce_is_allowed())
+  with check (auth.uid() = user_id and public.ce_is_allowed());
+
+drop policy if exists archive_manifests_own on public.archive_manifests;
+create policy archive_manifests_own on public.archive_manifests
+  for all to authenticated
+  using (auth.uid() = user_id and public.ce_is_allowed())
+  with check (auth.uid() = user_id and public.ce_is_allowed());
+
+drop policy if exists photo_prune_queue_own on public.photo_prune_queue;
+create policy photo_prune_queue_own on public.photo_prune_queue
+  for all to authenticated
+  using (auth.uid() = user_id and public.ce_is_allowed())
+  with check (auth.uid() = user_id and public.ce_is_allowed());
+
+drop policy if exists ce_images_select on storage.objects;
+create policy ce_images_select on storage.objects
+  for select to authenticated
+  using (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text and public.ce_is_allowed());
+
+drop policy if exists ce_images_insert on storage.objects;
+create policy ce_images_insert on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text and public.ce_is_allowed());
+
+drop policy if exists ce_images_update on storage.objects;
+create policy ce_images_update on storage.objects
+  for update to authenticated
+  using (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text and public.ce_is_allowed())
+  with check (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text and public.ce_is_allowed());
+
+drop policy if exists ce_images_delete on storage.objects;
+create policy ce_images_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text and public.ce_is_allowed());
+
+-- ---------------------------------------------------------------------------
+-- 5) (선택) 가입 자체를 막는 Auth Hook — 대시보드 Authentication → Hooks 에서
+--    'Before User Created' 에 이 함수를 지정하면 허용 목록에 없는 이메일의 가입이 거부된다.
+--    지금은 함수만 준비해 두고, 앱 계정을 만든 뒤 대시보드에서 한 번 켜면 된다.
+-- ---------------------------------------------------------------------------
+create or replace function public.ce_before_user_created(event jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_email text := lower(coalesce(event->'user'->>'email', ''));
+begin
+  if v_email = '' then return '{}'::jsonb; end if;
+  if exists (select 1 from public.allowed_emails a where a.email = v_email) then
+    return '{}'::jsonb;
+  end if;
+  return jsonb_build_object('error', jsonb_build_object(
+    'http_code', 403, 'message', '허용되지 않은 이메일입니다. 관리자에게 허용 계정 추가를 요청해 주세요.'));
+end $$;

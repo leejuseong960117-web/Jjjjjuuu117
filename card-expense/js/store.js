@@ -1,4 +1,5 @@
-/* 저장소: 설정(localStorage) + 지출 내역·일괄 등록 큐(IndexedDB) · 백업/복원 */
+/* 저장소: 설정(localStorage) + 지출 내역·일괄 등록 큐(IndexedDB) · 백업/복원
+   v2.1: 계정(ownerUserId) 격리 — 계정이 바뀌면 다른 계정의 기록·설정·학습은 읽히지도 올라가지도 않는다. */
 (function () {
   'use strict';
   const { uid, monthOf, todayISO } = window.CE;
@@ -18,13 +19,41 @@
     backupNoticeSnooze: null       // 백업 안내를 잠시 숨긴 만료 시각
   };
   const DEPTS = ['서비스팀', '영업팀'];
-  const SKEY = 'ce.settings.v1';
+  const SKEY_V1 = 'ce.settings.v1';        // v2.0 이하(계정 구분 없음) — v2.1에서 계정별 키로 옮긴다
+  const SKEY_BASE = 'ce.settings.v2.';
+
+  /* ---------------- 계정(소유자) 격리 ----------------
+     · ownerUserId = 지금 이 기기에서 '누구의 데이터를 보고 쓰는지'
+     · 로그인 전에는 ''(기기 로컬). 로그아웃해도 마지막 계정으로 남겨 둔다(그 계정의 오프라인 사용).
+     · 다른 계정으로 로그인하면 소유자가 바뀌고, 이전 계정의 기록은 이 기기에 남지만
+       새 계정 화면·동기화 대상에서는 완전히 빠진다. */
+  const OKEY = 'ce.owner.v1';
+  function owner() {
+    try { return localStorage.getItem(OKEY) || ''; } catch (e) { return ''; }
+  }
+  function setOwner(id) {
+    const v = id || '';
+    try { if (v) localStorage.setItem(OKEY, v); else localStorage.removeItem(OKEY); } catch (e) { /* noop */ }
+    settings = null;                       // 계정이 바뀌면 설정 캐시도 버린다(다른 계정 값이 남지 않도록)
+    return metaSetRaw('owner', v);
+  }
+  function ownedBy(rec, o) {
+    if (!rec) return false;
+    return String(rec.owner == null ? '' : rec.owner) === (o === undefined ? owner() : String(o || ''));
+  }
+  function sKey() { return SKEY_BASE + (owner() || 'local'); }
 
   let settings = null;
   function loadSettings() {
     if (settings) return settings;
+    const key = sKey();
     try {
-      const raw = localStorage.getItem(SKEY);
+      let raw = localStorage.getItem(key);
+      if (raw == null) {
+        // v2.0 이하 설정을 '처음 한 번만' 지금 계정의 설정으로 옮긴다.
+        const legacy = localStorage.getItem(SKEY_V1);
+        if (legacy != null) { raw = legacy; try { localStorage.setItem(key, legacy); localStorage.removeItem(SKEY_V1); } catch (e2) { /* noop */ } }
+      }
       settings = raw ? Object.assign({}, DEFAULT_SETTINGS, JSON.parse(raw)) : Object.assign({}, DEFAULT_SETTINGS);
     } catch (e) {
       settings = Object.assign({}, DEFAULT_SETTINGS);
@@ -35,14 +64,98 @@
   }
   function saveSettings(patch) {
     settings = Object.assign(loadSettings(), patch || {});
-    localStorage.setItem(SKEY, JSON.stringify(settings));
+    localStorage.setItem(sKey(), JSON.stringify(settings));
     return settings;
   }
-  /** 저장된 설정을 지우고 기본값으로 되돌린다(메모리 캐시도 함께 초기화) */
+  /** 저장된 설정을 지우고 기본값으로 되돌린다(메모리 캐시도 함께 초기화). 지금 계정의 설정만 지운다. */
   function resetSettings() {
     settings = null;
-    try { localStorage.removeItem(SKEY); } catch (e) { /* noop */ }
+    try { localStorage.removeItem(sKey()); } catch (e) { /* noop */ }
     return loadSettings();
+  }
+  /** 메모리 설정 캐시만 버린다(저장된 값은 건드리지 않는다) — 계정 전환 시 사용 */
+  function clearSettingsCache() { settings = null; }
+  /** 아직 계정이 없던 기록·대기열·충돌·설정·학습을 이 계정 것으로 확정한다(이 기기 첫 로그인). */
+  async function claimAnonymous(uid) {
+    const target = String(uid || '');
+    if (!target) return { receipts: 0, queue: 0, outbox: 0, conflicts: 0 };
+    const n = { receipts: 0, queue: 0, outbox: 0, conflicts: 0 };
+    try {
+      const rows = await allReceiptsRaw(true);
+      for (const r of rows) {
+        if (String(r.owner == null ? '' : r.owner) === '') {
+          await txOp(STORE, 'readwrite', store => store.put(Object.assign({}, r, { owner: target })));
+          n.receipts++;
+        }
+      }
+      const qs = await txOp(QSTORE, 'readonly', store => store.getAll()).then(x => x || []);
+      for (const q of qs) {
+        if (String(q.owner == null ? '' : q.owner) === '') {
+          await txOp(QSTORE, 'readwrite', store => store.put(Object.assign({}, q, { owner: target })));
+          n.queue++;
+        }
+      }
+      const ob = await outboxAllRaw();
+      for (const it of ob) {
+        if (String(it.owner == null ? '' : it.owner) === '') {
+          await txOp(OBOX, 'readwrite', store => store.put(Object.assign({}, it, { owner: target })));
+          n.outbox++;
+        }
+      }
+      const cf = await txOp(CONF, 'readonly', store => store.getAll()).then(x => x || []);
+      for (const c of cf) {
+        if (String(c.owner == null ? '' : c.owner) === '') {
+          await txOp(CONF, 'readwrite', store => store.put(Object.assign({}, c, { owner: target })));
+          n.conflicts++;
+        }
+      }
+    } catch (e) { /* 개별 실패는 넘어간다 */ }
+    // 설정·학습: 'local' 키에 있던 값을 이 계정 키로 옮긴다.
+    try {
+      const targetKey = SKEY_BASE + target;
+      const localKey = SKEY_BASE + 'local';
+      if (localStorage.getItem(targetKey) == null) {
+        const raw = localStorage.getItem(localKey);
+        if (raw != null) { localStorage.setItem(targetKey, raw); localStorage.removeItem(localKey); }
+      }
+      if (window.CELearn && window.CELearn.storeKey) {
+        try {
+          const lk = 'ce.learning.v2.local', tk = 'ce.learning.v2.' + target;
+          if (localStorage.getItem(tk) == null) {
+            const raw = localStorage.getItem(lk);
+            if (raw != null) { localStorage.setItem(tk, raw); localStorage.removeItem(lk); }
+          }
+        } catch (e2) { /* noop */ }
+      }
+    } catch (e) { /* noop */ }
+    settings = null;
+    return n;
+  }
+
+  /** 이 기기에 남아 있는 다른 계정의 흔적(기록·설정·학습) 요약 — 계정 전환 경고에 쓴다 */
+  async function otherOwnerFootprint(targetOwner) {
+    const target = String(targetOwner || '');
+    const rows = await allReceiptsRaw(true);
+    const mine = rows.filter(r => !ownedBy(r, target));
+    const owners = {};
+    mine.forEach(r => { const o = String(r.owner || 'local'); owners[o] = (owners[o] || 0) + 1; });
+    const pend = (await outboxAllRaw()).filter(it => !ownedBy(it, target));
+    let settingsCount = 0;
+    let learnCount = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        if (k.indexOf(SKEY_BASE) === 0 && k !== SKEY_BASE + target) {
+          const raw = localStorage.getItem(k);
+          if (raw && raw !== '{}' && raw.indexOf('"card4":""') < 0) settingsCount++;
+        }
+        if (k.indexOf('ce.learning.v2.') === 0 && k !== 'ce.learning.v2.' + target) {
+          const raw = localStorage.getItem(k) || '';
+          if (/"vendors":\s*\{[^}]/.test(raw) || /"categories":\s*\{[^}]/.test(raw)) learnCount++;
+        }
+      }
+    } catch (e) { /* noop */ }
+    return { receipts: mine.length, pending: pend.length, owners: owners, settingsProfiles: settingsCount, learningProfiles: learnCount };
   }
   function effectiveDept(s) {
     s = s || loadSettings();
@@ -69,19 +182,21 @@
 
   /* ---------------- IndexedDB ---------------- */
   const DB_NAME = 'cardexpense';
-  const DB_VER = 3;               // v2.0: outbox(동기화 대기)·syncmeta(동기화 상태) 스토어 추가
+  const DB_VER = 4;               // v2.0: outbox·syncmeta / v2.1: conflicts(충돌 보관함)·계정 소유자 태깅
   const STORE = 'receipts';
   const QSTORE = 'batchqueue';
   const OBOX = 'outbox';
   const META = 'syncmeta';
+  const CONF = 'conflicts';
   let dbp = null;
 
   function openDB() {
     if (dbp) return dbp;
     dbp = new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VER);
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = ev => {
         const db = req.result;
+        const old = Number(ev.oldVersion) || 0;
         let st;
         if (!db.objectStoreNames.contains(STORE)) {
           st = db.createObjectStore(STORE, { keyPath: 'id' });
@@ -103,6 +218,28 @@
         }
         if (!db.objectStoreNames.contains(META)) {
           db.createObjectStore(META, { keyPath: 'k' });
+        }
+        if (!db.objectStoreNames.contains(CONF)) {
+          db.createObjectStore(CONF, { keyPath: 'id' });
+        }
+        // v2.1: 계정 소유자 태깅 — v2.0까지 저장된 기록은 '지금 이 기기의 계정' 소유로 표시한다.
+        if (old < 4) {
+          const claimed = owner();
+          const stamp = name => {
+            try {
+              const os = req.transaction.objectStore(name);
+              os.openCursor().onsuccess = e2 => {
+                const cur = e2.target.result;
+                if (!cur) return;
+                const v = cur.value;
+                if (v && v.owner === undefined && name === STORE) { v.owner = claimed; cur.update(v); }
+                if (v && v.owner === undefined && name === QSTORE) { v.owner = claimed; cur.update(v); }
+                if (v && v.owner === undefined && name === OBOX) { v.owner = claimed; cur.update(v); }
+                cur.continue();
+              };
+            } catch (e3) { /* 스토어가 없으면 넘어간다 */ }
+          };
+          stamp(STORE); stamp(QSTORE); stamp(OBOX);
         }
       };
       req.onsuccess = () => {
@@ -156,8 +293,10 @@
     const next = Object.assign({}, rec);
     if (!next.id) next.id = uid();
     if (!next.createdAt) next.createdAt = now;
+    next.owner = owner();                 // v2.1: 이 기록이 어느 계정의 것인지 남긴다
     next.updatedAt = now;
     next.deletedAt = null;
+    next.conflict = false;
     if (!next.month) next.month = monthOf(next.date);
     try {
       await txOp(STORE, 'readwrite', store => store.put(next));
@@ -174,9 +313,10 @@
    * · updatedAt 을 새로 찍지 않는다(서버·상대 기기의 시각을 그대로 유지)
    * · outbox 에 넣지 않는다(받은 것을 다시 올리는 순환 방지)
    */
-  async function applyRemote(rec) {
+  async function applyRemote(rec, forOwner) {
     if (!rec || !rec.id) return null;
     const next = Object.assign({}, rec);
+    next.owner = forOwner === undefined ? owner() : String(forOwner || '');
     try {
       await txOp(STORE, 'readwrite', store => store.put(next));
     } catch (e) {
@@ -201,7 +341,8 @@
     if (!idem) return null;
     try {
       const rows = await txOp(STORE, 'readonly', store => store.index('idem').getAll(idem));
-      return rows && rows.length ? rows[0] : null;
+      const mine = (rows || []).filter(r => ownedBy(r));
+      return mine.length ? mine[0] : null;
     } catch (e) { return null; }
   }
   /**
@@ -218,7 +359,8 @@
 
   async function getReceipt(id) {
     const rec = await txOp(STORE, 'readonly', store => store.get(id));
-    return rec && rec.deletedAt ? null : rec;
+    if (!rec || !ownedBy(rec)) return null;
+    return rec.deletedAt ? null : rec;
   }
   /**
    * 삭제 — v2.0부터는 행을 지우지 않고 deletedAt(tombstone)을 남긴다.
@@ -236,11 +378,13 @@
   async function allReceipts(includeDeleted) {
     const rows = await txOp(STORE, 'readonly', store => store.getAll());
     return (rows || [])
-      .filter(r => includeDeleted || !r.deletedAt)
+      .filter(r => ownedBy(r) && (includeDeleted || !r.deletedAt))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   }
-  async function allReceiptsRaw() {
-    return txOp(STORE, 'readonly', store => store.getAll()).then(r => r || []);
+  /** 지금 계정의 기록 전부(삭제 표시 포함). otherOwner=true 면 계정 구분 없이 전부. */
+  async function allReceiptsRaw(otherOwner) {
+    const rows = await txOp(STORE, 'readonly', store => store.getAll()).then(r => r || []);
+    return otherOwner ? rows : rows.filter(r => ownedBy(r));
   }
   async function monthReceipts(ym, includeDrafts) {
     const rows = (await allReceipts()).filter(r => r.month === ym);
@@ -254,8 +398,11 @@
   async function clearAll(opts) {
     const cloud = !!(opts && opts.cloud);
     if (!cloud) {
+      const rows = await allReceiptsRaw();
       await outboxClear();
-      return txOp(STORE, 'readwrite', store => store.clear());
+      return txOp(STORE, 'readwrite', store => {
+        rows.forEach(r => store.delete(r.id));      // 지금 계정의 기록만 지운다(다른 계정 것은 남긴다)
+      });
     }
     const rows = await allReceiptsRaw();
     const now = new Date().toISOString();
@@ -269,17 +416,29 @@
     try { return (await allReceipts()).length; } catch (e) { return 0; }
   }
 
-  /* ---------------- 동기화 대기열(outbox) · 상태(syncmeta) ---------------- */
-  async function outboxPut(kind, ref) {
+  /* ---------------- 동기화 대기열(outbox) · 상태(syncmeta) ----------------
+     v2.1: 대기열 항목에도 계정 소유자를 남긴다. 다른 계정으로 로그인해도 이전 계정의
+           대기 항목이 새 계정 클라우드로 올라가지 않는다(그 계정으로 다시 로그인하면 이어진다). */
+  async function outboxPut(kind, ref, forOwner) {
     const k = kind + ':' + ref;
+    const o = forOwner === undefined ? owner() : String(forOwner || '');
     try {
-      await txOp(OBOX, 'readwrite', store => store.put({ k: k, kind: kind, ref: ref, at: new Date().toISOString() }));
+      await txOp(OBOX, 'readwrite', store => store.put({ k: k, kind: kind, ref: ref, owner: o, at: new Date().toISOString() }));
     } catch (e) { /* 대기열은 보조 자료 — 실패해도 로컬 저장은 유지 */ }
   }
-  async function outboxAll() {
+  async function outboxAll(scopeOwner) {
     try {
       const rows = await txOp(OBOX, 'readonly', store => store.getAll());
-      return (rows || []).sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+      const o = scopeOwner === undefined ? owner() : String(scopeOwner || '');
+      return (rows || [])
+        .filter(it => String(it.owner == null ? '' : it.owner) === o)
+        .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    } catch (e) { return []; }
+  }
+  async function outboxAllRaw() {
+    try {
+      const rows = await txOp(OBOX, 'readonly', store => store.getAll());
+      return rows || [];
     } catch (e) { return []; }
   }
   async function outboxDel(k) {
@@ -289,16 +448,56 @@
     try { await txOp(OBOX, 'readwrite', store => store.clear()); } catch (e) { /* noop */ }
   }
   async function outboxCount() {
-    try { return await txOp(OBOX, 'readonly', store => store.count()); } catch (e) { return 0; }
+    try { return (await outboxAll()).length; } catch (e) { return 0; }
   }
+  /* 동기화 상태(커서·해시)도 계정별로 분리한다 — 계정이 바뀌면 커서가 섞이지 않도록 */
+  function metaKey(k) { return k + '@' + (owner() || 'local'); }
   async function metaGet(k) {
     try {
-      const row = await txOp(META, 'readonly', store => store.get(k));
+      const row = await txOp(META, 'readonly', store => store.get(metaKey(k)));
       return row ? row.v : null;
     } catch (e) { return null; }
   }
   async function metaSet(k, v) {
+    try { await txOp(META, 'readwrite', store => store.put({ k: metaKey(k), v: v })); } catch (e) { /* noop */ }
+  }
+  /** 계정 이름과 무관한(기기 전역) 메타 쓰기 — 소유자 값 자체를 저장할 때만 쓴다 */
+  async function metaSetRaw(k, v) {
     try { await txOp(META, 'readwrite', store => store.put({ k: k, v: v })); } catch (e) { /* noop */ }
+  }
+
+  /* ---------------- 충돌 보관함 (v2.1) ----------------
+     같은 기록을 두 기기에서 고쳤을 때 어느 쪽도 지우지 않고 둘 다 보관한다.
+     사용자가 '내 것' 또는 '서버 것'을 고르면 그때 반영한다. */
+  async function confPut(entry) {
+    if (!entry || !entry.id) return null;
+    const rec = Object.assign({}, entry, { owner: owner(), at: new Date().toISOString() });
+    try { await txOp(CONF, 'readwrite', store => store.put(rec)); } catch (e) { /* noop */ }
+    return rec;
+  }
+  /** 소유자를 명시해 충돌을 보관한다(동기화 도중 계정이 바뀌어도 섞이지 않도록) */
+  async function confPutAs(entry, forOwner) {
+    if (!entry || !entry.id) return null;
+    const rec = Object.assign({}, entry, { owner: String(forOwner || ''), at: new Date().toISOString() });
+    try { await txOp(CONF, 'readwrite', store => store.put(rec)); } catch (e) { /* noop */ }
+    return rec;
+  }
+  async function confAll() {
+    try {
+      const rows = await txOp(CONF, 'readonly', store => store.getAll());
+      return (rows || []).filter(r => ownedBy(r)).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    } catch (e) { return []; }
+  }
+  async function confGet(id) {
+    try { const r = await txOp(CONF, 'readonly', store => store.get(id)); return r && ownedBy(r) ? r : null; } catch (e) { return null; }
+  }
+  async function confDel(id) {
+    try { await txOp(CONF, 'readwrite', store => store.delete(id)); } catch (e) { /* noop */ }
+  }
+  async function confCount() { try { return (await confAll()).length; } catch (e) { return 0; } }
+  async function confClear() {
+    const rows = await confAll();
+    try { await txOp(CONF, 'readwrite', store => { rows.forEach(r => store.delete(r.id)); }); } catch (e) { /* noop */ }
   }
   async function storageEstimate() {
     try {
@@ -313,7 +512,7 @@
   /* ---------------- 일괄 등록 큐 (화면을 닫아도 남는 임시 상태) ---------------- */
   async function qPut(item) {
     if (!item || !item.id) return null;
-    const rec = Object.assign({}, item, { savedAt: new Date().toISOString() });
+    const rec = Object.assign({}, item, { savedAt: new Date().toISOString(), owner: owner() });
     try {
       await txOp(QSTORE, 'readwrite', store => store.put(rec));
       return rec;
@@ -325,7 +524,7 @@
   async function qAll() {
     try {
       const rows = await txOp(QSTORE, 'readonly', store => store.getAll());
-      return (rows || []).sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      return (rows || []).filter(r => ownedBy(r)).sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
     } catch (e) { return []; }
   }
   async function qDelete(id) {
@@ -335,7 +534,7 @@
     try { await txOp(QSTORE, 'readwrite', store => store.clear()); } catch (e) { /* noop */ }
   }
   async function qCount() {
-    try { return await txOp(QSTORE, 'readonly', store => store.count()); } catch (e) { return 0; }
+    try { return (await qAll()).length; } catch (e) { return 0; }
   }
 
   function totals(rows) {
@@ -407,7 +606,7 @@
     return {
       app: 'CardExpense',
       version: BACKUP_VERSION,
-      appVersion: (window.CE && window.CE.VERSION) || '2.0.0',
+      appVersion: (window.CE && window.CE.VERSION) || '2.1.0',
       exportedAt: new Date().toISOString(),
       // 설정은 PIN 해시·잠금 여부까지 그대로 담는다(복원 시 잠금 상태 재현)
       settings: {
@@ -552,15 +751,16 @@
       let tx;
       try { tx = db.transaction([STORE, QSTORE], 'readwrite'); } catch (e) { return reject(e); }
       const now = new Date().toISOString();
+      const own = owner();
       try {
         const rs = tx.objectStore(STORE);
         const qs = tx.objectStore(QSTORE);
         records.forEach(r => {
-          const rec = Object.assign({}, r, { id: r.id + '-' + Math.random().toString(36).slice(2, 6), idem: null, updatedAt: now });
+          const rec = Object.assign({}, r, { id: r.id + '-' + Math.random().toString(36).slice(2, 6), idem: null, updatedAt: now, owner: own, baseSeq: 0, serverSeq: null, conflict: false });
           rs.put(rec);
         });
         (queueItems || []).forEach(q => {
-          qs.put(Object.assign({}, q, { id: q.id + '-' + Math.random().toString(36).slice(2, 6), savedAt: now }));
+          qs.put(Object.assign({}, q, { id: q.id + '-' + Math.random().toString(36).slice(2, 6), savedAt: now, owner: own }));
         });
       } catch (e) {
         try { tx.abort(); } catch (e2) { /* noop */ }
@@ -619,10 +819,12 @@
 
   window.CEStore = {
     DEPTS, DEFAULT_SETTINGS, BACKUP_VERSION,
-    loadSettings, saveSettings, resetSettings, effectiveDept,
+    owner, setOwner, ownedBy, otherOwnerFootprint,
+    loadSettings, saveSettings, resetSettings, clearSettingsCache, claimAnonymous, effectiveDept,
     monthOverride, setMonthOverride,
     putReceipt, putReceiptOnce, findByIdem, getReceipt, deleteReceipt, allReceipts, allReceiptsRaw, monthReceipts, clearAll, countReceipts, storageEstimate, totals,
-    applyRemote, localPatch, outboxPut, outboxAll, outboxDel, outboxClear, outboxCount, metaGet, metaSet,
+    applyRemote, localPatch, outboxPut, outboxAll, outboxAllRaw, outboxDel, outboxClear, outboxCount, metaGet, metaSet, metaSetRaw,
+    confPut, confPutAs, confAll, confGet, confDel, confCount, confClear,
     qPut, qAll, qDelete, qClear, qCount, isQuotaError,
     buildBackupPayload, exportBackup, backupKind, parseBackup, applyBackup, importBackup,
     blobToDataURL, dataURLToBlob, backupError

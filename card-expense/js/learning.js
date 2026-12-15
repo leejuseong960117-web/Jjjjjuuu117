@@ -3,11 +3,18 @@
    · 지출 분류(categories): 업체별로 사용자가 고른 지출 항목의 이력  (분류만 다룬다)
    · 같은 업체에서 서로 다른 분류를 쓴 이력이 있으면(충돌) 절대 자동으로 덮어쓰지 않고,
      후보만 보여 주고 사용자가 고르게 한다.
-   저장 위치: localStorage 'ce.learning.v1' (기기 안에서만, JSON 백업에 포함) */
+   저장 위치: localStorage 'ce.learning.v2.<계정>' (기기 안, 계정별 분리 — JSON 백업에 포함) */
 (function () {
   'use strict';
 
-  const KEY = 'ce.learning.v1';
+  const LEGACY_KEY = 'ce.learning.v1';
+  const KEY_BASE = 'ce.learning.v2.';
+  /** v2.1: 학습 기록도 계정별로 분리한다(계정 A의 상호·분류 학습이 계정 B에 적용되지 않도록) */
+  function storeKey() {
+    const o = (window.CEStore && window.CEStore.owner) ? (window.CEStore.owner() || 'local') : 'local';
+    return KEY_BASE + o;
+  }
+  const KEY = LEGACY_KEY;   // 호환용 이름(더 이상 직접 쓰지 않는다)
   const MAX_VENDORS = 300;
   const MAX_CATEGORY_VENDORS = 300;
   const MAX_ITEMS_PER_VENDOR = 6;
@@ -79,7 +86,13 @@
 
   function load() {
     try {
-      const raw = localStorage.getItem(KEY);
+      const k = storeKey();
+      let raw = localStorage.getItem(k);
+      if (raw == null) {
+        // v2.0 이하 학습 기록은 처음 한 번만 지금 계정 것으로 옮긴다.
+        const legacy = localStorage.getItem(LEGACY_KEY);
+        if (legacy != null) { raw = legacy; try { localStorage.setItem(k, legacy); localStorage.removeItem(LEGACY_KEY); } catch (e2) { /* noop */ } }
+      }
       if (!raw) return blank();
       const d = JSON.parse(raw);
       if (!d || typeof d !== 'object') return blank();
@@ -96,7 +109,7 @@
   function save(d) {
     d.version = 2;
     d.updatedAt = nowISO();
-    try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 용량 초과 등은 무시(학습은 보조 자료) */ }
+    try { localStorage.setItem(storeKey(), JSON.stringify(d)); } catch (e) { /* 용량 초과 등은 무시(학습은 보조 자료) */ }
     return d;
   }
 
@@ -327,7 +340,7 @@
     return listCategories();
   }
   function reset() {
-    try { localStorage.removeItem(KEY); } catch (e) { /* noop */ }
+    try { localStorage.removeItem(storeKey()); } catch (e) { /* noop */ }
   }
   function exportState() { return load(); }
   function importState(state, mode) {
@@ -359,6 +372,6 @@
   window.CELearn = {
     record, applyTo, list, listVendors, listCategories, count,
     remove, removeVendor, removeCategory, reset, exportState, importState,
-    keyOf, sim, KEY, MAX_VENDORS
+    keyOf, sim, storeKey, MAX_VENDORS
   };
 })();
