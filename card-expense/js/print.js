@@ -1,7 +1,10 @@
-/* A4 인쇄용 양식 채우기 (원본 xlsx 서식 기반) · 인쇄/미리보기 */
+/* A4 인쇄용 양식 채우기 (원본 xlsx 서식 기반) · 인쇄/미리보기
+   v1.2: 세부 내역은 8행씩 쪽을 나누고, 마지막에 영수증 정리표(순번) 쪽을 붙인다. */
 (function () {
   'use strict';
-  const { fmt, dateHuman, parseLooseDate, monthLongLabel, escapeHtml } = window.CE;
+  const { fmt, dateHuman, parseLooseDate, monthLongLabel, escapeHtml, chunk, lineLabel } = window.CE;
+
+  const PER_PAGE = 8;   // 13~20행
 
   const DATE_TEXT = iso => {
     if (!iso) return '';
@@ -39,20 +42,150 @@
     });
   }
 
+  /* ---- 세부 모드: 원본 양식 표를 복제해 12~20행을 영수증 줄로 채운다 ---- */
+  function templateTable() {
+    const box = document.createElement('div');
+    box.innerHTML = window.CE_PRINT_HTML;
+    return box.querySelector('table');
+  }
+
+  function setCell(cell, text) {
+    if (!cell) return;
+    cell.textContent = text == null ? '' : String(text);
+  }
+
+  /* 원본 양식의 17행은 안내 문구가 한 칸(colspan 11)으로 병합돼 있다 → 내역/금액/비고 3칸으로 바꿔 쓴다 */
+  function ensureColumns(tr, proto) {
+    if (!tr || tr.children.length >= 3 || !proto) return tr;
+    const cells = Array.prototype.map.call(proto.children, c => c.cloneNode(true));
+    tr.innerHTML = '';
+    cells.forEach(c => tr.appendChild(c));
+    return tr;
+  }
+
+  function detailPageHtml(form, lines, pageIndex, pageCount, grandTotal) {
+    const v = values(form);
+    const table = templateTable();
+    table.querySelectorAll('[data-k]').forEach(el => {
+      const k = el.getAttribute('data-k');
+      el.textContent = v[k] != null ? v[k] : '';
+    });
+    const trs = table.querySelectorAll('tbody > tr');
+    // 12행: 월 표기 (원본 양식 유지)
+    const r12 = trs[11];
+    if (r12) {
+      setCell(r12.children[0], monthLongLabel(form.ym) + (pageIndex > 0 ? ' (계속)' : ''));
+      setCell(r12.children[1], '');
+      setCell(r12.children[2], '');
+    }
+    let subtotal = 0;
+    for (let i = 0; i < PER_PAGE; i++) {
+      const tr = trs[12 + i];
+      if (!tr) continue;
+      ensureColumns(tr, trs[12]);
+      // 모든 내역 줄이 같은 서식(13행 기준)으로 보이도록 3칸을 다시 맞춘다
+      if (trs[12] && tr.children.length === 3) {
+        Array.prototype.forEach.call(tr.children, (cell, idx) => {
+          const proto = trs[12].children[idx];
+          if (!proto) return;
+          cell.className = proto.className;
+          cell.setAttribute('style', proto.getAttribute('style') || '');
+          cell.colSpan = proto.colSpan;
+          cell.rowSpan = proto.rowSpan;
+        });
+      }
+      const line = lines[i];
+      if (line) {
+        subtotal += Number(line.amount) || 0;
+        setCell(tr.children[0], lineLabel(line));
+        setCell(tr.children[1], fmt(line.amount));
+        setCell(tr.children[2], line.bucket || '');
+      } else {
+        setCell(tr.children[0], '');
+        setCell(tr.children[1], '');
+        setCell(tr.children[2], '');
+      }
+    }
+    const r21 = trs[20];
+    if (r21) {
+      setCell(r21.children[0], pageCount > 1 ? '소   계' : '합   계');
+      setCell(r21.children[1], fmt(subtotal));
+      setCell(r21.children[2], pageCount > 1 ? `${pageIndex + 1}/${pageCount}쪽 · 전체 합계 ${fmt(grandTotal)}원` : '');
+    }
+    return table.outerHTML;
+  }
+
+  function checklistHtml(form, lines) {
+    const total = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    const td = 'style="border:1px solid #000;padding:3px 4px;font-size:11px"';
+    const th = 'style="border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:center;background:#F2F2F2"';
+    const rows = lines.map(l => `<tr>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${l.no}</td>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${escapeHtml(l.date || '')}</td>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px">${escapeHtml(l.vendor || '지출')}</td>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${escapeHtml(l.bucket || '기타')}</td>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:right">${fmt(l.amount)}</td>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:11px;text-align:center">${l.photos || 1}</td>
+      <td ${td} style="border:1px solid #000;padding:3px 4px;font-size:12px;text-align:center">☐</td>
+    </tr>`).join('');
+    return `<table style="width:750px;table-layout:fixed;border-collapse:collapse;color:#000">
+      <colgroup><col style="width:56px"><col style="width:96px"><col style="width:300px"><col style="width:70px"><col style="width:108px"><col style="width:60px"><col style="width:60px"></colgroup>
+      <tbody>
+        <tr><td colspan="7" style="border:1px solid #000;padding:10px 6px;font-size:17px;font-weight:700;text-align:center">${escapeHtml(monthLongLabel(form.ym))} 영수증 정리표</td></tr>
+        <tr><td colspan="7" style="border:1px solid #000;padding:5px 6px;font-size:11px">정산품의서와 같은 순서입니다. 실물 영수증을 이 번호대로 붙이고, 붙인 뒤 확인란에 ✔ 하세요.</td></tr>
+        <tr><th ${th}>순번</th><th ${th}>지출일</th><th ${th}>상호명</th><th ${th}>분류</th><th ${th}>금액</th><th ${th}>영수증</th><th ${th}>확인</th></tr>
+        ${rows}
+        <tr>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:center">합계</td>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px">${lines.length}건</td>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:right">${fmt(total)}</td>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
+          <td ${td} style="border:1px solid #000;padding:4px;font-size:11px"></td>
+        </tr>
+      </tbody>
+    </table>`;
+  }
+
+  /** 인쇄/미리보기 쪽 목록 (HTML 문자열 배열) */
+  function pagesHtml(form) {
+    const lines = Array.isArray(form.lines) ? form.lines : [];
+    const out = [];
+    if (form.detail && lines.length) {
+      const pages = chunk(lines, PER_PAGE);
+      const grand = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+      pages.forEach((pageLines, i) => out.push(detailPageHtml(form, pageLines, i, pages.length, grand)));
+    } else {
+      out.push(fillHtml(form));
+    }
+    if (form.checklist && lines.length) out.push(checklistHtml(form, lines));
+    return out;
+  }
+
+  function pagesBlockHtml(form) {
+    return pagesHtml(form).map((html, i) => `<section class="pg" data-page="${i + 1}">${html}</section>`).join('');
+  }
+
   function render(container, form) {
-    container.innerHTML = fillHtml(form);
+    container.innerHTML = pagesBlockHtml(form);
     fit(container);
   }
 
   function fit(container) {
-    const table = container.querySelector('table');
-    if (!table) return;
+    const tables = container.querySelectorAll('table');
+    if (!tables.length) return;
     const avail = container.parentElement ? container.parentElement.clientWidth - 18 : 0;
-    const natural = table.offsetWidth || 750;
-    const scale = avail > 0 ? Math.min(1, avail / natural) : 1;
-    table.style.transformOrigin = 'top left';
-    table.style.transform = scale < 1 ? `scale(${scale})` : 'none';
-    container.style.height = (table.offsetHeight * scale) + 'px';
+    let total = 0;
+    tables.forEach(table => {
+      table.style.transform = 'none';
+      const natural = table.offsetWidth || 750;
+      const scale = avail > 0 ? Math.min(1, avail / natural) : 1;
+      table.style.transformOrigin = 'top left';
+      table.style.transform = scale < 1 ? `scale(${scale})` : 'none';
+      total += table.offsetHeight * scale;
+    });
+    container.style.height = Math.ceil(total + (tables.length - 1) * 14) + 'px';
   }
 
   let lastForm = null;
@@ -60,7 +193,7 @@
   function print(form) {
     lastForm = form;
     const area = document.getElementById('printArea');
-    area.innerHTML = fillHtml(form);
+    area.innerHTML = pagesBlockHtml(form);
     // 인쇄 레이아웃이 반영될 시간을 준 뒤 인쇄 대화상자를 연다
     requestAnimationFrame(() => {
       setTimeout(() => {
@@ -75,5 +208,5 @@
     return './print.html?d=' + encodeURIComponent(b64);
   }
 
-  window.CEPrint = { render, fillHtml, print, fit, values, makePrintUrl, get last() { return lastForm; } };
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, values, makePrintUrl, PER_PAGE, get last() { return lastForm; } };
 })();

@@ -106,8 +106,45 @@
     return n + 'B';
   }
 
+  /* ---------- 출력 순서: 지출일 오름차순 → 등록순(createdAt) → id ----------
+     품의서 세부 내역·영수증 정리표·인쇄가 모두 이 순서 하나만 쓴다. */
+  function sortForSheet(rows) {
+    return (rows || []).slice().sort((a, b) =>
+      String(a.date || '').localeCompare(String(b.date || '')) ||
+      String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+      String(a.id || '').localeCompare(String(b.id || ''))
+    );
+  }
+  /** 저장된 지출을 정리 순번(#1, #2 …)과 함께 돌려준다. 임시 저장은 제외. */
+  function numberedLines(rows) {
+    return sortForSheet((rows || []).filter(r => r.status !== 'draft')).map((r, i) => ({
+      no: i + 1,
+      id: r.id,
+      date: r.date || '',
+      vendor: r.vendor || '',
+      bucket: r.bucket || '기타',
+      itemId: r.itemId || '',
+      amount: Number(r.amount) || 0,
+      memo: r.memo || '',
+      photos: (r.images || []).length,
+      createdAt: r.createdAt || ''
+    }));
+  }
+  /** 품의서·정리표에 쓰는 한 줄 문구: "#3  12/03  한솔식당 본점" */
+  function lineLabel(line) {
+    const d = line && line.date ? dateShort(line.date) : '';
+    return '#' + (line ? line.no : '') + (d ? '  ' + d : '') + '  ' + ((line && line.vendor) ? line.vendor : '지출');
+  }
+  function chunk(list, size) {
+    const out = [];
+    for (let i = 0; i < (list || []).length; i += size) out.push(list.slice(i, i + size));
+    return out.length ? out : [[]];
+  }
+
   window.CE = {
+    VERSION: '1.2.0',
     BUCKETS, ITEMS, ITEM_BY_ID, NOISE,
+    sortForSheet, numberedLines, lineLabel, chunk,
     fmt, won, pad2, todayISO, monthOf, addMonths, monthLabel, monthLongLabel, lastDayISO, daysInMonth,
     deadlineOf, deadlineText, ddayText, isDueSoon, dateHuman, dateShort, excelSerial, parseLooseDate,
     escapeHtml, uid, bytesText

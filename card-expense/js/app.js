@@ -30,7 +30,12 @@
     lockOk: false,
     pinBuffer: '',
     pinFirst: '',
-    pinMode: 'unlock'
+    pinMode: 'unlock',
+    savingReg: false,
+    outDetail: false,
+    outChecklist: false,
+    outChecklistTouched: false,
+    apLines: []
   };
 
   let settings = null;
@@ -54,6 +59,8 @@
     bindSettings();
     bindOutput();
     bindDialog();
+    const resumeBtn = $('#btnResumeBatch');
+    if (resumeBtn) resumeBtn.addEventListener('click', () => { if (window.CEBatch) window.CEBatch.resume(); });
 
     buildDeptSelect($('#apDept'));
     buildDeptSelect($('#stDept'));
@@ -69,6 +76,7 @@
       state.lockOk = true;
       revealApp();
     }
+    checkBatchResume();
     registerSW();
     updateOfflineState();
     if (navigator.storage && navigator.storage.persist) {
@@ -165,6 +173,18 @@
       host.innerHTML = recent.map(r => itemHtml(r)).join('');
       host.querySelectorAll('[data-open-id]').forEach(el => el.addEventListener('click', () => openRegister(el.dataset.openId)));
     }
+    checkBatchResume();
+  }
+
+  async function checkBatchResume() {
+    const b = $('#resumeBanner');
+    if (!b || !Store.qCount) return;
+    try {
+      const n = await Store.qCount();
+      const c = $('#resumeCount');
+      if (c) c.textContent = n + '장';
+      b.hidden = !(n > 0);
+    } catch (e) { b.hidden = true; }
   }
 
   function itemHtml(r) {
@@ -227,7 +247,7 @@
     return {
       id: null, itemId: null, date: todayISO(), photos: [], vendor: '', amount: 0,
       payMethod: '법인카드', memo: '', status: 'saved', card4: '', ocrText: '', ocrConf: 0,
-      hash: '', bucket: '기타', createdAt: null, ocrFields: null, ocrEngine: ''
+      hash: '', bucket: '기타', createdAt: null, ocrFields: null, ocrEngine: '', idem: null
     };
   }
 
@@ -278,10 +298,12 @@
     } else {
       state.reg = newReg();
       state.reg.payMethod = '법인카드';
+      state.reg.idem = 'reg:' + uid();          // 같은 등록을 두 번 저장해도 한 건만 남기는 멱등 키
       $('#regTitle').textContent = '지출 등록';
       $('#regDelete').hidden = true;
     }
     state.ocrFields = state.reg.ocrFields || null;
+    setSaveBusy(false);
     fillRegisterForm();
     $('#sheetRegister').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -301,11 +323,13 @@
       ocrText: it.text || '',
       ocrConf: (it.conf && it.conf.amount) || 0,
       hash: it.hash || '',
-      ocrFields: it.fields || null
+      ocrFields: it.fields || null,
+      idem: 'batch:' + it.id
     });
     state.ocrFields = it.fields || null;
     $('#regTitle').textContent = '지출 확인';
     $('#regDelete').hidden = true;
+    setSaveBusy(false);
     fillRegisterForm();
     $('#sheetRegister').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -501,6 +525,9 @@
         if (f.category.conf < 65) low.push('항목');
         hint.textContent = `금액 ${f.amount.conf}% · 날짜 ${f.date.conf}% · 상호 ${f.vendor.conf}% · 분류 ${f.category.conf}%` +
           (low.length ? ` — ${low.join('·')} 확인 필요` : '') + (res.passes.length > 1 ? ` (${modeNames})` : '');
+        if (res.learning && res.learning.applied && res.learning.applied.length) {
+          hint.textContent += ` · 학습 적용: ${res.learning.applied.join('·')}`;
+        }
       }
       applyFieldConfidence();
       liveDuplicateCheck();
@@ -578,6 +605,7 @@
   async function saveRegistration(status) {
     const r = state.reg;
     if (!r) return;
+    if (state.savingReg) return;                       // 저장 중 연속 탭은 무시
     if (!r.itemId) return toast('지출 항목을 선택해 주세요.');
     if (!r.date) return toast('지출 날짜를 선택해 주세요.');
     if (status === 'saved' && !(Number(r.amount) > 0)) return toast('지출 금액을 입력해 주세요.');
@@ -594,38 +622,92 @@
     await persistRegistration(status);
   }
 
+  function setSaveBusy(on) {
+    ['#regSave', '#regSaveDraft'].forEach(sel => {
+      const b = $(sel);
+      if (!b) return;
+      b.disabled = !!on;
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+      b.textContent = on && sel === '#regSave' ? '저장 중…' : b.dataset.label;
+    });
+  }
+
+  function recordLearning(r, saved) {
+    try {
+      if (!window.CELearn || !saved) return;
+      const f = r.ocrFields || {};
+      window.CELearn.record({
+        ocrVendor: (f.vendor && f.vendor.value) || '',
+        vendor: saved.vendor,
+        ocrItemId: (f.category && f.category.value) || '',
+        itemId: saved.itemId,
+        bucket: saved.bucket
+      });
+    } catch (e) { /* 학습은 보조 기능 */ }
+  }
+
+  function showQuotaHelp() {
+    Store.storageEstimate().then(est => {
+      const used = est && est.quota ? `사용 중 ${bytesText(est.usage)} / 한도 ${bytesText(est.quota)}` : '사용량을 읽지 못했습니다.';
+      dialog('저장공간이 부족합니다', `<p>기기 저장공간이 가득 차 저장하지 못했습니다.</p>
+        <p style="margin-top:8px"><strong>이미 저장된 지출과 영수증은 그대로 있습니다.</strong></p>
+        <p style="margin-top:8px">${escapeHtml(used)}</p>
+        <p style="margin-top:8px">정리 방법</p>
+        <p>1. JSON 백업을 먼저 받아 두세요.<br>2. 지난 달 지출 중 사진이 많은 항목을 정리하세요.<br>3. 아이폰 설정 → Safari → 고급 → 웹사이트 데이터에서 다른 사이트 데이터를 정리하세요.</p>`, [
+        { label: '닫기', kind: 'default' },
+        { label: '백업 내보내기', kind: 'primary', onClick: backup }
+      ]);
+    });
+  }
+
   async function persistRegistration(status) {
+    if (state.savingReg) return;                       // 중복 저장 방지 (in-flight lock)
     const r = state.reg;
-    const rec = {
-      id: r.id || undefined,
-      date: r.date,
-      month: monthOf(r.date),
-      itemId: r.itemId,
-      bucket: r.bucket || (ITEM_BY_ID[r.itemId] || {}).bucket || '기타',
-      vendor: r.vendor || '',
-      amount: Number(r.amount) || 0,
-      payMethod: r.payMethod || '법인카드',
-      memo: r.memo || '',
-      status: status,
-      card4: r.card4 || '',
-      ocrText: r.ocrText || '',
-      ocrConf: r.ocrConf || 0,
-      hash: r.hash || '',
-      ocrFields: r.ocrFields || null,
-      ocrEngine: r.ocrEngine || '',
-      images: r.photos.map(p => p.blob),
-      thumbs: r.photos.map(p => p.thumb),
-      createdAt: r.createdAt || null
-    };
-    const saved = await Store.putReceipt(rec);
-    state.month = saved.month;
-    Store.saveSettings({ lastMonth: saved.month });
-    const batchTarget = state.batchTarget;
-    state.batchTarget = null;
-    closeRegister();
-    toast(status === 'draft' ? '임시 저장했습니다.' : '등록했습니다.');
-    if (batchTarget && window.CEBatch) window.CEBatch.markSaved(batchTarget.id, saved.id, status);
-    if (state.tab === 'list') renderList(); else renderHome();
+    if (!r) return;
+    state.savingReg = true;
+    setSaveBusy(true);
+    try {
+      const rec = {
+        id: r.id || undefined,
+        date: r.date,
+        month: monthOf(r.date),
+        itemId: r.itemId,
+        bucket: r.bucket || (ITEM_BY_ID[r.itemId] || {}).bucket || '기타',
+        vendor: r.vendor || '',
+        amount: Number(r.amount) || 0,
+        payMethod: r.payMethod || '법인카드',
+        memo: r.memo || '',
+        status: status,
+        card4: r.card4 || '',
+        ocrText: r.ocrText || '',
+        ocrConf: r.ocrConf || 0,
+        hash: r.hash || '',
+        ocrFields: r.ocrFields || null,
+        ocrEngine: r.ocrEngine || '',
+        images: r.photos.map(p => p.blob),
+        thumbs: r.photos.map(p => p.thumb),
+        createdAt: r.createdAt || null,
+        idem: r.idem || null
+      };
+      const res = await Store.putReceiptOnce(rec);
+      const saved = res.record;
+      recordLearning(r, saved);
+      state.month = saved.month;
+      Store.saveSettings({ lastMonth: saved.month });
+      const batchTarget = state.batchTarget;
+      state.batchTarget = null;
+      closeRegister();
+      toast(!res.created ? '이미 저장된 지출입니다.' : (status === 'draft' ? '임시 저장했습니다.' : '등록했습니다.'));
+      if (batchTarget && window.CEBatch) window.CEBatch.markSaved(batchTarget.id, saved.id, status);
+      if (state.tab === 'list') renderList(); else renderHome();
+    } catch (e) {
+      console.error(e);
+      if (Store.isQuotaError(e)) showQuotaHelp();
+      else toast('저장 실패: ' + e.message);
+    } finally {
+      state.savingReg = false;
+      setSaveBusy(false);
+    }
   }
 
   function deleteCurrent() {
@@ -757,6 +839,22 @@
     $('#apInvoiceDate').addEventListener('change', e => { e.target.dataset.touched = '1'; updateApprovalHumans(); });
     $('#apExpenseDate').addEventListener('change', e => { e.target.dataset.touched = '1'; updateApprovalHumans(); });
     $('#btnGenerate').addEventListener('click', openOutput);
+
+    $$('#apFormat .seg').forEach(btn => btn.addEventListener('click', () => {
+      state.outDetail = btn.dataset.fmt === 'detail';
+      $$('#apFormat .seg').forEach(b => b.classList.toggle('on', b === btn));
+      if (state.outDetail && !state.outChecklistTouched) {
+        state.outChecklist = true;
+        $('#apChecklist').checked = true;
+      }
+      renderLinesPreview();
+      updatePagePlan();
+    }));
+    $('#apChecklist').addEventListener('change', e => {
+      state.outChecklist = !!e.target.checked;
+      state.outChecklistTouched = true;
+      updatePagePlan();
+    });
   }
 
   function updateApprovalHumans() {
@@ -839,6 +937,55 @@
     });
     host.querySelectorAll('[data-revert]').forEach(btn => bindRevert(btn));
     updateTotalLine();
+    renderLinesPreview();
+    updatePagePlan();
+  }
+
+  async function currentLines() {
+    const rows = await Store.monthReceipts(state.apMonth, false);
+    const lines = window.CE.numberedLines(rows);
+    state.apLines = lines;
+    return lines;
+  }
+
+  async function renderLinesPreview() {
+    const host = $('#apLines');
+    if (!host) return;
+    const lines = await currentLines();
+    if (!lines.length) {
+      host.innerHTML = '<p class="hint">이 달에 등록된 영수증이 없습니다. 지출을 먼저 등록해 주세요.</p>';
+      return;
+    }
+    const total = lines.reduce((s, l) => s + l.amount, 0);
+    if (!state.outDetail) {
+      const head = lines.slice(0, 4).map(l => '#' + l.no).join(' · ');
+      host.innerHTML = `<p class="hint">정리 순번은 지출일 순서입니다: ${head}${lines.length > 4 ? ' …' : ''} (${lines.length}건 · ${won(total)})<br>영수증별 세부 내역이 필요하면 위에서 <strong>영수증별 세부</strong>를 고르세요.</p>`;
+      return;
+    }
+    host.innerHTML = `<div class="ap-lines-head"><span>${lines.length}건</span><span>${won(total)}</span></div>` +
+      lines.map(l => `<div class="ap-line">
+        <span class="no">#${l.no}</span>
+        <span class="dt">${escapeHtml(dateShort(l.date))}</span>
+        <span class="nm">${escapeHtml(l.vendor || '지출')}</span>
+        <span class="bk tag ${escapeHtml(l.bucket)}">${escapeHtml(l.bucket)}</span>
+        <span class="amt">${won(l.amount)}</span>
+      </div>`).join('');
+  }
+
+  async function updatePagePlan() {
+    const el = $('#apPagePlan');
+    if (!el) return;
+    const lines = state.apLines.length ? state.apLines : await currentLines();
+    const plan = Xlsx.pagePlan({ detail: state.outDetail, checklist: state.outChecklist, lines });
+    el.textContent = `총 ${plan.total}쪽`;
+    const hint = $('#apPageHint');
+    if (hint) {
+      const parts = [];
+      if (state.outDetail) parts.push(`품의서 ${plan.pages}쪽(쪽당 ${plan.perPage}행)`);
+      else parts.push('품의서 1쪽(분류 요약)');
+      if (plan.checklist) parts.push('영수증 정리표 1쪽');
+      hint.textContent = parts.join(' + ') + (state.outDetail && plan.pages > 1 ? ' · 입력 행을 넘는 항목은 자동으로 다음 쪽에 이어집니다.' : '');
+    }
   }
 
   function bindRevert(el) {
@@ -871,10 +1018,22 @@
   }
 
   /* ================= 출력 ================= */
+  function defaultNote(lines, bucket) {
+    const nums = (lines || []).filter(l => (l.bucket || '기타') === bucket).map(l => '#' + l.no);
+    if (!nums.length) return '';
+    return '영수증 ' + nums.slice(0, 6).join('·') + (nums.length > 6 ? ' 외 ' + (nums.length - 6) + '장' : '') + ` (${nums.length}장)`;
+  }
+
   function buildForm() {
     const ym = state.apMonth;
     const amounts = currentAmounts();
     const ov = Store.monthOverride(ym);
+    const lines = state.apLines || [];
+    const notes = {
+      '식대': ov.notes['식대'] || defaultNote(lines, '식대'),
+      '유류대': ov.notes['유류대'] || defaultNote(lines, '유류대'),
+      '기타': ov.notes['기타'] || defaultNote(lines, '기타')
+    };
     return {
       ym: ym,
       author: $('#apAuthor').value.trim() || settings.author || '',
@@ -885,14 +1044,18 @@
       invoiceDate: $('#apInvoiceDate').value || '',
       expenseDate: $('#apExpenseDate').value || '',
       amounts: amounts,
-      notes: { '식대': ov.notes['식대'] || '', '유류대': ov.notes['유류대'] || '', '기타': ov.notes['기타'] || '' },
+      notes: notes,
       total: BUCKETS.reduce((s, b) => s + (amounts[b] || 0), 0),
-      receiptCount: 0
+      receiptCount: 0,
+      detail: !!state.outDetail,
+      checklist: !!state.outChecklist,
+      lines: lines
     };
   }
 
   async function openOutput() {
     if (!state.apDateTouched) $('#apWriteDate').value = todayISO();
+    await currentLines();
     const form = buildForm();
     const auto = await autoTotals(state.apMonth);
     form.receiptCount = auto.count;
@@ -902,11 +1065,17 @@
     if (!form.card4) warnings.push('법인카드 끝 4자리가 비어 있습니다. 설정에서 등록하면 자동으로 채워집니다.');
     if (!form.total) warnings.push('금액 합계가 0원입니다. 지출을 등록했는지 확인하세요.');
     if (auto.count === 0) warnings.push('이 달에 등록된 영수증이 없습니다.');
+    if (form.detail && form.lines.length > Xlsx.PER_PAGE) {
+      const pages = window.CE.chunk(form.lines, Xlsx.PER_PAGE).length;
+      warnings.push(`세부 항목이 ${form.lines.length}건이라 품의서를 ${pages}쪽으로 나누어 만듭니다(쪽당 ${Xlsx.PER_PAGE}행).`);
+    }
     state.outputForm = form;
     const box = $('#outWarnings');
     box.hidden = !warnings.length;
     box.innerHTML = warnings.length ? `<strong>확인해 주세요</strong>${warnings.map(w => '· ' + escapeHtml(w)).join('<br>')}` : '';
-    $('#outFileName').textContent = '파일명: ' + Xlsx.fileName(form);
+    const plan = Xlsx.pagePlan(form);
+    $('#outFileName').textContent = `파일명: ${Xlsx.fileName(form)} · 총 ${plan.total}쪽` +
+      (plan.pages > 1 ? ` (품의서 ${plan.pages}쪽 + ${plan.checklist ? '정리표 1쪽' : '정리표 없음'})` : (plan.checklist ? ' (품의서 1쪽 + 정리표 1쪽)' : ''));
     $('#sheetOutput').hidden = false;
     renderPreview();
   }
@@ -956,7 +1125,7 @@
     $('#stDeptCustom').value = settings.deptCustom || '';
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
-    $('#stVersion').textContent = '1.1.0';
+    $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '1.2.0';
   }
 
   function bindSettings() {
@@ -997,10 +1166,47 @@
     $('#btnRestore').addEventListener('click', () => $('#fileRestore').click());
     $('#fileRestore').addEventListener('change', restore);
     $('#btnWipe').addEventListener('click', wipe);
+    $('#btnLearnReset').addEventListener('click', () => {
+      if (!window.CELearn) return;
+      dialog('학습 기록 지우기', '<p>이 기기에 쌓인 상호·분류 학습 기록을 모두 지웁니다.</p><p style="margin-top:8px">지출 내역과 설정은 그대로 남습니다.</p>', [
+        { label: '취소', kind: 'default' },
+        { label: '모두 지우기', kind: 'danger', onClick: () => { window.CELearn.reset(); renderLearning(); toast('학습 기록을 지웠습니다.'); } }
+      ]);
+    });
+  }
+
+  function renderLearning() {
+    const host = $('#stLearnList');
+    const countEl = $('#stLearnCount');
+    if (!host) return;
+    const list = (window.CELearn && window.CELearn.list()) || [];
+    if (countEl) countEl.textContent = `${list.length}개`;
+    if (!list.length) {
+      host.innerHTML = '<div class="empty small"><strong>아직 학습된 기록이 없습니다</strong>영수증 인식 결과의 상호나 분류를 고쳐 저장하면 여기에 쌓입니다.</div>';
+      return;
+    }
+    host.innerHTML = list.map(e => {
+      const item = ITEM_BY_ID[e.itemId];
+      const when = String(e.updatedAt || '').slice(0, 10);
+      return `<div class="learn-item" data-learn="${escapeHtml(e.id)}">
+        <div class="li-main">
+          <div class="li-top"><span class="li-vendor">${escapeHtml(e.vendor || e.ocrVendor || '상호')}</span>
+            <span class="li-count">${e.count || 1}회</span></div>
+          <div class="li-sub">${e.ocrVendor && e.ocrVendor !== e.vendor ? `원본 “${escapeHtml(e.ocrVendor)}” → ` : ''}${item ? escapeHtml(item.name) + ' · ' + escapeHtml(e.bucket || item.bucket) : '분류 없음'} · ${escapeHtml(when)}</div>
+        </div>
+        <button class="icon-btn" type="button" data-learn-del="${escapeHtml(e.id)}" aria-label="학습 기록 삭제"><svg class="ic"><use href="#ic-close"/></svg></button>
+      </div>`;
+    }).join('');
+    host.querySelectorAll('[data-learn-del]').forEach(b => b.addEventListener('click', () => {
+      window.CELearn.remove(b.dataset.learnDel);
+      renderLearning();
+      toast('기록을 지웠습니다.');
+    }));
   }
 
   async function renderSettings() {
     fillSettingsInputs();
+    renderLearning();
     const est = await Store.storageEstimate();
     $('#stStorage').textContent = est ? `${bytesText(est.usage)} 사용` : '알 수 없음';
   }
@@ -1042,7 +1248,9 @@
       settings = Store.loadSettings();
       fillSettingsInputs();
       fillApprovalDefaults();
-      toast(`${n}건을 불러왔습니다.`);
+      renderLearning();
+      const learned = n && n.learning ? ` (학습 ${n.learning}개)` : '';
+      toast(`${n.receipts || n}건을 불러왔습니다.${learned}`);
       if (state.tab === 'list') renderList(); else if (state.tab === 'home') renderHome();
     } catch (err) {
       toast('불러오기 실패: ' + err.message);
@@ -1054,10 +1262,12 @@
       { label: '취소', kind: 'default' },
       { label: '모두 삭제', kind: 'danger', onClick: async () => {
         await Store.clearAll();
-        localStorage.removeItem('ce.settings.v1');
-        settings = Store.loadSettings();
+        await Store.qClear();
+        if (window.CELearn) window.CELearn.reset();
+        settings = Store.resetSettings();
         fillSettingsInputs();
         fillApprovalDefaults();
+        renderLearning();
         toast('삭제했습니다.');
         renderSettings();
       } }
@@ -1223,6 +1433,7 @@
   // 테스트/디버그용
   window.__CE_APP = {
     state, get settings() { return settings; }, openRegister, openBatchRegister, switchTab, renderBuckets, buildForm,
-    toast, dialog, closeDialog, setRegItem, findDuplicate, applyFieldConfidence
+    toast, dialog, closeDialog, setRegItem, findDuplicate, applyFieldConfidence,
+    renderLinesPreview, updatePagePlan, currentLines, checkBatchResume, persistRegistration
   };
 })();

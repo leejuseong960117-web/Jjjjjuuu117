@@ -1,7 +1,9 @@
-/* 일괄 등록 큐 — 여러 장의 영수증을 순서대로 인식하고 한 화면에서 확인·수정·저장 */
+/* 일괄 등록 큐 — 여러 장의 영수증을 순서대로 인식하고 한 화면에서 확인·수정·저장
+   v1.2: 사진을 넣는 즉시 IndexedDB에 임시 저장해 앱을 닫아도 이어서 작업할 수 있고,
+          저장 버튼 중복 탭·저장공간 부족에도 기록이 중복/유실되지 않는다. */
 (function () {
   'use strict';
-  const { fmt, won, dateShort, todayISO, monthOf, ITEM_BY_ID, ITEMS, escapeHtml, uid, dateHuman } = window.CE;
+  const { fmt, won, dateShort, todayISO, monthOf, ITEM_BY_ID, ITEMS, escapeHtml, dateHuman } = window.CE;
   const Store = window.CEStore;
   const Ocr = window.CEOcr;
   const App = () => window.__CE_APP;
@@ -9,16 +11,31 @@
   const items = [];
   let running = false;
   let seq = 0;
+  let loading = false;
+  const saving = new Set();          // 저장 진행 중인 항목(중복 탭 방지)
+  let savingAll = false;
   const $ = s => document.querySelector(s);
 
   /* ---------------- 공개 API ---------------- */
-  function open() {
+  async function open() {
     const sh = $('#sheetBatch');
     if (!sh) return;
+    await restoreFromStore();
     sh.hidden = false;
     document.body.style.overflow = 'hidden';
     render();
     if (!items.length) pickPhotos();
+  }
+  /** 앱을 다시 열었을 때: 저장하지 못한 큐를 불러와 이어서 확인·저장 */
+  async function resume() {
+    const sh = $('#sheetBatch');
+    if (!sh) return;
+    const n = await restoreFromStore();
+    sh.hidden = false;
+    document.body.style.overflow = 'hidden';
+    render();
+    if (!n) App().toast('이어서 확인할 항목이 없습니다.');
+    else { start(); App().toast(`${n}장을 불러왔습니다. 확인하고 저장하세요.`); }
   }
   function reopen() {
     const sh = $('#sheetBatch');
@@ -34,6 +51,7 @@
     document.body.style.overflow = '';
     const st = App().state;
     if (st && st.tab) App().switchTab(st.tab, true);
+    if (App().checkBatchResume) App().checkBatchResume();
   }
   function count() { return items.filter(i => i.status !== 'saved').length; }
 
@@ -43,7 +61,66 @@
     it.status = 'saved';
     it.savedId = receiptId;
     it.savedAs = status;
+    Store.qDelete(it.id);
     render();
+  }
+
+  /* ---------------- 영속 큐 ---------------- */
+  function toStored(it) {
+    return {
+      id: it.id, seq: it.seq, createdAt: it.createdAt,
+      status: it.status === 'running' ? 'queued' : it.status,
+      blob: it.blob, thumb: it.thumb, hash: it.hash, text: it.text,
+      fields: it.fields, conf: it.conf, f: it.f, warnings: it.warnings,
+      passes: it.passes, ms: it.ms, error: it.error || ''
+    };
+  }
+  async function persist(it) {
+    if (!it) return true;
+    try {
+      await Store.qPut(toStored(it));
+      it.persisted = true;
+    } catch (e) {
+      it.persisted = false;
+      if (Store.isQuotaError(e)) {
+        App().toast('저장공간이 부족해 임시 보관하지 못했습니다. 앱을 닫으면 이 사진은 사라집니다.', 4200);
+      }
+    }
+    return it.persisted;
+  }
+  async function restoreFromStore() {
+    if (loading) return 0;
+    loading = true;
+    try {
+      const rows = await Store.qAll();
+      let added = 0;
+      for (const r of rows) {
+        if (items.some(i => i.id === r.id)) continue;
+        if (!r.blob) continue;
+        items.push({
+          id: r.id, seq: r.seq || (++seq), createdAt: r.createdAt || new Date().toISOString(),
+          blob: r.blob, thumb: r.thumb || '', hash: r.hash || '',
+          status: r.status === 'saved' ? 'ready' : (r.status === 'running' ? 'queued' : (r.status || 'queued')),
+          progress: 0, stage: '', text: r.text || '', fields: r.fields || null,
+          conf: r.conf || { amount: 0, date: 0, vendor: 0, category: 0 },
+          f: r.f || { date: todayISO(), amount: 0, vendor: '', itemId: '', bucket: '기타', memo: '' },
+          warnings: r.warnings || [], dup: null, persisted: true,
+          passes: r.passes, ms: r.ms
+        });
+        seq = Math.max(seq, Number(r.seq) || 0);
+        added++;
+      }
+      if (added) {
+        // 이미 인식이 끝난 항목은 그대로 확인, 도중에 끊긴 항목은 다시 큐에 넣는다
+        items.forEach(it => {
+          if (it.status === 'queued' && it.text && it.fields) it.status = 'ready';
+        });
+      }
+      return added;
+    } finally { loading = false; }
+  }
+  async function pendingStored() {
+    try { return await Store.qCount(); } catch (e) { return 0; }
   }
 
   /* ---------------- 파일 추가 ---------------- */
@@ -62,6 +139,8 @@
     for (const f of list) {
       const it = {
         id: 'b' + (++seq) + Date.now().toString(36).slice(-4),
+        seq: seq,
+        createdAt: new Date().toISOString(),
         blob: f,
         thumb: '',
         status: 'queued',
@@ -77,6 +156,7 @@
       try { it.thumb = await Ocr.thumbnail(f, 320); } catch (e) { it.thumb = ''; }
       try { it.hash = await Ocr.averageHash(f); } catch (e) { it.hash = ''; }
       items.push(it);
+      await persist(it);            // 사진이 들어오는 즉시 임시 저장 (앱이 닫혀도 복구)
     }
     render();
     start();
@@ -118,7 +198,7 @@
   }
 
   async function process(it, force) {
-    if (it.status === 'saved') return;
+    if (it.status === 'saved' || it.status === 'running') return;
     it.status = 'running';
     it.progress = 0;
     it.stage = '준비';
@@ -148,6 +228,7 @@
         bucket: res.fields.category.bucket || '기타',
         memo: ''
       };
+      it.learn = res.learning || null;
       it.warnings = (res.warnings || []).slice();
       it.passes = res.passes.length;
       it.ms = res.totalMs;
@@ -159,6 +240,7 @@
       it.status = 'error';
       it.error = String(e && e.message || e);
     }
+    await persist(it);
     render();
   }
 
@@ -182,11 +264,39 @@
     return it.status !== 'saved' && !!it.f.itemId && !!it.f.date && Number(it.f.amount) > 0;
   }
 
+  function recordLearning(it, saved) {
+    try {
+      if (!window.CELearn || !saved) return;
+      const f = it.fields || {};
+      window.CELearn.record({
+        ocrVendor: (f.vendor && f.vendor.value) || '',
+        vendor: saved.vendor,
+        ocrItemId: (f.category && f.category.value) || '',
+        itemId: saved.itemId,
+        bucket: saved.bucket
+      });
+    } catch (e) { /* 보조 기능 */ }
+  }
+
+  function showQuotaHelp() {
+    Store.storageEstimate().then(est => {
+      const used = est && est.quota ? `사용 중 ${window.CE.bytesText(est.usage)} / 한도 ${window.CE.bytesText(est.quota)}` : '';
+      App().dialog('저장공간이 부족합니다', `<p>기기 저장공간이 가득 차 저장하지 못했습니다.</p>
+        <p style="margin-top:8px"><strong>이미 저장된 지출과 영수증은 그대로 있습니다.</strong></p>
+        <p style="margin-top:8px">${escapeHtml(used)}</p>
+        <p style="margin-top:8px">1. JSON 백업을 먼저 받아 두세요.<br>2. 지난 달 지출 중 사진이 많은 항목을 정리하세요.<br>3. 아이폰 설정 → Safari → 고급 → 웹사이트 데이터를 정리하세요.</p>`,
+        [{ label: '닫기', kind: 'primary' }]);
+    });
+  }
+
   async function saveItem(it, status) {
+    if (!it || it.status === 'saved') return false;
+    if (saving.has(it.id)) return false;              // 같은 항목 중복 저장 방지
     if (status === 'saved' && !canSave(it)) {
       App().toast(it.f.itemId ? '금액과 날짜를 확인해 주세요.' : '지출 항목을 골라 주세요.');
-      return;
+      return false;
     }
+    saving.add(it.id);
     try {
       const rec = {
         date: it.f.date,
@@ -202,29 +312,51 @@
         ocrText: it.text || '',
         ocrConf: it.conf.amount || 0,
         ocrFields: it.fields || null,
-        ocrEngine: 'v1.1',
+        ocrEngine: 'v1.2',
         hash: it.hash || '',
         images: [it.blob],
-        thumbs: [it.thumb]
+        thumbs: [it.thumb],
+        idem: 'batch:' + it.id
       };
-      const saved = await Store.putReceipt(rec);
+      const res = await Store.putReceiptOnce(rec);
+      const saved = res.record;
+      recordLearning(it, saved);
       it.status = 'saved';
       it.savedId = saved.id;
       it.savedAs = status;
       Store.saveSettings({ lastMonth: saved.month });
+      await Store.qDelete(it.id);
+      it.persisted = false;
       render();
-      App().toast(status === 'draft' ? '임시 저장했습니다.' : `${won(saved.amount)} 저장했습니다.`);
+      App().toast(res.created ? (status === 'draft' ? '임시 저장했습니다.' : `${won(saved.amount)} 저장했습니다.`) : '이미 저장된 항목입니다.');
+      return true;
     } catch (e) {
-      App().toast('저장 실패: ' + e.message);
+      console.error('[batch save]', e);
+      if (Store.isQuotaError(e)) showQuotaHelp();
+      else App().toast('저장 실패: ' + e.message);
+      return false;
+    } finally {
+      saving.delete(it.id);
     }
   }
 
   async function saveAll() {
+    if (savingAll) return;                            // 모두 저장 연속 탭 방지
     const list = items.filter(i => i.status !== 'saved' && canSave(i));
     if (!list.length) return App().toast('저장할 항목이 없습니다. 금액·날짜·항목을 확인해 주세요.');
+    savingAll = true;
+    const btn = $('#batchSaveAll');
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
     let n = 0;
-    for (const it of list) { await saveItem(it, 'saved'); n++; }
+    try {
+      for (const it of list) { if (await saveItem(it, 'saved')) n++; }
+    } finally {
+      savingAll = false;
+      if (btn) { btn.disabled = false; btn.textContent = '모두 저장'; }
+      render();
+    }
     App().toast(`${n}건을 저장했습니다.`);
+    if (App().checkBatchResume) App().checkBatchResume();
   }
 
   /* ---------------- 빠른 수정 ---------------- */
@@ -236,7 +368,7 @@
         { label: '취소', kind: 'default' },
         { label: '적용', kind: 'primary', onClick: () => {
           it.f.amount = Number(($('#bEdit').value || '').replace(/[^\d]/g, '')) || 0;
-          it.conf.amount = 100; render(); findDup(it).then(d => { it.dup = d; render(); });
+          it.conf.amount = 100; persist(it); render(); findDup(it).then(d => { it.dup = d; render(); });
         } }
       ]);
       return;
@@ -246,7 +378,7 @@
         <input id="bEdit" type="date" value="${it.f.date}"></label>`, [
         { label: '취소', kind: 'default' },
         { label: '적용', kind: 'primary', onClick: () => {
-          it.f.date = $('#bEdit').value || it.f.date; it.conf.date = 100; render();
+          it.f.date = $('#bEdit').value || it.f.date; it.conf.date = 100; persist(it); render();
         } }
       ]);
       return;
@@ -255,7 +387,7 @@
       dialog('상호명', `<label class="field"><span class="field-label">상호명</span>
         <input id="bEdit" type="text" value="${escapeHtml(it.f.vendor)}" autocomplete="off"></label>`, [
         { label: '취소', kind: 'default' },
-        { label: '적용', kind: 'primary', onClick: () => { it.f.vendor = $('#bEdit').value.trim(); it.conf.vendor = 100; render(); } }
+        { label: '적용', kind: 'primary', onClick: () => { it.f.vendor = $('#bEdit').value.trim(); it.conf.vendor = 100; persist(it); render(); } }
       ]);
       return;
     }
@@ -266,7 +398,7 @@
         { label: '취소', kind: 'default' },
         { label: '적용', kind: 'primary', onClick: () => {
           const id = $('#bEdit').value; const item = ITEM_BY_ID[id];
-          it.f.itemId = id; it.f.bucket = item ? item.bucket : '기타'; it.conf.category = 100; render();
+          it.f.itemId = id; it.f.bucket = item ? item.bucket : '기타'; it.conf.category = 100; persist(it); render();
         } }
       ]);
     }
@@ -292,7 +424,9 @@
       else if (act === 'del') {
         const i = items.indexOf(it);
         if (i >= 0) items.splice(i, 1);
+        Store.qDelete(it.id);
         render();
+        if (App().checkBatchResume) App().checkBatchResume();
       } else if (act === 'retry') { it.status = 'queued'; render(); start(); } else if (act === 'edit') {
         App().openBatchRegister(it);
       }
@@ -322,7 +456,7 @@
       (waiting ? `<span>대기 ${waiting}</span>` : '') + (err ? `<span class="bad">실패 ${err}</span>` : '') +
       `<span class="sum">합계 <strong>${won(sum)}</strong></span>`;
     const btn = $('#batchSaveAll');
-    if (btn) btn.disabled = !items.some(i => i.status !== 'saved' && canSave(i));
+    if (btn && !savingAll) btn.disabled = !items.some(i => i.status !== 'saved' && canSave(i));
   }
 
   function cardHtml(it) {
@@ -332,6 +466,8 @@
     const dateTxt = it.f.date ? dateShort(it.f.date) : '날짜';
     const item = ITEM_BY_ID[it.f.itemId];
     const dupHtml = it.dup ? `<div class="bi-dup">중복 의심 · ${escapeHtml(it.dup.vendor || '지출')} ${won(it.dup.amount)}</div>` : '';
+    const learnHtml = (it.learn && it.learn.applied && it.learn.applied.length)
+      ? `<div class="bi-learn">학습 적용 · ${escapeHtml(it.learn.applied.join('·'))}</div>` : '';
     return `<article class="batch-item ${cls}" data-id="${it.id}">
       <div class="bi-head">
         <div class="bi-thumb">${it.thumb ? `<img src="${it.thumb}" alt="">` : ''}${it.status === 'saved' ? '<span class="bi-done"><svg class="ic"><use href="#ic-check"/></svg></span>' : ''}</div>
@@ -349,6 +485,7 @@
             <button class="bi-vendor" type="button" data-edit="vendor">${escapeHtml(it.f.vendor || '상호 입력')}</button>
           </div>
           ${it.status === 'running' ? `<div class="bi-progress"><span style="width:${Math.round(it.progress * 100)}%"></span></div>` : ''}
+          ${learnHtml}
           ${dupHtml}
         </div>
       </div>
@@ -384,7 +521,13 @@
       const pending = items.filter(i => i.status !== 'saved').length;
       App().dialog('일괄 등록 비우기', `<p>아직 저장하지 않은 ${pending}장을 목록에서 지웁니다. 저장한 지출은 그대로 남습니다.</p>`, [
         { label: '취소', kind: 'default' },
-        { label: '비우기', kind: 'danger', onClick: () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].status !== 'saved') items.splice(i, 1); render(); } }
+        { label: '비우기', kind: 'danger', onClick: () => {
+          for (let i = items.length - 1; i >= 0; i--) {
+            if (items[i].status !== 'saved') { Store.qDelete(items[i].id); items.splice(i, 1); }
+          }
+          render();
+          if (App().checkBatchResume) App().checkBatchResume();
+        } }
       ]);
     });
     ['#batchFileAlbum', '#batchFileCamera'].forEach(sel => {
@@ -396,5 +539,5 @@
   document.addEventListener('DOMContentLoaded', bind);
   if (document.readyState !== 'loading') bind();
 
-  window.CEBatch = { open, reopen, close, addFiles, count, markSaved, items, start };
+  window.CEBatch = { open, resume, reopen, close, addFiles, count, markSaved, items, start, pendingStored };
 })();

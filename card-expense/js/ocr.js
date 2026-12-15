@@ -648,8 +648,28 @@
     { re: /(20\d{2})(\d{2})(\d{2})/, y: 1, m: 2, d: 3 },
     { re: /(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d{2})/, y: 3, m: 1, d: 2 }
   ];
-  const DATE_KEYS = /거래\s*일\s*시|거래\s*일자|사용\s*일|승인\s*일|결제\s*일|일\s*자|날\s*짜|입차|체크\s*인|매출\s*일/;
-  const PARKING = /주차|입차|출차|정산소|파킹/;
+  // 날짜 라벨 우선순위 — 실제 결제(카드 승인·거래·결제) 시점이 숙박 체크인·주차 입차보다 앞선다.
+  // w 가 클수록 지출일로 적합하다. 음수는 '이용 시작' 표시라 결제일 후보로는 약하다.
+  const DATE_TIERS = [
+    { w: 74, re: /승인\s*일\s*시|승인\s*일자|승인\s*일|승인\s*날짜/, label: '승인일시' },
+    { w: 72, re: /거래\s*일\s*시|거래\s*일자|거래\s*일|거래\s*날짜/, label: '거래일시' },
+    { w: 70, re: /결제\s*일\s*시|결제\s*일자|결제\s*일|결제\s*날짜/, label: '결제일' },
+    { w: 62, re: /사용\s*일\s*시|사용\s*일자|사용\s*일|이용\s*일\s*시/, label: '사용일' },
+    { w: 60, re: /매출\s*일\s*시|매출\s*일자|매출\s*일/, label: '매출일' },
+    { w: 58, re: /출차\s*일\s*시|출차\s*일자|출차\s*일|출차/, label: '출차일시' },
+    { w: 34, re: /정산\s*일\s*시|정산\s*일자|정산\s*일/, label: '정산일' },
+    { w: 16, re: /일\s*자|날\s*짜|DATE|발행일/i, label: '일자' },
+    { w: -6, re: /체크\s*아웃|퇴실/, label: '체크아웃' },
+    { w: -12, re: /체크\s*인|입실/, label: '체크인' },
+    { w: -24, re: /입차\s*일\s*시|입차\s*일\s*자|입차/, label: '입차일시' },
+    { w: -45, re: /예약|예정|만료|유효기간|출력일|인쇄일/, label: '예약·기한' }
+  ];
+  const DATE_KEYS = /승인\s*일|거래\s*일|결제\s*일|사용\s*일|매출\s*일|출차/;
+
+  function dateTierOf(line) {
+    for (const t of DATE_TIERS) if (t.re.test(line)) return t;
+    return null;
+  }
 
   function validDate(y, mo, d) {
     if (!(y >= 2018 && y <= 2100)) return false;
@@ -665,7 +685,9 @@
     const found = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (/전화|TEL|사업자|승인\s*번호|카드\s*번호|NO\b/i.test(line)) continue;
+      const tier = dateTierOf(line);
+      // 전화·사업자·카드·승인번호 줄은 날짜 후보에서 제외 (단, 같은 줄에 결제일 라벨이 있으면 유지)
+      if (!tier && /전화|TEL|사업자|승인\s*번호|카드\s*번호|NO\b/i.test(line)) continue;
       for (const p of DATE_RES) {
         const m = line.match(p.re);
         if (!m) continue;
@@ -674,29 +696,44 @@
         if (!validDate(y, mo, d)) continue;
         const dt = new Date(y, mo - 1, d);
         const future = dt > limit;
-        const keyed = DATE_KEYS.test(line);
-        const parking = PARKING.test(line);
-        let score = 50;
-        if (keyed) score += 30;
-        if (parking && /입차/.test(line)) score += 8;
-        if (i < lines.length * 0.35) score += 10;
+        const tm = line.match(/(\d{1,2}):(\d{2})/);
+        let score = 40 + (tier ? tier.w : 0);
+        if (i < lines.length * 0.35) score += 8;
+        if (tm) score += 3;
         if (future) score -= 25;
         if (dt.getFullYear() < today.getFullYear() - 2) score -= 10;
-        const tm = line.match(/(\d{1,2}):(\d{2})/);
-        found.push({ iso: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, score, keyed, time: tm ? `${String(Number(tm[1])).padStart(2, '0')}:${tm[2]}` : '', line });
+        found.push({
+          iso: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+          score,
+          keyed: !!tier,
+          high: !!(tier && tier.w >= 30),
+          label: tier ? tier.label : '',
+          time: tm ? `${String(Number(tm[1])).padStart(2, '0')}:${tm[2]}` : '',
+          line
+        });
         break;
       }
     }
     if (!found.length) return { value: '', time: '', conf: 0, evidence: '날짜를 찾지 못함' };
-    found.sort((a, b) => b.score - a.score);
-    const top = found[0];
-    // 입차/출차가 함께 있으면 입차 날짜를 우선
-    const entry = found.find(f => /입차/.test(f.line));
-    const pick = entry && Math.abs(new Date(entry.iso) - new Date(top.iso)) <= 3 * 86400000 ? Object.assign({}, top, { iso: entry.iso, time: entry.time || top.time }) : top;
-    let conf = top.keyed ? 92 : 74;
-    if (!top.keyed && !(found.length === 1)) conf -= 6;
-    if (/20\d{2}/.test(top.line)) conf += 2;
-    return { value: pick.iso, time: pick.time, conf: Math.max(10, Math.min(99, conf)), evidence: top.keyed ? '날짜 키워드' : '본문 날짜' };
+    found.sort((a, b) => b.score - a.score || a.iso.localeCompare(b.iso));
+    let pick = found[0];
+    if (!pick.high) {
+      // 결제 라벨이 없을 때(예: 숙박 체크인/체크아웃만 있는 영수증)는 점수가 비슷하면 더 이른 날짜를 쓴다
+      const near = found.filter(f => f.score >= pick.score - 10);
+      const earliest = near.reduce((a, b) => (a.iso <= b.iso ? a : b), near[0]);
+      if (earliest && earliest.iso !== pick.iso && Math.abs(new Date(earliest.iso) - new Date(pick.iso)) <= 7 * 86400000) pick = earliest;
+    }
+    let conf = pick.keyed ? 92 : 74;
+    if (pick.high) conf += 2;
+    if (!pick.keyed && found.length > 1) conf -= 6;
+    if (/20\d{2}/.test(pick.line)) conf += 2;
+    return {
+      value: pick.iso,
+      time: pick.time,
+      conf: Math.max(10, Math.min(99, conf)),
+      evidence: pick.label ? pick.label + (pick.high ? ' · 결제 시점 우선' : '') : '본문 날짜',
+      label: pick.label || ''
+    };
   }
 
   /* ============================================================ 상호명 */
@@ -1034,6 +1071,21 @@
       vendor: { value: best.vendor.value, conf: best.vendor.conf, evidence: best.vendor.evidence },
       category: { value: best.category.itemId, bucket: best.category.bucket, conf: best.category.conf, evidence: best.category.evidence }
     };
+    // 사용자가 고친 상호·분류 학습을 이 기기 안에서 적용 (같은/비슷한 업체 영수증)
+    try {
+      if (window.CELearn && window.CELearn.applyTo) {
+        const fixed = window.CELearn.applyTo(result);
+        if (fixed && fixed.learning && fixed.learning.applied && fixed.learning.applied.length) {
+          result.fields.vendor = fixed.fields.vendor;
+          result.fields.category = fixed.fields.category;
+          result.learning = fixed.learning;
+          if (best.vendor) best.vendor = Object.assign({}, best.vendor, { value: fixed.fields.vendor.value, conf: fixed.fields.vendor.conf, evidence: fixed.fields.vendor.evidence });
+          if (best.category) best.category = Object.assign({}, best.category, { itemId: fixed.fields.category.value, bucket: fixed.fields.category.bucket, conf: fixed.fields.category.conf, evidence: fixed.fields.category.evidence });
+          result.vendor = best.vendor;
+          result.category = best.category;
+        }
+      }
+    } catch (e) { /* 학습 적용은 보조 기능 — 실패해도 인식 결과는 그대로 쓴다 */ }
     if (onProgress) onProgress({ stage: 'done', result });
     return result;
   }
