@@ -486,7 +486,7 @@
       r.ocrText = res.text;
       r.ocrConf = Math.max.apply(null, res.passes.map(p => p.conf).concat([0]));
       r.ocrFields = res.fields;
-      r.ocrEngine = 'v1.1';
+      r.ocrEngine = 'v1.2';
       const filled = [];
       const f = res.fields;
       if (f.date.value && (!r.date || r.date === todayISO())) {

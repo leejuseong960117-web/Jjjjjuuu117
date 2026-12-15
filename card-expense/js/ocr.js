@@ -1150,7 +1150,7 @@
 
   window.CEOcr = {
     debugDecode,
-    version: '1.1.0',
+    version: '1.2.0',
     analyze, parse, parseDetailed, recognize, preprocess, thumbnail, averageHash, hashDistance,
     plausibleCard, findCard4, terminate,
     passes: PASS_LABEL,
