@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v2.1.7';
+const CACHE = 'cardexpense-v2.1.8';
 const CORE = [
   './',
   './index.html',
@@ -15,11 +15,13 @@ const CORE = [
   './js/crop.js',
   './js/xlsx.js',
   './js/print.js',
+  './js/pdf.js',
   './js/app.js',
   './js/batch.js',
   './js/template-data.js',
   './js/print-template.js',
   './vendor/jszip.min.js',
+  './vendor/html2canvas.min.js',
   './vendor/tesseract.min.js',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -59,17 +61,24 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // 앱 화면 이동: 네트워크 우선, 실패 시 캐시된 index
+  // 앱 화면 이동: 네트워크 우선, 실패 시 캐시된 index (인쇄용 print.html 은 자기 캐시로 되돌아간다)
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
+      const isApp = /\/(?:index\.html)?$/.test(url.pathname);
       try {
         const res = await fetch(req);
-        const cache = await caches.open(CACHE);
-        cache.put('./index.html', res.clone()).catch(() => {});
+        // v2.1.8: 앱(index) 화면일 때만 index.html 캐시를 바꾼다.
+        // (예전에는 print.html 등 다른 화면 이동도 index.html 캐시를 덮어썼다.)
+        if (isApp && res && res.ok) {
+          const cache = await caches.open(CACHE);
+          cache.put('./index.html', res.clone()).catch(() => {});
+        }
         return res;
       } catch (e) {
         const cache = await caches.open(CACHE);
-        return (await cache.match('./index.html')) || new Response('오프라인입니다.', { status: 503 });
+        if (isApp) return (await cache.match('./index.html')) || new Response('오프라인입니다.', { status: 503 });
+        const own = await cache.match(req, { ignoreSearch: true });
+        return own || (await cache.match('./index.html')) || new Response('오프라인입니다.', { status: 503 });
       }
     })());
     return;

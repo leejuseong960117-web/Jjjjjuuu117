@@ -1,7 +1,9 @@
 /* A4 인쇄용 양식 채우기 (원본 xlsx 서식 기반) · 인쇄/미리보기
    v1.2: 세부 내역은 8행씩 쪽을 나누고, 마지막에 영수증 정리표(순번) 쪽을 붙인다.
    v2.1.5: ① ※ 안내 행이 내역 칸(금액 칸 경계선)을 넘지 않게 3칸으로 나눠 칸 안에서 줄바꿈
-           ② 0.6px hair 테두리가 축소 미리보기에서 사라지지 않게 배율에 맞춰 두께를 보정 */
+           ② 0.6px hair 테두리가 축소 미리보기에서 사라지지 않게 배율에 맞춰 두께를 보정
+   v2.1.8: 인쇄용 페이지 주소를 ?query 대신 #hash(UTF-8 base64url) + localStorage 로 넘긴다
+           → 대용량 데이터가 서버로 가 GitHub Pages 414(URI Too Long)가 나던 문제를 없앤다 */
 (function () {
   'use strict';
   const { fmt, dateHuman, parseLooseDate, monthLongLabel, escapeHtml, chunk, lineLabel } = window.CE;
@@ -392,11 +394,98 @@
     });
   }
 
-  function makePrintUrl(form) {
-    const payload = JSON.stringify(form);
-    const b64 = btoa(unescape(encodeURIComponent(payload)));
-    return './print.html?d=' + encodeURIComponent(b64);
+  /* ---- v2.1.8: 인쇄용 페이지에 데이터 넘기기 ----
+     URL query string 은 서버(GitHub Pages)로 그대로 전송되어 길면 414 URI Too Long 이 난다.
+     #hash 는 서버로 전송되지 않으므로 여기에 UTF-8 base64url 로 싣고,
+     저장할 수 있으면 localStorage 에도 함께 넣어(#k=키) 아주 긴 경우의 대비책으로 쓴다. */
+  const PRINT_STORE_PREFIX = 'ce_print_';
+  const PRINT_HASH_MAX = 60000;   // hash 에 직접 싣는 base64url 최대 길이(넘으면 localStorage 키만)
+  const PRINT_STORE_KEEP = 4;     // localStorage 에 남겨 둘 최근 인쇄 데이터 수
+
+  function b64UrlEncodeJson(value) {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    let bin = '';
+    const STEP = 0x8000;
+    for (let i = 0; i < bytes.length; i += STEP) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, makePrintUrl, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
+  function b64UrlDecodeJson(str) {
+    let s = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    const bin = atob(s);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  function prunePrintStore(keepKey) {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(PRINT_STORE_PREFIX) === 0 && k !== keepKey) keys.push(k);
+      }
+      keys.sort();
+      while (keys.length > PRINT_STORE_KEEP - 1) {
+        const old = keys.shift();
+        try { localStorage.removeItem(old); } catch (e) { /* noop */ }
+      }
+    } catch (e) { /* noop */ }
+  }
+
+  function storePrintForm(form) {
+    try {
+      const key = PRINT_STORE_PREFIX + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      localStorage.setItem(key, JSON.stringify(form));
+      prunePrintStore(key);
+      return key;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /** print.html 주소 — 데이터는 #hash(서버로 전송되지 않음)와 localStorage 에만 담는다 */
+  function makePrintUrl(form) {
+    const token = b64UrlEncodeJson(form);
+    const key = storePrintForm(form);
+    const parts = [];
+    if (token.length <= PRINT_HASH_MAX) parts.push('d=' + token);
+    if (key) parts.push('k=' + encodeURIComponent(key));
+    if (!parts.length) parts.push('d=' + token);   // localStorage 도 못 쓰는 환경이면 hash 에라도
+    return './print.html#' + parts.join('&');
+  }
+
+  /** print.html 이 주소·저장소에서 폼 데이터를 읽는다(#hash → #k localStorage → 예전 ?d=) */
+  function readPrintForm() {
+    let form = null, source = '';
+    try {
+      const h = new URLSearchParams(String(location.hash || '').replace(/^#/, ''));
+      const d = h.get('d');
+      if (d) {
+        try { form = b64UrlDecodeJson(d); source = 'hash'; } catch (e) { form = null; }
+      }
+      if (!form) {
+        const k = h.get('k') || '';
+        if (k && k.indexOf(PRINT_STORE_PREFIX) === 0) {
+          try {
+            const raw = localStorage.getItem(k);
+            if (raw) { form = JSON.parse(raw); source = 'store'; }
+          } catch (e) { form = null; }
+        }
+      }
+      if (!form) {
+        // v2.1.7 이전에 만들어진 ?d= 주소도 계속 열린다
+        const raw = new URLSearchParams(location.search).get('d') || '';
+        if (raw) {
+          try { form = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(raw))))); source = 'query'; } catch (e) { form = null; }
+        }
+      }
+    } catch (e) { form = null; }
+    return { form: form, source: source };
+  }
+
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, makePrintUrl, readPrintForm, b64UrlEncodeJson, b64UrlDecodeJson, PRINT_STORE_PREFIX, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
 })();

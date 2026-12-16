@@ -1,12 +1,38 @@
-# CardLog · 법인카드 정산 (v2.1.7)
+# CardLog · 법인카드 정산 (v2.1.8)
 
 영수증 사진을 찍어 월별 지출로 등록하고, 회사 지정 **정산품의서(Ver.20210319)** 를
-엑셀(.xlsx)·A4 인쇄/PDF로 만드는 개인용 PWA입니다.
+엑셀(.xlsx)·PDF 파일·A4 인쇄로 만드는 개인용 PWA입니다.
 
 - **로그인하지 않아도 지금처럼 100% 이 기기 안**(IndexedDB · localStorage)에서 동작합니다. 서버·계정 없이도 그대로 씁니다.
 - 로그인(선택)하면 지출·사진 사본·설정이 **Supabase(무료 플랜, 도쿄)** 로 동기화되어 아이폰·회사 PC에서 같은 데이터를 봅니다.
 - OCR은 계속 브라우저 안에서만 도는 **Tesseract.js(kor+eng)** 입니다. 유료 API 없음, 월 유지비 0원.
 - 기존 v1.0~v1.3.1 데이터(`cardexpense` IndexedDB)를 그대로 사용합니다(자동 업그레이드).
+
+## v2.1.8에서 달라진 점 (아이폰 PDF 저장 · 인쇄용 새 창 414 오류 수정)
+아이폰 홈 화면 앱(iOS PWA standalone) 실기기 테스트에서 나온 두 결함을 고쳤습니다.
+
+### 1) `인쇄용 페이지 새 창으로 열기` — 414 URI Too Long 해결 (`js/print.js`, `print.html`)
+- 데이터를 서버로 전송되는 `?d=...` query string 대신 **URL `#hash`** 에 UTF-8 base64url 로 싣고,
+  같은 내용을 `localStorage`(`ce_print_*`, 최근 4건)에도 넣어 `#k=키` 로 읽을 수 있게 했습니다.
+  (아주 긴 데이터는 hash 에 싣지 않고 `#k=` 키만 넘깁니다. **어떤 경우에도 요청 URL 에 query string 이 붙지 않습니다.**)
+- `print.html` 은 `#hash`의 `d` → 없으면 `#k`의 localStorage → 마지막으로 예전 `?d=` 주소 순으로 읽습니다.
+- Service Worker(`sw.js`)의 화면 이동 처리를 고쳐: `print.html` 로 이동할 때 `index.html` 캐시를 덮어쓰던 버그를 없앴고,
+  오프라인에서는 캐시된 `print.html` 로 되돌아가게 했습니다.
+
+### 2) iOS 홈 화면 앱에서 `A4 인쇄 / PDF 저장` 이 먹통이던 문제 (`js/pdf.js`, `vendor/html2canvas.min.js`)
+- iOS standalone 에서는 `window.print()` 가 무시되므로, **브라우저 안에서 직접 A4 PDF 파일**을 만듭니다.
+  - 인쇄용 쪽 HTML을 A4 용지 크기(210×297mm, 여백 18/2/2/5.8mm 그대로)로 그려(img/html2canvas, MIT, 오프라인 번들),
+    순수 JS PDF 조립기로 쪽마다 JPEG(DCTDecode, 1984×2806 ≈ 240dpi)을 넣어 한 파일로 묶습니다.
+  - 파일 이름은 엑셀과 같은 규칙: `정산품의서_YYYYMM_작성자.pdf`.
+  - iOS 에서는 `navigator.share({ files })`(공유 화면 → ‘파일에 저장’)를 먼저 시도하고, 막히면 `<a download>` 로 내려받습니다.
+  - 외부 서버 전송·유료 API 없음. 월 0원. `sw.js` 오프라인 캐시에 `js/pdf.js`·`vendor/html2canvas.min.js` 포함.
+- 버튼을 나눴습니다: **PDF 파일 저장 (A4)** · **A4 인쇄** · **인쇄용 페이지 새 창으로 열기**.
+  - PC/일반 브라우저: `A4 인쇄` → 기존 `window.print()`, `PDF 파일 저장` → PDF 파일 다운로드.
+  - iOS 홈 화면 앱: `A4 인쇄` 를 눌러도 인쇄 대화상자 대신 PDF 파일로 만들어 주고, 전용 안내문을 표시합니다.
+  - `print.html` 에도 `PDF 저장` 버튼을 추가했습니다(standalone 에서는 자동 인쇄를 시도하지 않습니다).
+- PDF 쪽에서만 품의서 월 표시 줄의 대각선(`linear-gradient` calc 색멈춤)을 인라인 SVG 선으로 바꿔
+  html2canvas 의 검은 번짐 없이 선명하게 그립니다(원본 양식 파일 `print-template.js`·`template.xlsx` 는 그대로).
+- `sw.js` 캐시 `cardexpense-v2.1.8`, `data.js` `VERSION = '2.1.8'`, `index.html` 버전 `2.1.8`.
 
 ## v2.1.7에서 달라진 점 (사진 자르기·90° 회전 편집기)
 영수증 사진을 찍은 뒤 **필요한 영역만 잘라 저장**할 수 있는 편집기를 추가했습니다.
@@ -269,8 +295,8 @@
 card-expense/
   index.html  print.html  manifest.webmanifest  sw.js
   css/app.css
-  js/ data.js learning.js store.js ocr.js batch.js xlsx.js print.js print-template.js template-data.js template.xlsx
-  vendor/ tesseract.js(+core, lang), jszip
+  js/ data.js learning.js store.js ocr.js batch.js xlsx.js print.js pdf.js print-template.js template-data.js template.xlsx
+  vendor/ tesseract.js(+core, lang), jszip, html2canvas(1.4.1, MIT)
   icons/ icon.svg, icon-192/512/1024, maskable-512, apple-touch-icon(180)
 ```
 

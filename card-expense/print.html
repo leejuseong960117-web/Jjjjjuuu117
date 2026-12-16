@@ -6,9 +6,10 @@
 <title>정산품의서 인쇄</title>
 <style>
   html,body{margin:0;padding:0;background:#EDEDF0;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif}
-  .bar{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#fff;border-bottom:1px solid #DCDCE0;z-index:5}
-  .bar strong{flex:1;font-size:15px}
-  .bar button{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid #D7DAE0;background:#fff;font-size:15px;font-weight:700}
+  .bar{position:fixed;top:0;left:0;right:0;display:flex;gap:6px;align-items:center;padding:10px 12px;background:#fff;border-bottom:1px solid #DCDCE0;z-index:5}
+  .bar strong{flex:1;font-size:15px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar button{min-height:40px;padding:0 13px;border-radius:10px;border:1px solid #D7DAE0;background:#fff;font-size:14.5px;font-weight:700;white-space:nowrap}
+  .bar button:disabled{opacity:.6}
   .bar button.primary{background:#007AFF;border-color:#007AFF;color:#fff}
   .sheet-wrap{padding:76px 12px 40px;display:flex;flex-direction:column;align-items:center;gap:14px}
   #sheet{width:100%;transform-origin:top left}
@@ -22,10 +23,12 @@
   .pg td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
   /* v2.1.5: ※ 안내 행은 내역 칸 안에서만 줄바꿈(금액 칸 경계를 넘지 않음) */
   .pg td.guide-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
+  .p-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);max-width:calc(100vw - 40px);background:rgba(20,22,26,.92);color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;line-height:1.4;text-align:center;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.22)}
   @page{size:A4 portrait;margin:18mm 2mm 2mm 5.8mm}
   @media print{
     html,body{background:#fff!important}
     .bar{display:none}
+    .p-toast{display:none!important}
     .sheet-wrap{padding:0;display:block;background:#fff}
     #sheet{transform:none!important}
     /* v2.1.5: 축소 미리보기용으로 두껍게 바꿔 둔 hair 테두리를 인쇄에서는 1px 얇은 실선으로 되돌린다 */
@@ -45,21 +48,34 @@
 <body>
 <div class="bar">
   <strong>정산품의서</strong>
-  <button type="button" id="btnPrint" class="primary">인쇄 / PDF</button>
+  <button type="button" id="btnPrint" class="primary">인쇄</button>
+  <button type="button" id="btnPdf">PDF 저장</button>
   <button type="button" id="btnClose">닫기</button>
 </div>
 <div class="sheet-wrap"><div id="sheet"></div></div>
+<div id="pToast" class="p-toast" hidden></div>
 <script src="./js/data.js"></script>
 <script src="./js/print-template.js"></script>
 <script src="./js/print.js"></script>
+<script src="./vendor/html2canvas.min.js"></script>
+<script src="./js/pdf.js"></script>
 <script>
 (function () {
-  var p = new URLSearchParams(location.search);
-  var raw = p.get('d') || '';
-  var form = null;
-  try { form = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(raw))))); } catch (e) { form = null; }
+  /* v2.1.8: 데이터는 서버로 보내지 않는 #hash(또는 localStorage)에서 읽는다 — 예전 ?d= 주소도 열린다 */
+  var parsed = (window.CEPrint && window.CEPrint.readPrintForm) ? window.CEPrint.readPrintForm() : { form: null };
+  var form = parsed.form;
   var host = document.getElementById('sheet');
   var pages = 0;
+  var toastTimer = null;
+  function pToast(msg, ms) {
+    var t = document.getElementById('pToast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, ms || 2400);
+  }
+  function isIosStandalone() { return !!(window.CEPdf && window.CEPdf.isIosStandalone && window.CEPdf.isIosStandalone()); }
+
   if (!form) {
     host.innerHTML = '<p style="padding:20px;font-size:15px">인쇄할 내용을 찾지 못했습니다. 앱에서 다시 시도해 주세요.</p>';
   } else {
@@ -67,7 +83,8 @@
     if (window.CEPrint.prepareNotes) window.CEPrint.prepareNotes(host);
     pages = host.querySelectorAll('.pg').length;
     document.title = '정산품의서 ' + (form.ym || '') + (pages > 1 ? ' · ' + pages + '쪽' : '');
-    setTimeout(function () { try { window.print(); } catch (e) {} }, 500);
+    /* iOS 홈 화면 앱(standalone)에서는 window.print() 가 무시되므로 자동 인쇄를 시도하지 않는다 */
+    if (!isIosStandalone()) setTimeout(function () { try { window.print(); } catch (e) {} }, 500);
   }
   function fitScreen() {
     var pages = host.querySelectorAll('.pg');
@@ -98,7 +115,30 @@
     if (window.CEPrint && window.CEPrint.prepareHairlines) window.CEPrint.prepareHairlines(host, 1);
   });
   setTimeout(fitScreen, 30);
-  document.getElementById('btnPrint').addEventListener('click', function () { window.print(); });
+  document.getElementById('btnPrint').addEventListener('click', function () {
+    if (isIosStandalone()) { pToast('홈 화면 앱에서는 인쇄 대화상자가 열리지 않습니다. [PDF 저장]을 눌러 주세요.', 3400); return; }
+    try { window.print(); } catch (e) { pToast('인쇄 대화상자를 열지 못했습니다. [PDF 저장]을 눌러 주세요.', 3200); }
+  });
+  document.getElementById('btnPdf').addEventListener('click', function () {
+    if (!form) { pToast('인쇄할 내용이 없습니다.', 2600); return; }
+    if (!window.CEPdf) { pToast('PDF 모듈을 불러오지 못했습니다.', 3000); return; }
+    var btn = document.getElementById('btnPdf');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    var old = btn.textContent;
+    btn.textContent = 'PDF 생성 중…';
+    window.CEPdf.save(form, {
+      onProgress: function (i, total) { btn.textContent = 'PDF ' + i + '/' + total + '쪽…'; }
+    }).then(function (res) {
+      btn.disabled = false; btn.textContent = old;
+      if (res.method === 'share') pToast('PDF를 공유했습니다. (' + res.pages + '쪽)', 2800);
+      else if (res.method === 'cancel') pToast('공유를 취소했습니다.', 2200);
+      else pToast('PDF 파일을 만들었습니다. (' + res.pages + '쪽)', 3000);
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = old;
+      pToast('PDF 생성에 실패했습니다: ' + (e && e.message ? e.message : e), 4200);
+    });
+  });
   document.getElementById('btnClose').addEventListener('click', function () { window.close(); });
 })();
 </script>
