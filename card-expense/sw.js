@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v2.1.4';
+const CACHE = 'cardexpense-v2.1.5';
 const CORE = [
   './',
   './index.html',

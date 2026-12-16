@@ -51,13 +51,15 @@
   }
 
   /* ---------------- 비고 칸 줄바꿈 서식 ----------------
-     원본 31번 서식(shrinkToFit)은 병합 칸에서 글자를 흘려버린다 → wrapText 서식을 하나 추가해 끼운다 */
-  function addWrapStyle(styles) {
+     원본 31번 서식(shrinkToFit)은 병합 칸에서 글자를 흘려버린다 → wrapText 서식을 하나 추가해 끼운다
+     v2.1.5: 안내 행에도 쓰도록 기준 서식(base)을 골라 wrapText만 덧붙일 수 있게 일반화했다. */
+  function addWrapStyle(styles, base) {
     const m = styles.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
     if (!m) return { styles: styles, index: null };
     const xfs = m[2].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [];
-    const base = xfs[31] || '<xf numFmtId="0" fontId="7" fillId="0" borderId="16" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>';
-    let xf = base.replace(/<alignment[^>]*\/>/g, '').replace(/<\/xf>$/, '');
+    const baseXf = (base != null && xfs[base]) ? xfs[base] : (xfs[31] ||
+      '<xf numFmtId="0" fontId="7" fillId="0" borderId="16" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>');
+    let xf = baseXf.replace(/<alignment[^>]*\/>/g, '').replace(/<\/xf>$/, '');
     if (!/applyAlignment="1"/.test(xf)) xf = xf.replace(/^<xf /, '<xf applyAlignment="1" ');
     xf += '<alignment horizontal="left" vertical="center" wrapText="1"/></xf>';
     const index = xfs.length;
@@ -214,6 +216,31 @@
     return xml.replace(/<mergeCells count="\d+">/, '<mergeCells count="' + n + '">');
   }
 
+  /* ---------------- v2.1.5: ※ 안내 행이 내역 칸을 넘지 않게 --------------
+     원본 안내 행은 병합 폭이 넓어 긴 문구가 내역 칸 오른쪽 선을 넘어 금액 칸 위로 그려진다.
+     확인 안내 행(A18:K18)을 다른 안내 행과 같은 3칸으로 나누고, 안내 문구에 wrapText를 걸어
+     칸 안에서 줄바꿈되게 한 뒤 그 줄 높이만 늘린다(한 줄짜리 결재라인 행은 그대로). */
+  const GUIDE_ROWS = ['17', '18', '19', '20'];
+
+  function setRowHeight(xml, row, ht) {
+    const re = new RegExp('<row r="' + row + '"([^>]*?)(/?)>');
+    return xml.replace(re, (m, attrs, close) => {
+      const a = attrs.replace(/\s*ht="[^"]*"/, '').replace(/\s*customHeight="[^"]*"/, '');
+      return '<row r="' + row + '" ht="' + ht + '" customHeight="1"' + a + (close || '') + '>';
+    });
+  }
+
+  function wrapGuideRows(xml, guideStyle) {
+    xml = splitNoteRowMerge(xml);
+    // 나눈 금액·비고 칸 테두리를 바로 위 안내 행(증빙 영수증 행)과 같게 맞춘다
+    ['G18', 'H18'].forEach(ref => { xml = setStyle(xml, ref, '94'); });
+    ['I18', 'J18'].forEach(ref => { xml = setStyle(xml, ref, '95'); });
+    xml = setStyle(xml, 'K18', '96');
+    if (guideStyle != null) GUIDE_ROWS.forEach(row => { xml = setStyle(xml, 'A' + row, guideStyle); });
+    ['17', '18', '19'].forEach(row => { xml = setRowHeight(xml, row, 30); });
+    return xml;
+  }
+
   function fillDetailPage(xml, form, lines, pageIndex, pageCount, grandTotal) {
     const [y, m] = form.ym.split('-').map(Number);
     xml = splitNoteRowMerge(xml);
@@ -353,8 +380,9 @@
     // v2.1.3: 원본 템플릿에 '숙박비' 줄을 끼워 4분류(식대·유류대·숙박비·기타) 양식으로 만든다
     const base = insertLodgingRow(await zip.file('xl/worksheets/sheet1.xml').async('string'));
     const styles = await zip.file('xl/styles.xml').async('string');
-    const wrap = addWrapStyle(styles);
-    if (wrap.index != null && wrap.styles !== styles) zip.file('xl/styles.xml', wrap.styles);
+    const wrap = addWrapStyle(styles, 31);              // 비고 칸
+    const guide = addWrapStyle(wrap.styles, 98);        // ※ 안내 행(내역 칸)
+    if (wrap.index != null && guide.styles !== styles) zip.file('xl/styles.xml', guide.styles);
     // 계산 체인 참조도 합계줄(21→22)으로 따라 옮긴다
     const chain = zip.file('xl/calcChain.xml');
     if (chain) {
@@ -389,7 +417,8 @@
         zip.file('[Content_Types].xml', parts.contentTypes);
       }
     } else {
-      zip.file('xl/worksheets/sheet1.xml', fillSummary(fillHeader(base, form), form, wrap.index));
+      const summary = wrapGuideRows(fillHeader(base, form), guide.index);
+      zip.file('xl/worksheets/sheet1.xml', fillSummary(summary, form, wrap.index));
     }
 
     // 영수증 정리표(체크용) 시트
@@ -439,5 +468,5 @@
     return { pages, perPage: PER_PAGE, checklist: checklistPages, total: pages + checklistPages };
   }
 
-  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle };
+  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle, wrapGuideRows };
 })();

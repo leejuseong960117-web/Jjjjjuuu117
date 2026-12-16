@@ -552,6 +552,8 @@ select{
 /* v2.1.3: 비고 칸은 칸 안에서만 줄바꿈하고, 어떤 경우에도 칸 밖으로 넘치지 않게 한다 */
 .print-host .xz td.note-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
 .print-host .xz td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+/* v2.1.5: ※ 안내 행은 내역 칸 안에서만 줄바꿈(금액 칸 경계를 넘지 않음) */
+.print-host .xz td.guide-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
 
 /* ---------- print ---------- */
 #printArea{display:none}
@@ -567,6 +569,12 @@ select{
   #printArea .xz .dn{display:inline-block;min-width:100%}
   #printArea .xz td.note-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
   #printArea .xz td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+  /* v2.1.5: ※ 안내 행 줄바꿈 · 축소 미리보기용 두께를 인쇄에서는 1px 얇은 실선으로 */
+  #printArea .xz td.guide-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
+  #printArea .xz td[data-hair*="Top"]{border-top-width:1px!important}
+  #printArea .xz td[data-hair*="Right"]{border-right-width:1px!important}
+  #printArea .xz td[data-hair*="Bottom"]{border-bottom-width:1px!important}
+  #printArea .xz td[data-hair*="Left"]{border-left-width:1px!important}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 @media (max-width:359px){

@@ -20,13 +20,23 @@
   .pg .dn{display:inline-block;min-width:100%}
   .pg td.note-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
   .pg td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+  /* v2.1.5: ※ 안내 행은 내역 칸 안에서만 줄바꿈(금액 칸 경계를 넘지 않음) */
+  .pg td.guide-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
   @page{size:A4 portrait;margin:18mm 2mm 2mm 5.8mm}
   @media print{
     html,body{background:#fff!important}
     .bar{display:none}
     .sheet-wrap{padding:0;display:block;background:#fff}
     #sheet{transform:none!important}
+    /* v2.1.5: 축소 미리보기용으로 두껍게 바꿔 둔 hair 테두리를 인쇄에서는 1px 얇은 실선으로 되돌린다 */
+    #sheet .xz td[data-hair*="Top"]{border-top-width:1px!important}
+    #sheet .xz td[data-hair*="Right"]{border-right-width:1px!important}
+    #sheet .xz td[data-hair*="Bottom"]{border-bottom-width:1px!important}
+    #sheet .xz td[data-hair*="Left"]{border-left-width:1px!important}
     .pg{box-shadow:none;padding:0;break-after:page;page-break-after:always}
+    /* v2.1.5: 화면 맞춤(fitScreen)이 표에 건 축소 배율·높이가 인쇄에 남지 않게 — A4 실물 크기로 출력 */
+    .pg{height:auto!important}
+    #sheet .xz{transform:none!important}
     .pg:last-child{break-after:auto;page-break-after:auto}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   }
@@ -62,7 +72,10 @@
   function fitScreen() {
     var pages = host.querySelectorAll('.pg');
     if (window.matchMedia('print').matches) {
-      Array.prototype.forEach.call(pages, function (pg) { pg.style.height = ''; });
+      Array.prototype.forEach.call(pages, function (pg) {
+        pg.style.height = '';
+        if (window.CEPrint && window.CEPrint.prepareHairlines) window.CEPrint.prepareHairlines(pg, 1);
+      });
       return;
     }
     var avail = Math.min(window.innerWidth - 24, 900) - 2;
@@ -70,8 +83,10 @@
       var table = pg.querySelector('table');
       if (!table) return;
       table.style.transform = 'none';
+      if (window.CEPrint && window.CEPrint.prepareHairlines) window.CEPrint.prepareHairlines(table, 1);
       var natural = table.offsetWidth + 1;
       var scale = Math.min(1, avail / natural);
+      if (window.CEPrint && window.CEPrint.prepareHairlines) window.CEPrint.prepareHairlines(table, scale);
       table.style.transformOrigin = 'top left';
       table.style.transform = scale < 1 ? 'scale(' + scale + ')' : 'none';
       pg.style.height = Math.ceil(table.offsetHeight * scale) + 'px';
@@ -79,6 +94,9 @@
     host.style.transform = 'none';
   }
   window.addEventListener('resize', fitScreen);
+  window.addEventListener('beforeprint', function () {
+    if (window.CEPrint && window.CEPrint.prepareHairlines) window.CEPrint.prepareHairlines(host, 1);
+  });
   setTimeout(fitScreen, 30);
   document.getElementById('btnPrint').addEventListener('click', function () { window.print(); });
   document.getElementById('btnClose').addEventListener('click', function () { window.close(); });

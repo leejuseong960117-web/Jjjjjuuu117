@@ -1,5 +1,7 @@
 /* A4 인쇄용 양식 채우기 (원본 xlsx 서식 기반) · 인쇄/미리보기
-   v1.2: 세부 내역은 8행씩 쪽을 나누고, 마지막에 영수증 정리표(순번) 쪽을 붙인다. */
+   v1.2: 세부 내역은 8행씩 쪽을 나누고, 마지막에 영수증 정리표(순번) 쪽을 붙인다.
+   v2.1.5: ① ※ 안내 행이 내역 칸(금액 칸 경계선)을 넘지 않게 3칸으로 나눠 칸 안에서 줄바꿈
+           ② 0.6px hair 테두리가 축소 미리보기에서 사라지지 않게 배율에 맞춰 두께를 보정 */
 (function () {
   'use strict';
   const { fmt, dateHuman, parseLooseDate, monthLongLabel, escapeHtml, chunk, lineLabel } = window.CE;
@@ -73,6 +75,8 @@
     /* 영수증 번호를 자동으로 넣지 않는다 — 비고는 사용자가 적은 글만 */
     const box = document.createElement('div');
     box.appendChild(table);
+    prepareGuideRows(box);
+    prepareHairlines(box, 1);
     return box.innerHTML;
   }
 
@@ -98,13 +102,104 @@
     });
   }
 
-  /** 렌더된 미리보기·인쇄 문서의 비고 칸을 칸 안 줄바꿈 서식으로 바꾼다 */
+  /* ---- v2.1.5: ※ 안내 행이 내역 칸 밖(금액 칸)으로 넘어가지 않게 ----
+     원본 양식의 17행은 A17:K17 한 칸(내역+금액+비고)으로 병합돼 있어, 긴 안내 문구가
+     내역 칸 오른쪽 세로선을 넘어 금액 칸 위로 그려진다. 다른 안내 행(16·18·19행)과 같은
+     3칸(내역 444 · 금액 115 · 비고 191)으로 나눠, 문구가 내역 칸 안에서만 줄바꿈되게 한다. */
+  function wrapGuideCell(td) {
+    if (!td) return;
+    td.classList.add('guide-cell');
+    td.style.whiteSpace = 'normal';
+    td.style.wordBreak = 'keep-all';
+    td.style.overflowWrap = 'anywhere';
+    td.style.overflow = 'hidden';
+    td.style.verticalAlign = 'middle';
+  }
+
+  function splitGuideRow(tr, proto) {
+    if (!tr || !proto || tr.children.length !== 1 || proto.children.length < 3) return tr;
+    const cell = tr.children[0];
+    if (!cell || cell.colSpan < 2) return tr;
+    const text = (cell.textContent || '').trim();
+    const cells = Array.prototype.map.call(proto.children, c => c.cloneNode(true));
+    cells.forEach(c => { c.innerHTML = ''; c.removeAttribute('data-k'); });
+    tr.innerHTML = '';
+    cells.forEach(c => tr.appendChild(c));
+    // 표 오른쪽 바깥 테두리(2px)는 마지막 칸이 이어받는다
+    if (cells[2]) cells[2].style.borderRight = '2px solid #000';
+    if (cells[0]) cells[0].textContent = text;
+    return tr;
+  }
+
+  /** 렌더된 표의 ※ 안내 행을 다른 행과 같은 3칸으로 나누고 칸 안 줄바꿈 서식을 건다 */
+  function prepareGuideRows(root) {
+    if (!root || !root.querySelectorAll) return root;
+    Array.prototype.forEach.call(root.querySelectorAll('table'), table => {
+      const trs = table.querySelectorAll('tbody > tr');
+      Array.prototype.forEach.call(trs, (tr, i) => {
+        const first = tr.children[0];
+        if (!first) return;
+        const text = (first.textContent || '').trim();
+        if (text.charAt(0) !== '※') return;
+        if (tr.children.length === 1) {
+          let proto = null;
+          for (let k = i - 1; k >= 0; k--) {
+            if (trs[k].children.length >= 3) { proto = trs[k]; break; }
+          }
+          splitGuideRow(tr, proto);
+        }
+        wrapGuideCell(tr.children[0]);
+      });
+    });
+    return root;
+  }
+
+  /* ---- v2.1.5: 표 안쪽 hair 테두리(0.6px)가 축소 화면에서 사라지지 않게 ----
+     미리보기는 750px 폭 표를 화면 폭(아이폰 375px)에 맞춰 scale(0.5)로 줄인다.
+     0.6px 테두리는 0.3px로 줄어 iOS에서 아예 그려지지 않으므로, hair 테두리 칸을
+     표시해 두고 배율에 따라 1px(원본 크기·인쇄) 또는 2px(축소 미리보기)로 다시 그린다. */
+  const HAIR_SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+  const HAIR_COLOR = '#6b7280';
+  const HAIR_SCALE_LIMIT = 0.8;
+
+  function pxOf(v) {
+    const m = /^\s*([\d.]+)px/.exec(v || '');
+    return m ? parseFloat(m[1]) : null;
+  }
+
+  function paintHair(cell, scale) {
+    const sides = (cell.getAttribute('data-hair') || '').split(',');
+    if (!sides.length || !sides[0]) return;
+    const w = (scale != null && scale < HAIR_SCALE_LIMIT) ? 2 : 1;
+    sides.forEach(side => { cell.style['border' + side] = w + 'px solid ' + HAIR_COLOR; });
+  }
+
+  /** 1px 미만 테두리(hair)에 표시를 달고, 주어진 배율에 맞는 두께로 다시 그린다 */
+  function prepareHairlines(root, scale) {
+    if (!root || !root.querySelectorAll) return root;
+    Array.prototype.forEach.call(root.querySelectorAll('table td, table th'), cell => {
+      if (!cell.getAttribute('data-hair')) {
+        const sides = HAIR_SIDES.filter(side => {
+          const w = pxOf(cell.style['border' + side + 'Width']);
+          return w != null && w > 0 && w < 1;
+        });
+        if (!sides.length) return;
+        cell.setAttribute('data-hair', sides.join(','));
+      }
+      paintHair(cell, scale);
+    });
+    return root;
+  }
+
+  /** 렌더된 미리보기·인쇄 문서의 비고 칸·※ 안내 행·hair 테두리를 정리한다 */
   function prepareNotes(root) {
     if (!root) return root;
     NOTE_KEYS.forEach(key => {
       (root.querySelectorAll ? root.querySelectorAll('[data-k="' + key + '"]') : [])
         .forEach(sp => wrapNoteCell(sp.closest('td')));
     });
+    prepareGuideRows(root);
+    prepareHairlines(root, 1);
     return root;
   }
 
@@ -179,7 +274,11 @@
     }
     // 비고·분류 칸도 칸 밖으로 넘치지 않게 한다(세부 모드는 3번째 칸이 비고 자리)
     trs.forEach((tr, i) => { if (i >= 11 && tr.children[2]) wrapNoteCell(tr.children[2]); });
-    return table.outerHTML;
+    const box = document.createElement('div');
+    box.appendChild(table);
+    prepareGuideRows(box);
+    prepareHairlines(box, 1);
+    return box.innerHTML;
   }
 
   const CHECK_PER_PAGE = 30;   // 영수증 정리표 한 쪽에 들어가는 줄 수(100건이면 4쪽)
@@ -267,8 +366,10 @@
     let total = 0;
     tables.forEach(table => {
       table.style.transform = 'none';
+      prepareHairlines(table, 1);
       const natural = table.offsetWidth || 750;
       const scale = avail > 0 ? Math.min(1, avail / natural) : 1;
+      prepareHairlines(table, scale);   // 축소 배율에서도 가로줄이 보이도록 두께 보정
       table.style.transformOrigin = 'top left';
       table.style.transform = scale < 1 ? `scale(${scale})` : 'none';
       total += table.offsetHeight * scale;
@@ -297,5 +398,5 @@
     return './print.html?d=' + encodeURIComponent(b64);
   }
 
-  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, values, makePrintUrl, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, makePrintUrl, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
 })();

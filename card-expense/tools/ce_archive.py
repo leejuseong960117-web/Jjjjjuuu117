@@ -287,6 +287,8 @@ def set_style(xml, ref, style):
 
 def split_note_row_merge(xml):
     # 17행 안내 문구 병합 → 세부 내역에서는 3칸으로 (v2.1.3: 숙박비 줄이 늘어 18행)
+    # (세부 모드는 13~20행을 영수증 줄로 쓰므로 ※ 안내 문구는 이 파일의 엑셀에는 나오지 않는다.
+    #  요약 양식의 ※ 안내 행 줄바꿈은 앱 쪽 js/xlsx.js 가 맡는다 — v2.1.5)
     if '<mergeCell ref="A18:K18"/>' not in xml: return xml
     xml = xml.replace('<mergeCell ref="A18:K18"/>', '<mergeCell ref="A18:F18"/><mergeCell ref="G18:H18"/><mergeCell ref="I18:K18"/>')
     n = len(re.findall(r'<mergeCell ', xml))
@@ -385,6 +387,21 @@ def build_xlsx(form, outdir):
     return out, len(pages), grand
 
 # ---------------------------------------------------------------- PDF(확인·보관용)
+def _wrap_pdf(c, text, width, font, size):
+    """PDF 안내 문구를 지면 폭에 맞춰 줄바꿈한다(v2.1.5 — 오른쪽 여백 밖으로 넘지 않게)."""
+    lines, cur = [], ''
+    for ch in str(text or ''):
+        trial = cur + ch
+        if cur and c.stringWidth(trial, font, size) > width:
+            lines.append(cur)
+            cur = ch
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines or ['']
+
+
 def build_pdf(form, outdir):
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
@@ -436,7 +453,9 @@ def build_pdf(form, outdir):
                      '※ 각 항목의 영수증 합계금액과 정산품의서 기재 금액이 일치하는지 확인',
                      '※ 매월 사용분은 다음 달 첫 번째 주 금요일까지 작성 및 제출',
                      '※ 이 PDF는 피클이 확인·보관용으로 만든 사본입니다. 제출 정본은 앱 인쇄(엑셀) 경로를 쓰세요.']:
-            c.drawString(60, yy, note); yy -= 13
+            for line in _wrap_pdf(c, note, W - 120, F, 7.5):
+                if yy < 60: break
+                c.drawString(60, yy, line); yy -= 13
         c.showPage()
     c.save()
     return out
