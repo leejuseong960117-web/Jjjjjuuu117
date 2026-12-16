@@ -1,4 +1,4 @@
-# CardLog · 법인카드 정산 (v2.1.3)
+# CardLog · 법인카드 정산 (v2.1.4)
 
 영수증 사진을 찍어 월별 지출로 등록하고, 회사 지정 **정산품의서(Ver.20210319)** 를
 엑셀(.xlsx)·A4 인쇄/PDF로 만드는 개인용 PWA입니다.
@@ -7,6 +7,20 @@
 - 로그인(선택)하면 지출·사진 사본·설정이 **Supabase(무료 플랜, 도쿄)** 로 동기화되어 아이폰·회사 PC에서 같은 데이터를 봅니다.
 - OCR은 계속 브라우저 안에서만 도는 **Tesseract.js(kor+eng)** 입니다. 유료 API 없음, 월 유지비 0원.
 - 기존 v1.0~v1.3.1 데이터(`cardexpense` IndexedDB)를 그대로 사용합니다(자동 업그레이드).
+
+## v2.1.4에서 달라진 점 (사진 복구 · 긴 메모 겹침)
+### 1) 동기화한 영수증 사진이 빈 칸으로 보이던 문제
+- 사진 내려받기를 **인증 직접 다운로드**(`GET /storage/v1/object/authenticated/{bucket}/{path}`)로 바꾸고,
+  안 되면 **단건 서명**(`POST /object/sign/{bucket}/{path}`)으로 넘어갑니다.
+- 내려받은 사진으로 **썸네일까지 만들어 저장**합니다(썸네일이 없어 목록·확대 보기가 비어 보였습니다).
+- 홈·지출 목록에서도 사진/썸네일이 빈 기록을 백그라운드로 채웁니다.
+- 지출 수정 화면의 확대 보기는 썸네일 대신 **원본 사진**으로 엽니다.
+
+### 2) 최근 지출 카드에서 긴 메모가 금액과 겹치던 문제
+- `.item-main{flex:1 1 auto;min-width:0;overflow:hidden}`, `.item{overflow:hidden}`
+- `.item-name`/`.item-sub`를 `display:block` + `overflow:hidden; text-overflow:ellipsis; white-space:nowrap`
+  (span이 inline이라 overflow·말줄임이 적용되지 않던 것이 원인)
+- `.item-amount{flex:0 0 auto; white-space:nowrap}` — 금액 자리는 고정.
 
 ## v2.1.3에서 달라진 점 (숙박비 4번째 항목 · 비고 칸)
 ### 1) 품의서 분류가 4개 — 식대 · 유류대 · 숙박비 · 기타
