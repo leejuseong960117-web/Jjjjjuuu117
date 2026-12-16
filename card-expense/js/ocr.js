@@ -578,11 +578,12 @@
   }
 
   async function recognizeCanvas(canvas, onProgress) {
+    const cold = !workerPromise;          // 이 호출에서 엔진(약 20MB)을 처음 내려받는지
     const worker = await getWorker(onProgress);
     const t0 = performance.now();
     const res = await worker.recognize(canvas);
     const data = res.data || {};
-    return { text: data.text || '', confidence: data.confidence || 0, ms: Math.round(performance.now() - t0) };
+    return { text: data.text || '', confidence: data.confidence || 0, ms: Math.round(performance.now() - t0), cold };
   }
 
   /* ============================================================ 텍스트 정규화 */
@@ -1204,6 +1205,8 @@
     const maxPasses = opts.maxPasses || 3;
     const budget = opts.budgetMs || 15000;
     const t0 = performance.now();
+    let engineMs = 0;          // 첫 사용 시 엔진 내려받기 시간 — 예산 계산에서 빼야 패스가 잘리지 않는다
+    const elapsed = () => performance.now() - t0 - engineMs;
     const passes = [];
     // 실물 사진(영수증이 화면 일부)이면 영수증 영역을 잘라 확대한 패스를 먼저 돌린다.
     // 스캔본처럼 화면 전체가 영수증이면 기존 패스 순서를 그대로 쓴다(성능 유지).
@@ -1218,13 +1221,15 @@
 
     for (let i = 0; i < Math.min(maxPasses, plan.length); i++) {
       const mode = plan[i];
-      if (performance.now() - t0 > budget && best) break;
+      if (elapsed() > budget && best) break;
       report('preprocess', { mode, label: PASS_LABEL[mode] });
       const prep = await prepareCanvas(blob, mode);
       report('ocr', { mode, label: PASS_LABEL[mode] });
+      const tRec = performance.now();
       const res = await recognizeCanvas(prep.canvas, m => {
         if (onProgress) onProgress(Object.assign({}, m, { stage: m.status === 'recognizing text' ? 'ocr' : m.status, mode }));
       });
+      if (res.cold) engineMs += (performance.now() - tRec) - res.ms;   // 엔진 내려받기·초기화 시간
       const parsed = parseDetailed(res.text);
       parsed.ocrConf = res.confidence;
       parsed.ms = res.ms;
@@ -1235,9 +1240,12 @@
       if (!best || quality(parsed) > quality(best)) best = parsed;
       // 상호가 흔들리는 사진은 한 번 더 돌려 다수결로 정한다
       const vendorStable = parsed.vendor.value && parsed.vendor.conf >= 66;
-      const needConfirm = res.confidence < 76 || (hasPaper && !vendorStable);
+      // 카드 승인 정보가 보이는데 승인번호가 8자리로 안 읽혔으면 다른 패스로 한 번 더 확인한다
+      const weakApproval = /승\s*인|신\s*용|카\s*드/.test(parsed.text || '') &&
+        !/^\d{8}$/.test((parsed.approvalNo && parsed.approvalNo.value) || '');
+      const needConfirm = res.confidence < 76 || (hasPaper && !vendorStable) || weakApproval;
       if (all.length >= minPasses && goodEnough(parsed, res.confidence) && !needConfirm) break;
-      if (performance.now() - t0 > budget) break;
+      if (elapsed() > budget) break;
     }
 
     // ROI 재인식: 금액·날짜가 비었거나, 카드 승인 정보가 보이는데 승인번호를 못 읽었을 때
@@ -1246,7 +1254,7 @@
     // 국내 카드 승인번호는 8자리가 표준 — 8자리로 읽히지 않았으면 하단을 한 번 더 본다
     const needRoi = !best || !best.amount.value || best.amount.conf < 70 || !best.date.value ||
       (hasCardBlock && !/^\d{8}$/.test(apprSoFar));
-    if (needRoi && performance.now() - t0 < budget) {
+    if (needRoi && elapsed() < budget) {
       report('preprocess', { mode: 'roi', label: PASS_LABEL.roi });
       const prep = await prepareCanvas(blob, hasPaper ? 'paperfast' : 'shadow');
       // 승인번호만 놓쳤다면 하단(카드 승인 정보)만 다시 읽어 시간을 아낀다
@@ -1278,7 +1286,7 @@
       // 승인번호는 한 글자 잘려 읽히기 쉽다 — 다른 배율·톤으로 하단을 한 번 더 읽어 교차 확인한다
       const got8 = all.some(p => p.approvalNo && /^\d{8}$/.test(p.approvalNo.value));
       const hasCard2 = /승\s*인|신\s*용|카\s*드/.test(parsed.text || '');
-      if (!got8 && hasCard2 && performance.now() - t0 < budget) {
+      if (!got8 && hasCard2 && elapsed() < budget) {
         report('preprocess', { mode: 'roi2', label: PASS_LABEL.roi2 });
         const prep2 = await prepareCanvas(blob, hasPaper ? 'paperbin' : 'binary', { scaleMul: hasPaper ? 1.5 : 1 });
         const bot2 = cropCanvas(prep2.canvas, 0.5, 1, Math.round(prep2.canvas.width * 0.03));
