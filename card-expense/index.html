@@ -40,6 +40,10 @@
   <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
   <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4.5V9h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="ic-won" viewBox="0 0 24 24"><path d="M4 6l3.2 12L12 8l4.8 10L20 6M6 11h12M6 15h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-crop" viewBox="0 0 24 24"><path d="M6.5 3v12.5a2 2 0 0 0 2 2H21M3 6.5h12.5a2 2 0 0 1 2 2V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-rot-cw" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 4.5V9h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-rot-ccw" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 4.5V9h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
 <!-- 잠금 화면 -->
@@ -382,7 +386,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">2.1.6</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.1.7</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
@@ -564,6 +568,59 @@
   <input type="file" id="batchFileCamera" accept="image/*" capture="environment" hidden>
 </div>
 
+<!-- ============ 영수증 사진 보기 (v2.1.7) ============ -->
+<div id="photoViewModal" class="photo-view" hidden>
+  <header class="sheet-header">
+    <button class="icon-btn" type="button" id="photoViewClose" aria-label="닫기"><svg class="ic"><use href="#ic-close"/></svg></button>
+    <h2 id="photoViewTitle">영수증 사진</h2>
+    <span style="width:44px"></span>
+  </header>
+  <div class="photo-view-body">
+    <img id="photoViewImg" alt="영수증 사진">
+  </div>
+  <footer class="sheet-footer">
+    <button class="btn" type="button" id="photoViewCrop"><svg class="ic"><use href="#ic-crop"/></svg>자르기 / 회전</button>
+  </footer>
+</div>
+
+<!-- ============ 사진 자르기 · 90° 회전 편집기 (v2.1.7) ============ -->
+<div id="cropEditor" class="crop-editor" hidden>
+  <header class="sheet-header">
+    <button class="text-btn" type="button" id="cropCancel">취소</button>
+    <h2 id="cropTitle">자르기 · 회전</h2>
+    <span class="crop-count" id="cropCount"></span>
+  </header>
+  <div class="crop-stage-wrap" id="cropStageWrap">
+    <div class="crop-stage" id="cropStage">
+      <canvas id="cropView"></canvas>
+      <div class="crop-shade" aria-hidden="true">
+        <i id="cropShadeTop"></i><i id="cropShadeBottom"></i><i id="cropShadeLeft"></i><i id="cropShadeRight"></i>
+      </div>
+      <div class="crop-box" id="cropBox">
+        <span class="crop-grid" aria-hidden="true"></span>
+        <i class="crop-handle nw" data-handle="nw" aria-hidden="true"></i>
+        <i class="crop-handle n" data-handle="n" aria-hidden="true"></i>
+        <i class="crop-handle ne" data-handle="ne" aria-hidden="true"></i>
+        <i class="crop-handle e" data-handle="e" aria-hidden="true"></i>
+        <i class="crop-handle se" data-handle="se" aria-hidden="true"></i>
+        <i class="crop-handle s" data-handle="s" aria-hidden="true"></i>
+        <i class="crop-handle sw" data-handle="sw" aria-hidden="true"></i>
+        <i class="crop-handle w" data-handle="w" aria-hidden="true"></i>
+      </div>
+    </div>
+    <p class="crop-tip" id="cropTip"></p>
+  </div>
+  <div class="crop-tools">
+    <button class="crop-tool" type="button" id="cropRotL" aria-label="반시계 방향 90도 회전"><svg class="ic"><use href="#ic-rot-ccw"/></svg><span>반시계 90°</span></button>
+    <button class="crop-tool" type="button" id="cropRotR" aria-label="시계 방향 90도 회전"><svg class="ic"><use href="#ic-rot-cw"/></svg><span>시계 90°</span></button>
+    <button class="crop-tool" type="button" id="cropReset" aria-label="전체 영역으로 초기화"><svg class="ic"><use href="#ic-fit"/></svg><span>전체(초기화)</span></button>
+  </div>
+  <footer class="sheet-footer">
+    <button class="btn" type="button" id="cropOriginal">그대로 사용</button>
+    <button class="btn primary" type="button" id="cropApply">자르기 적용</button>
+  </footer>
+</div>
+
 <!-- ============ 대화상자 ============ -->
 <div id="dialogBackdrop" class="dialog-backdrop" hidden>
   <div class="dialog" role="dialog" aria-modal="true">
@@ -589,6 +646,7 @@
 <script src="./js/sync.js"></script>
 <script src="./js/dup.js"></script>
 <script src="./js/ocr.js"></script>
+<script src="./js/crop.js"></script>
 <script src="./js/xlsx.js"></script>
 <script src="./js/print.js"></script>
 <script src="./js/batch.js"></script>

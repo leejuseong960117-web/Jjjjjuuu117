@@ -55,6 +55,7 @@
     bindMonthNav();
     bindList();
     bindRegister();
+    bindPhotoView();
     bindPicker();
     bindApproval();
     bindSettings();
@@ -498,16 +499,70 @@
     }));
     host.querySelectorAll('[data-photo]').forEach(t => t.addEventListener('click', e => {
       if (e.target.closest('[data-del-photo]')) return;
-      const p = r.photos[Number(t.dataset.photo)];
-      if (!p) return;
-      if (p.blob) {
-        const u = URL.createObjectURL(p.blob);
-        showImage(u);
-        setTimeout(() => URL.revokeObjectURL(u), 60000);
-      } else if (p.thumb) {
-        showImage(p.thumb);
-      }
+      openPhotoView(Number(t.dataset.photo));
     }));
+  }
+
+  /* ================= v2.1.7: 영수증 사진 보기 · 자르기/회전 ================= */
+  let photoView = { idx: -1, url: '' };
+
+  function bindPhotoView() {
+    const closeBtn = $('#photoViewClose');
+    if (closeBtn) closeBtn.addEventListener('click', closePhotoView);
+    const cropBtn = $('#photoViewCrop');
+    if (cropBtn) cropBtn.addEventListener('click', editPhotoInView);
+  }
+
+  function openPhotoView(i) {
+    const r = state.reg;
+    const p = r && r.photos[i];
+    if (!p) return;
+    if (photoView.url) { try { URL.revokeObjectURL(photoView.url); } catch (e) { /* noop */ } photoView.url = ''; }
+    let src = p.thumb || '';
+    if (p.blob) { photoView.url = URL.createObjectURL(p.blob); src = photoView.url; }
+    photoView.idx = i;
+    const img = $('#photoViewImg');
+    img.src = src;
+    img.alt = '영수증 사진 ' + (i + 1);
+    $('#photoViewTitle').textContent = i === 0 ? '대표 영수증 사진' : '영수증 사진 ' + (i + 1);
+    const cropBtn = $('#photoViewCrop');
+    cropBtn.disabled = !p.blob;
+    if (!p.blob) cropBtn.title = '이 기기에 원본 사진이 없어 편집할 수 없습니다.';
+    $('#photoViewModal').hidden = false;
+  }
+
+  function closePhotoView() {
+    const m = $('#photoViewModal');
+    if (m) m.hidden = true;
+    const img = $('#photoViewImg');
+    if (img) img.removeAttribute('src');
+    if (photoView.url) { try { URL.revokeObjectURL(photoView.url); } catch (e) { /* noop */ } photoView.url = ''; }
+    photoView.idx = -1;
+  }
+
+  // 확대 모달에서 「자르기 / 회전」 → 편집기로 기존 사진을 다시 잘라 저장한다
+  async function editPhotoInView() {
+    const r = state.reg;
+    const idx = photoView.idx;
+    const p = r && r.photos[idx];
+    if (!p || !p.blob || !window.CECrop) return;
+    const res = await window.CECrop.open(p.blob, { title: '자르기 · 회전' });
+    if (!res || res.action === 'cancel') return;
+    if (state.reg !== r) return;
+    r.photos[idx] = { blob: res.blob, thumb: res.thumb };
+    renderPhotos();
+    renderOcrCard();
+    closePhotoView();
+    toast(res.action === 'crop' ? '사진을 잘랐습니다.' : '원본 사진 그대로 적용했습니다.');
+    if (idx === 0) {
+      // 대표 사진이 바뀌었으니 사진 해시를 다시 만들고 OCR을 다시 돌린다
+      r.hash = '';
+      await computeHash();
+      liveDuplicateCheck();
+      if (!state.ocrBusy) runOcr(true);
+    } else {
+      liveDuplicateCheck();
+    }
   }
 
   function choosePhotoSource() {
@@ -518,18 +573,36 @@
   }
 
   async function addFiles(files, input) {
-    if (!files || !files.length) return;
+    if (!files || !files.length || !state.reg) return;
     const room = 5 - state.reg.photos.length;
     const list = Array.from(files).slice(0, room);
-    for (const f of list) {
-      const thumb = await Ocr.thumbnail(f, 420);
-      state.reg.photos.push({ blob: f, thumb });
+    if (input) input.value = '';
+    if (!list.length) return;
+    // v2.1.7: 단건 등록/수정에서는 고른 사진을 바로 자르기·회전 편집기로 연다.
+    //   여러 장을 고르면 고른 순서대로 한 장씩 편집한다. 「취소」를 누르면 그 사진부터는 넣지 않고 멈춘다.
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      let photo = null;
+      if (window.CECrop) {
+        const res = await window.CECrop.open(f, { total: list.length, index: i });
+        if (!res || res.action === 'cancel') break;
+        photo = { blob: res.blob, thumb: res.thumb };
+      } else {
+        photo = { blob: f, thumb: await Ocr.thumbnail(f, 420) };
+      }
+      state.reg.photos.push(photo);
+      renderPhotos();
+      renderOcrCard();
+      if (state.reg.photos.length === 1) {
+        // 대표 사진이면 바로 해시·중복 확인, OCR 자동 실행(다음 장을 편집하는 동안에도 OCR은 이어서 돈다)
+        state.reg.hash = '';
+        computeHash();
+        liveDuplicateCheck();
+        if (!state.reg.ocrText && !state.ocrBusy) runOcr(false);
+      }
     }
-    input.value = '';
     renderPhotos();
     renderOcrCard();
-    if (state.reg.photos[0] && !state.reg.hash) computeHash();
-    if (!state.reg.ocrText && !state.ocrBusy) runOcr(false);
     liveDuplicateCheck();
   }
 
@@ -1970,6 +2043,7 @@
     state, get settings() { return settings; }, openRegister, openBatchRegister, switchTab, renderBuckets, buildForm,
     toast, dialog, closeDialog, setRegItem, duplicateCandidates, applyFieldConfidence,
     renderLinesPreview, updatePagePlan, currentLines, checkBatchResume, persistRegistration,
-    backup, askBackupPassword, doBackup, handleRestoreText, doRestore, renderLearning, renderLearnInfo
+    backup, askBackupPassword, doBackup, handleRestoreText, doRestore, renderLearning, renderLearnInfo,
+    openPhotoView, closePhotoView, editPhotoInView, addFiles
   };
 })();

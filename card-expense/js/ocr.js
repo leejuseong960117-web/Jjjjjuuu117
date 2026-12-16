@@ -1288,8 +1288,11 @@
       const hasCard2 = /승\s*인|신\s*용|카\s*드/.test(parsed.text || '');
       if (!got8 && hasCard2 && elapsed() < budget) {
         report('preprocess', { mode: 'roi2', label: PASS_LABEL.roi2 });
-        const prep2 = await prepareCanvas(blob, hasPaper ? 'paperbin' : 'binary', { scaleMul: hasPaper ? 1.5 : 1 });
-        const bot2 = cropCanvas(prep2.canvas, 0.5, 1, Math.round(prep2.canvas.width * 0.03));
+        // v2.1.7: 잘라 낸 사진·스캔본(hasPaper=false)은 이진화(binary)보다 종이 전용 톤(paper)에서
+        //   승인번호 줄이 또렷하게 읽힌다. 승인번호만 다시 볼 때는 roi 와 같은 하단 구간(0.55~)을 쓴다.
+        const prep2 = await prepareCanvas(blob, hasPaper ? 'paperbin' : 'paper', { scaleMul: hasPaper ? 1.5 : 1 });
+        const top2 = (!hasPaper && onlyApproval) ? 0.55 : 0.5;
+        const bot2 = cropCanvas(prep2.canvas, top2, 1, Math.round(prep2.canvas.width * 0.03));
         report('ocr', { mode: 'roi2', label: PASS_LABEL.roi2 });
         const r2 = await recognizeCanvas(bot2);
         const parsed2 = parseDetailed(r2.text);
@@ -1481,6 +1484,16 @@
     return d;
   }
 
+  // 자르기·회전 편집기용: EXIF 방향을 적용해 긴 변 maxSide 이하 캔버스에 그린다(브라우저 안 처리)
+  async function orientationCanvas(blob, maxSide) {
+    const { src, orientation, w, h } = await decode(blob);
+    const longSide = Math.max(w, h);
+    const scale = Math.min(1, (maxSide || 2400) / longSide);
+    const c = drawOriented(src, orientation, scale);
+    if (src.close) { try { src.close(); } catch (e) { /* noop */ } }
+    return c;
+  }
+
   async function debugDecode(blob) {
     const d = await decode(blob);
     const base = await baseCanvas(blob);
@@ -1493,8 +1506,8 @@
   }
 
   window.CEOcr = {
-    debugDecode,
-    version: '2.1.6',
+    debugDecode, paperRegion, orientationCanvas,
+    version: '2.1.7',
     analyze, parse, parseDetailed, recognize, preprocess, thumbnail, averageHash, hashDistance,
     plausibleCard, findCard4, terminate,
     passes: PASS_LABEL,
