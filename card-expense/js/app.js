@@ -632,6 +632,8 @@
     if (closeBtn) closeBtn.addEventListener('click', closePhotoView);
     const cropBtn = $('#photoViewCrop');
     if (cropBtn) cropBtn.addEventListener('click', editPhotoInView);
+    const saveBtn = $('#photoViewSave');
+    if (saveBtn) saveBtn.addEventListener('click', shareCurrentPhoto);
   }
 
   function openPhotoView(i) {
@@ -649,6 +651,12 @@
     const cropBtn = $('#photoViewCrop');
     cropBtn.disabled = !p.blob;
     if (!p.blob) cropBtn.title = '이 기기에 원본 사진이 없어 편집할 수 없습니다.';
+    else cropBtn.removeAttribute('title');
+    const saveBtn = $('#photoViewSave');
+    if (saveBtn) {
+      saveBtn.disabled = !(p.blob || p.thumb || src);
+      saveBtn.removeAttribute('aria-busy');
+    }
     $('#photoViewModal').hidden = false;
   }
 
@@ -683,6 +691,172 @@
       if (!state.ocrBusy) runOcr(true);
     } else {
       liveDuplicateCheck();
+    }
+  }
+
+  /* ================= v2.2.2: 영수증 사진 개별 이미지 저장 / 공유 ================= */
+  // 확대 모달에서 보고 있는 사진 1장을 이미지 파일로 만들어 iOS 공유 시트(사진첩 저장·카톡·메일)로
+  // 넘기거나, 공유를 지원하지 않는 환경(PC 등)에서는 <a download> 로 바로 내려받는다.
+  const PHOTO_MIME_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png' };
+  let photoShareBusy = false;
+
+  // dataURL → Blob (thumb 폴백). 잘못된 문자열이면 null
+  function dataUrlToBlob(url) {
+    const m = /^data:([^,]*),(.*)$/.exec(String(url || ''));
+    if (!m) return null;
+    const meta = m[1] || '';
+    const body = m[2] || '';
+    const mime = (meta.split(';')[0] || '').trim() || 'image/jpeg';
+    try {
+      if (/;base64/i.test(meta)) {
+        const bin = atob(body.replace(/\s+/g, ''));
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i) & 0xFF;
+        return new Blob([u8], { type: mime });
+      }
+      const txt = decodeURIComponent(body);
+      const u8 = new Uint8Array(txt.length);
+      for (let i = 0; i < txt.length; i++) u8[i] = txt.charCodeAt(i) & 0xFF;
+      return new Blob([u8], { type: mime });
+    } catch (e) { return null; }
+  }
+
+  // 파일 앞자리 바이트로 실제 그림 형식을 읽는다(blob.type 이 비어 있거나 틀려도 바로잡음)
+  async function sniffImageType(blob) {
+    try {
+      const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+      if (head.length >= 3 && head[0] === 0xFF && head[1] === 0xD8 && head[2] === 0xFF) return 'image/jpeg';
+      if (head.length >= 8 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47) return 'image/png';
+    } catch (e) { /* noop */ }
+    return '';
+  }
+
+  // JPEG/PNG 가 아닌 형식(WebP·HEIC 등)은 캔버스로 JPEG 로 다시 만든다
+  async function canvasToJpeg(blob) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = () => rej(new Error('이미지를 열지 못했습니다'));
+        im.src = url;
+      });
+      const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      if (!w || !h) throw new Error('이미지 크기를 읽지 못했습니다');
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h);
+      cx.drawImage(img, 0, 0, w, h);
+      const out = await new Promise(res => c.toBlob(b => res(b), 'image/jpeg', 0.92));
+      try { c.width = 0; c.height = 0; } catch (e) { /* noop */ }
+      if (!out) throw new Error('이미지를 변환하지 못했습니다');
+      return out;
+    } finally {
+      try { URL.revokeObjectURL(url); } catch (e) { /* noop */ }
+    }
+  }
+
+  // { blob, type } — 실제 바이트 기준 형식
+  async function shareableImage(blob) {
+    const sniffed = await sniffImageType(blob);
+    if (sniffed) return { blob: blob, type: sniffed };
+    const declared = String((blob && blob.type) || '').toLowerCase();
+    if (PHOTO_MIME_EXT[declared]) return { blob: blob, type: declared };
+    return { blob: await canvasToJpeg(blob), type: 'image/jpeg' };
+  }
+
+  // 지금 보고 있는 사진의 원본(편집본) Blob. 이 기기에 원본이 없으면 썸네일/화면 이미지로 대체한다.
+  async function currentPhotoBlob(p) {
+    if (p && p.blob && p.blob.size) return p.blob;
+    if (p && p.thumb && /^data:/i.test(p.thumb)) return dataUrlToBlob(p.thumb);
+    const img = $('#photoViewImg');
+    const src = (img && img.getAttribute('src')) || '';
+    if (!src) return null;
+    if (/^data:/i.test(src)) return dataUrlToBlob(src);
+    try {
+      const res = await fetch(src);
+      if (res && res.ok) return await res.blob();
+    } catch (e) { /* noop */ }
+    return null;
+  }
+
+  // 파일 이름에 쓸 수 없는 문자를 지우고 길이를 줄인다
+  function fileSafePart(text, max) {
+    return String(text || '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/[\\/:*?"<>|]/g, ' ')
+      .replace(/[\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, max || 20)
+      .trim();
+  }
+
+  // 영수증_YYYYMMDD_상호.jpg (사진이 여러 장이면 _2, _3 …)
+  function photoShareName(reg, idx, type) {
+    const raw = String((reg && reg.date) || todayISO());
+    const ymd = raw.replace(/[^0-9]/g, '').slice(0, 8) || todayISO().replace(/[^0-9]/g, '');
+    const vendor = fileSafePart(reg && reg.vendor, 20);
+    const n = (Number(idx) || 0) + 1;
+    const ext = PHOTO_MIME_EXT[type] || 'jpg';
+    return '영수증_' + ymd + (vendor ? '_' + vendor : '') + (n > 1 ? '_' + n : '') + '.' + ext;
+  }
+
+  function canShareImageFile(file) {
+    try {
+      if (typeof File !== 'function') return false;
+      if (!navigator || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
+      return !!navigator.canShare({ files: [file] });
+    } catch (e) { return false; }
+  }
+
+  function isShareCancel(err) {
+    if (!err) return false;
+    return err.name === 'AbortError' || /abort|cancel/i.test(String(err.name || '') + ' ' + String(err.message || ''));
+  }
+
+  async function shareCurrentPhoto() {
+    if (photoShareBusy) return;
+    const reg = state.reg;
+    const idx = photoView.idx;
+    const p = reg && reg.photos && reg.photos[idx];
+    if (!p) return;
+    const btn = $('#photoViewSave');
+    photoShareBusy = true;
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+    try {
+      // iOS 는 누른 순간의 사용자 제스처 안에서 공유를 불러야 한다.
+      // 형식이 이미 분명한(캔버스·원본이 jpeg/png 로 밝힌) 사진은 기다리지 않고 바로 File 을 만든다.
+      let blob = null, type = '';
+      const declared = String((p && p.blob && p.blob.type) || '').toLowerCase();
+      if (p && p.blob && p.blob.size && PHOTO_MIME_EXT[declared]) {
+        blob = p.blob; type = declared;
+      } else {
+        const raw = await currentPhotoBlob(p);
+        if (!raw || !raw.size) throw new Error('이미지를 읽지 못했습니다');
+        const ready = await shareableImage(raw);
+        blob = ready.blob; type = ready.type;
+      }
+      const name = photoShareName(reg, idx, type);
+      const file = new File([blob], name, { type: type, lastModified: Date.now() });
+      if (canShareImageFile(file)) {
+        try {
+          await navigator.share({ files: [file], title: name });
+          return;
+        } catch (e) {
+          if (isShareCancel(e)) return;   // 사용자가 공유 시트를 그냥 닫은 경우 — 조용히 끝낸다
+          // 공유가 막히면(권한·제스처 만료 등) 아래 다운로드로 대체
+        }
+      }
+      downloadBlob(file, name);
+      toast('영수증 사진을 저장했습니다. · ' + name);
+    } catch (e) {
+      console.error('[CE] photo share', e);
+      toast('사진을 저장하지 못했습니다. 다시 시도해 주세요.');
+    } finally {
+      photoShareBusy = false;
+      if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
     }
   }
 
@@ -2336,6 +2510,7 @@
     toast, dialog, closeDialog, setRegItem, duplicateCandidates, applyFieldConfidence,
     renderLinesPreview, updatePagePlan, currentLines, checkBatchResume, persistRegistration,
     backup, askBackupPassword, doBackup, handleRestoreText, doRestore, renderLearning, renderLearnInfo,
-    openPhotoView, closePhotoView, editPhotoInView, addFiles
+    openPhotoView, closePhotoView, editPhotoInView, addFiles,
+    shareCurrentPhoto, photoShareName, shareableImage, dataUrlToBlob
   };
 })();

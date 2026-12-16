@@ -714,8 +714,15 @@ select{
   max-width:100%;max-height:100%;object-fit:contain;border-radius:14px;background:#fff;
   box-shadow:0 1px 2px rgba(16,24,40,.06), 0 20px 44px -24px rgba(16,24,40,.5)
 }
-.photo-view .sheet-footer .btn{min-height:50px}
+.photo-view .sheet-footer{gap:8px}
+.photo-view .sheet-footer .btn{min-height:50px;font-size:14.5px;padding:0 12px;gap:7px;white-space:nowrap;letter-spacing:-.4px}
+.photo-view .sheet-footer .btn.primary{flex:1.25}
 .photo-view .sheet-footer .ic{width:19px;height:19px}
+@media (max-width:360px){
+  .photo-view .sheet-footer{gap:6px;padding-left:10px;padding-right:10px}
+  .photo-view .sheet-footer .btn{font-size:13px;padding:0 8px;gap:5px;letter-spacing:-.5px}
+  .photo-view .sheet-footer .ic{width:17px;height:17px}
+}
 
 .crop-editor{
   position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;flex-direction:column;
