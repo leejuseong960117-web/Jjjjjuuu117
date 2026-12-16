@@ -196,6 +196,7 @@
     updateBackupNotice();
 
     const recent = rows.slice(0, 3);
+    hydrateThumbs(recent);
     const host = $('#homeRecent');
     if (!recent.length) {
       host.innerHTML = '<div class="empty"><strong>아직 등록된 지출이 없습니다</strong>영수증을 찍어 지출을 등록하면<br>품의서 금액이 자동으로 채워집니다.</div>';
@@ -250,6 +251,25 @@
     } catch (e) { b.hidden = true; }
   }
 
+  let thumbBusy = {};
+  /* 목록·홈에 보이는 기록 중 사진/썸네일이 비어 있는 것을 채운다(동기화로 받은 기록) */
+  function hydrateThumbs(rows) {
+    if (!Sync || !Sync.signedIn || !Sync.signedIn()) return;
+    const need = (rows || []).filter(r => r.status !== 'draft' && (r.photoPaths || []).length
+      && !(r.thumbs || []).filter(Boolean).length);
+    need.slice(0, 8).forEach(r => {
+      if (thumbBusy[r.id]) return;
+      thumbBusy[r.id] = 1;
+      Sync.hydrate(Object.assign({}, r)).then(rec => {
+        const src = rec && rec.thumbs && rec.thumbs[0];
+        if (!src) return;
+        document.querySelectorAll('.item[data-open-id="' + r.id + '"] .item-thumb').forEach(el => {
+          el.innerHTML = '<img src="' + src + '" alt="">';
+        });
+      }).catch(() => {}).then(() => { delete thumbBusy[r.id]; });
+    });
+  }
+
   function itemHtml(r) {
     const item = ITEM_BY_ID[r.itemId];
     const name = r.vendor || (item ? item.name : '지출');
@@ -302,6 +322,7 @@
     } else {
       host.innerHTML = rows.map(r => itemHtml(r)).join('');
       host.querySelectorAll('[data-open-id]').forEach(el => el.addEventListener('click', () => openRegister(el.dataset.openId)));
+      hydrateThumbs(rows);
     }
   }
 
@@ -377,12 +398,15 @@
     fillRegisterForm();
     $('#sheetRegister').hidden = false;
     document.body.style.overflow = 'hidden';
-    // 다른 기기에서 올린 사진이면, 이 기기로 내려받아 붙인다(처음 열 때만)
-    if (id && state.reg && !state.reg.photos.length && state.reg.photoPaths && state.reg.photoPaths.length && Sync) {
+    // 다른 기기에서 올린 사진이면 이 기기로 내려받아 붙인다(사진만 있고 썸네일이 없는 기록도 포함)
+    const needHydrate = id && state.reg && Sync && (state.reg.photoPaths || []).length &&
+      (!state.reg.photos.length || !state.reg.photos.some(p => p.thumb));
+    if (needHydrate) {
       Sync.hydrate(Object.assign({}, state.reg)).then(rec => {
         if (!rec || !rec.images || !rec.images.length) return;
         state.reg.photos = rec.images.map((blob, i) => ({ blob, thumb: (rec.thumbs || [])[i] || '' }));
         renderPhotos();
+        if (!state.reg.photos.some(p => p.thumb)) return;
         toast('다른 기기에서 올린 영수증 사진을 내려받았습니다.');
       });
     }
@@ -475,7 +499,14 @@
     host.querySelectorAll('[data-photo]').forEach(t => t.addEventListener('click', e => {
       if (e.target.closest('[data-del-photo]')) return;
       const p = r.photos[Number(t.dataset.photo)];
-      if (p) showImage(p.thumb);
+      if (!p) return;
+      if (p.blob) {
+        const u = URL.createObjectURL(p.blob);
+        showImage(u);
+        setTimeout(() => URL.revokeObjectURL(u), 60000);
+      } else if (p.thumb) {
+        showImage(p.thumb);
+      }
     }));
   }
 

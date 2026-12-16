@@ -304,32 +304,75 @@
     return { paths: paths, cloudPhotos: done };
   }
 
-  /** 다른 기기에서 올린 사진을 이 기기로 내려받아 붙인다(처음 열 때 1회) */
+  /** Storage에서 사진 1장을 내려받는다.
+      v2.1.4: 다건 서명 API(/{bucket} + paths[])가 이 프로젝트에서 실패하는 경우가 있어
+      인증 다운로드(authenticated, apikey + Bearer)를 먼저 쓰고, 안 되면 단건 서명으로 넘어간다. */
+  async function downloadPhoto(path) {
+    const clean = String(path || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    if (!clean) return null;
+    const token = (loadAuth() || {}).access_token;
+    if (!token) return null;
+    try {
+      const res = await fetch(CFG.url + '/storage/v1/object/authenticated/' + CFG.bucket + '/' + clean, {
+        headers: { apikey: CFG.key, Authorization: 'Bearer ' + token }
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob && blob.size) return blob;
+      }
+    } catch (e) { /* 단건 서명으로 재시도 */ }
+    try {
+      const s = await req('/storage/v1/object/sign/' + CFG.bucket + '/' + clean, { method: 'POST', body: { expiresIn: 300 } });
+      const signed = (s && (s.signedURL || s.signedUrl)) || '';
+      if (!signed) return null;
+      let url;
+      if (signed.indexOf('http') === 0) url = signed;
+      else if (signed.indexOf('/object/') === 0) url = CFG.url + '/storage/v1' + signed;
+      else url = CFG.url + (signed.charAt(0) === '/' ? '' : '/') + signed;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return (blob && blob.size) ? blob : null;
+    } catch (e) { return null; }
+  }
+
+  /** 다른 기기에서 올린 사진을 이 기기로 내려받아 붙인다(처음 열 때 1회)
+      · 사진(images)과 썸네일(thumbs)을 함께 만든다 — 썸네일이 없으면 목록·모달이 빈 칸으로 보인다.
+      · 사진은 있는데 썸네일만 없는 기록도 여기서 다시 만든다. */
   async function hydrate(rec) {
     if (!rec || !signedIn() || !navigator.onLine) return rec;
     const paths = rec.photoPaths || [];
-    if (!paths.length || (rec.images || []).length) return rec;
+    if (!paths.length) return rec;
+    const haveImgs = (rec.images || []).filter(Boolean).length;
+    const haveThumbs = (rec.thumbs || []).filter(Boolean).length;
+    if (haveImgs && haveThumbs >= haveImgs) return rec;
     try {
       await ensureToken();
-      const list = await req('/storage/v1/object/sign/' + CFG.bucket, {
-        method: 'POST', body: { expiresIn: 300, paths: paths }
-      });
-      const imgs = [];
-      for (const item of (list || [])) {
-        const signed = item.signedURL || item.signedUrl;
-        if (!signed) continue;
-        let url;
-        if (signed.indexOf('http') === 0) url = signed;
-        else if (signed.indexOf('/object/') === 0) url = CFG.url + '/storage/v1' + signed;
-        else url = CFG.url + (signed.charAt(0) === '/' ? '' : '/') + signed;
-        const res = await fetch(url);
-        if (res.ok) imgs.push(await res.blob());
+      const imgs = haveImgs ? (rec.images || []).slice() : [];
+      if (!haveImgs) {
+        for (const p of paths) {
+          const b = await downloadPhoto(p);
+          if (b) imgs.push(b);
+        }
       }
-      if (imgs.length) {
-        rec.images = imgs;
-        await Store.localPatch(rec.id, { images: imgs });
+      if (!imgs.length) return rec;
+      let thumbs = (rec.thumbs || []).slice();
+      const Ocr = window.CEOcr;
+      if (Ocr && Ocr.thumbnail) {
+        const made = await Promise.all(imgs.map((b, i) => {
+          if (thumbs[i]) return Promise.resolve(thumbs[i]);
+          return Ocr.thumbnail(b, 420).catch(() => '');
+        }));
+        if (made.filter(Boolean).length) thumbs = made;
       }
-    } catch (e) { /* 사진은 나중에 다시 시도 */ }
+      const patch = {};
+      if (!haveImgs) patch.images = imgs;
+      if (thumbs.filter(Boolean).length) patch.thumbs = thumbs;
+      if (Object.keys(patch).length) {
+        await Store.localPatch(rec.id, patch);
+        rec = Object.assign({}, rec, patch);
+      }
+    } catch (e) { /* 사진은 다음에 다시 시도 */ }
     return rec;
   }
 
