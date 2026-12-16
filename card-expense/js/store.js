@@ -540,11 +540,12 @@
   }
 
   function totals(rows) {
-    const sum = { 식대: 0, 유류대: 0, 기타: 0, all: 0 };
+    const sum = { '식대': 0, '유류대': 0, '숙박비': 0, '기타': 0, all: 0 };
+    const norm = (window.CE && window.CE.bucketOf) || (r => (r && r.bucket) || '기타');
     rows.forEach(r => {
       if (r.status === 'draft') return;
-      const b = sum[r.bucket] != null ? r.bucket : '기타';
-      sum[b] += Number(r.amount) || 0;
+      const b = norm(r);
+      sum[sum[b] != null ? b : '기타'] += Number(r.amount) || 0;
       sum.all += Number(r.amount) || 0;
     });
     return sum;

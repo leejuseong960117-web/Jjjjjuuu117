@@ -18,6 +18,8 @@
   .pg .xz{border-collapse:collapse;table-layout:fixed}
   .pg td{overflow:hidden;padding:0 2px;color:#000;font-family:"Malgun Gothic","Apple SD Gothic Neo","Pretendard","Noto Sans KR","Noto Sans CJK KR",sans-serif;line-height:1.2}
   .pg .dn{display:inline-block;min-width:100%}
+  .pg td.note-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
+  .pg td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
   @page{size:A4 portrait;margin:18mm 2mm 2mm 5.8mm}
   @media print{
     html,body{background:#fff!important}
@@ -52,6 +54,7 @@
     host.innerHTML = '<p style="padding:20px;font-size:15px">인쇄할 내용을 찾지 못했습니다. 앱에서 다시 시도해 주세요.</p>';
   } else {
     host.innerHTML = window.CEPrint.pagesBlockHtml(form);
+    if (window.CEPrint.prepareNotes) window.CEPrint.prepareNotes(host);
     pages = host.querySelectorAll('.pg').length;
     document.title = '정산품의서 ' + (form.ym || '') + (pages > 1 ? ' · ' + pages + '쪽' : '');
     setTimeout(function () { try { window.print(); } catch (e) {} }, 500);

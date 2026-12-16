@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const {
-    BUCKETS, ITEMS, ITEM_BY_ID, fmt, won, todayISO, monthOf, addMonths, monthLabel, monthLongLabel,
+    BUCKETS, ITEMS, ITEM_BY_ID, bucketOf, fmt, won, todayISO, monthOf, addMonths, monthLabel, monthLongLabel,
     lastDayISO, ddayText, isDueSoon, dateHuman, dateShort, uid, escapeHtml, bytesText
   } = window.CE;
   const Store = window.CEStore;
@@ -187,6 +187,7 @@
     $('#homeTotal').textContent = fmt(t.all);
     $('#homeSikdae').textContent = fmt(t['식대']);
     $('#homeYuryu').textContent = fmt(t['유류대']);
+    $('#homeSukbak').textContent = fmt(t['숙박비']);
     $('#homeGita').textContent = fmt(t['기타']);
     const dl = $('#homeDeadline');
     dl.textContent = ddayText(ym);
@@ -256,7 +257,7 @@
     const thumb = (r.thumbs && r.thumbs[0])
       ? `<img src="${r.thumbs[0]}" alt="">`
       : `<svg class="ic" width="24" height="24"><use href="#ic-photo"/></svg>`;
-    const tags = `<span class="tag ${r.status === 'draft' ? 'draft' : r.bucket}">${r.status === 'draft' ? '임시' : r.bucket}</span>`;
+    const tags = `<span class="tag ${r.status === 'draft' ? 'draft' : bucketOf(r)}">${r.status === 'draft' ? '임시' : bucketOf(r)}</span>`;
     return `<button class="item" type="button" data-open-id="${r.id}">
       <span class="item-thumb">${thumb}</span>
       <span class="item-main">
@@ -287,10 +288,10 @@
     const all = await Store.monthReceipts(ym, true);
     let rows = all;
     if (state.filter === 'draft') rows = rows.filter(r => r.status === 'draft');
-    else if (state.filter !== 'all') rows = rows.filter(r => r.status !== 'draft' && r.bucket === state.filter);
+    else if (state.filter !== 'all') rows = rows.filter(r => r.status !== 'draft' && bucketOf(r) === state.filter);
     if (state.query) {
       const q = state.query.toLowerCase();
-      rows = rows.filter(r => [r.vendor, r.memo, r.bucket, (ITEM_BY_ID[r.itemId] || {}).name, String(r.amount)].some(v => v && String(v).toLowerCase().indexOf(q) >= 0));
+      rows = rows.filter(r => [r.vendor, r.memo, bucketOf(r), (ITEM_BY_ID[r.itemId] || {}).name, String(r.amount)].some(v => v && String(v).toLowerCase().indexOf(q) >= 0));
     }
     const saved = rows.filter(r => r.status !== 'draft');
     const t = Store.totals(saved);
@@ -1107,10 +1108,11 @@
   }
 
   /* ================= 출력 ================= */
-  function defaultNote(lines, bucket) {
-    const nums = (lines || []).filter(l => (l.bucket || '기타') === bucket).map(l => '#' + l.no);
-    if (!nums.length) return '';
-    return '영수증 ' + nums.slice(0, 6).join('·') + (nums.length > 6 ? ' 외 ' + (nums.length - 6) + '장' : '') + ` (${nums.length}장)`;
+  /* v2.1.3: 비고는 사용자가 직접 적은 내용만 넣는다.
+     (예전에는 '영수증 #1·#4 외 3장 (7장)'을 자동으로 채워 칸을 넘치게 했다) */
+  function noteText(ov, bucket) {
+    const v = ov.notes && ov.notes[bucket];
+    return v == null ? '' : String(v).trim();
   }
 
   function buildForm() {
@@ -1119,9 +1121,10 @@
     const ov = Store.monthOverride(ym);
     const lines = state.apLines || [];
     const notes = {
-      '식대': ov.notes['식대'] || defaultNote(lines, '식대'),
-      '유류대': ov.notes['유류대'] || defaultNote(lines, '유류대'),
-      '기타': ov.notes['기타'] || defaultNote(lines, '기타')
+      '식대': noteText(ov, '식대'),
+      '유류대': noteText(ov, '유류대'),
+      '숙박비': noteText(ov, '숙박비'),
+      '기타': noteText(ov, '기타')
     };
     return {
       ym: ym,

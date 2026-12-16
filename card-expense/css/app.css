@@ -127,7 +127,7 @@ main{flex:1;padding:8px 16px calc(var(--tabbar-h) + var(--safe-b) + 30px);max-wi
 .hero-deadline .ic{color:#9AA0A8;width:15px;height:15px}
 .hero-deadline.due{color:var(--amber);font-weight:650}
 .hero-deadline.due .ic{color:#C98A24}
-.hero-split{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+.hero-split{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:16px}
 .hero-split>div{
   background:linear-gradient(180deg,#FFFFFF 0%,#FCFDFF 100%);
   border:1px solid var(--hairline);border-radius:14px;padding:10px 12px;
@@ -208,6 +208,7 @@ main{flex:1;padding:8px 16px calc(var(--tabbar-h) + var(--safe-b) + 30px);max-wi
 }
 .tag.식대{background:#FFF4E9;color:#A0510B}
 .tag.유류대{background:#EAF6EE;color:#13693A}
+.tag.숙박비{background:#EAF1FF;color:#1B4C8F}
 .tag.기타{background:#F0F1F6;color:#4A4D55}
 .tag.draft{background:#FFF7E3;color:#8A5A00}
 
@@ -416,6 +417,7 @@ select{
 .pi-map{font-size:10.5px;font-weight:750;border-radius:6px;padding:2px 6px;background:var(--fill);color:var(--secondary);flex:none}
 .pi-map.식대{background:#FFF4E9;color:#A0510B}
 .pi-map.유류대{background:#EAF6EE;color:#13693A}
+.pi-map.숙박비{background:#EAF1FF;color:#1B4C8F}
 .star-btn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:#B0B4BB;flex:none}
 .star-btn.on{color:var(--blue)}
 
@@ -546,6 +548,9 @@ select{
 .print-host .xz{background:#fff}
 .print-host .xz td{overflow:hidden;padding:0 2px;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;color:#000;line-height:1.2}
 .print-host .xz .dn{display:inline-block;min-width:100%}
+/* v2.1.3: 비고 칸은 칸 안에서만 줄바꿈하고, 어떤 경우에도 칸 밖으로 넘치지 않게 한다 */
+.print-host .xz td.note-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
+.print-host .xz td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
 
 /* ---------- print ---------- */
 #printArea{display:none}
@@ -559,6 +564,8 @@ select{
   #printArea .xz{border-collapse:collapse;table-layout:fixed}
   #printArea .xz td{overflow:hidden;padding:0 2px;color:#000;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;line-height:1.2}
   #printArea .xz .dn{display:inline-block;min-width:100%}
+  #printArea .xz td.note-cell{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;overflow:hidden;vertical-align:middle}
+  #printArea .xz td.note-cell .dn{display:block;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 @media (max-width:359px){

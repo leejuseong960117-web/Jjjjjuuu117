@@ -177,10 +177,10 @@ def inspect(rows):
             issues.append({'id': r['id'], 'kind': '월 불일치', 'detail': '%s vs %s' % (r['date'], r['month'])})
         if r['ocrConf'] and float(r['ocrConf']) < 0.5:
             issues.append({'id': r['id'], 'kind': 'OCR 신뢰도 낮음(%.0f%%)' % (float(r['ocrConf']) * 100), 'detail': r['vendor']})
-    totals = {'식대': 0, '유류대': 0, '기타': 0}
+    totals = {'식대': 0, '유류대': 0, '숙박비': 0, '기타': 0}
     for r in rows:
         if r['status'] == 'draft': continue
-        totals[r['bucket'] if r['bucket'] in totals else '기타'] += r['amount']
+        totals[bucket_of(r)] += r['amount']
     totals['all'] = sum(totals.values())
     return {
         'month': rows[0]['month'] if rows else None,
@@ -193,6 +193,45 @@ def inspect(rows):
 DETAIL_FIRST_ROW, DETAIL_LAST_ROW = 13, 20
 PER_PAGE = DETAIL_LAST_ROW - DETAIL_FIRST_ROW + 1
 ROW_STYLE = {'A': '39', 'G': '38', 'H': '38', 'I': '31', 'J': '31', 'K': '32'}
+SUM_ROW = 22            # v2.1.3: 숙박비 줄이 늘어 합계는 22행
+LODGE_INSERT_AT = 16    # 숙박비 줄을 끼울 자리
+
+def bucket_of(r):
+    """v2.1.3 4분류 — 예전에 '기타'로 저장된 숙박 기록(itemId=lodging)도 숙박비로 본다."""
+    b = r.get('bucket') or '기타'
+    if b and b != '기타': return b
+    return '숙박비' if (r.get('itemId') or '') == 'lodging' else '기타'
+
+def shift_rows_down(xml, start):
+    nums = [int(n) for n in re.findall(r'<row\b[^>]*?\br="(\d+)"', xml)]
+    last = max(nums) if nums else 0
+    for n in range(last, start - 1, -1):
+        xml = xml.replace('<row r="%d"' % n, '<row r="%d"' % (n + 1))
+        xml = re.sub(r'r="([A-Z]+)%d"' % n, lambda m: 'r="%s%d"' % (m.group(1), n + 1), xml)
+    return xml
+
+def insert_lodging_row(xml):
+    """원본 템플릿은 그대로 두고, 채울 때만 16행 아래를 한 줄 내려
+    13 식대 / 14 유류대 / 15 숙박비 / 16 기타(잡자재 구입 등) 4줄로 만든다."""
+    if '숙박비' in xml: return xml
+    xml = shift_rows_down(xml, LODGE_INSERT_AT)
+    xml = re.sub(r'<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/>',
+                 lambda m: '<mergeCell ref="%s%d:%s%d"/>' % (
+                     m.group(1), int(m.group(2)) + (1 if int(m.group(2)) >= LODGE_INSERT_AT else 0),
+                     m.group(3), int(m.group(4)) + (1 if int(m.group(4)) >= LODGE_INSERT_AT else 0)), xml)
+    xml = xml.replace('SUM(G12:H20)', 'SUM(G12:H21)')
+    xml = re.sub(r'(<dimension ref="A1:K)(\d+)("\/>)', lambda m: '%s%d%s' % (m.group(1), int(m.group(2)) + 1, m.group(3)), xml)
+    m15 = re.search(r'<row r="15"[\s\S]*?</row>', xml)
+    if not m15: return xml
+    row16 = m15.group(0).replace('<row r="15"', '<row r="16"')
+    row16 = re.sub(r'r="([A-Z]+)15"', lambda m: 'r="%s16"' % m.group(1), row16)
+    row16 = set_text(row16, 'A16', '- 기타(잡자재 구입 등)')
+    xml = set_text(xml, 'A15', '- 숙박비')
+    xml = set_text(xml, 'A17', '※ 증빙 영수증은 식대, 유류대, 숙박비, 기타 항목별로 구분하여 첨부')
+    xml = xml.replace('<row r="17"', row16 + '<row r="17"', 1)
+    xml = xml.replace('</mergeCells>', '<mergeCell ref="A16:F16"/><mergeCell ref="G16:H16"/><mergeCell ref="I16:K16"/></mergeCells>')
+    n = len(re.findall(r'<mergeCell ', xml))
+    return re.sub(r'<mergeCells count="\d+">', '<mergeCells count="%d">' % n, xml)
 
 def esc(t):
     return (str(t if t is not None else '').replace('&', '&amp;').replace('<', '&lt;')
@@ -247,8 +286,9 @@ def set_style(xml, ref, style):
     return pat.sub(lambda m: '<c r="%s"%s s="%s"%s>' % (ref, re.sub(r'\s*s="\d+"', '', m.group(1)), style, m.group(2)), xml, count=1)
 
 def split_note_row_merge(xml):
-    if '<mergeCell ref="A17:K17"/>' not in xml: return xml
-    xml = xml.replace('<mergeCell ref="A17:K17"/>', '<mergeCell ref="A17:F17"/><mergeCell ref="G17:H17"/><mergeCell ref="I17:K17"/>')
+    # 17행 안내 문구 병합 → 세부 내역에서는 3칸으로 (v2.1.3: 숙박비 줄이 늘어 18행)
+    if '<mergeCell ref="A18:K18"/>' not in xml: return xml
+    xml = xml.replace('<mergeCell ref="A18:K18"/>', '<mergeCell ref="A18:F18"/><mergeCell ref="G18:H18"/><mergeCell ref="I18:K18"/>')
     n = len(re.findall(r'<mergeCell ', xml))
     return re.sub(r'<mergeCells count="\d+">', '<mergeCells count="%d">' % n, xml)
 
@@ -284,9 +324,9 @@ def fill_page(xml, form, lines, page_index, page_count, grand):
             xml = set_text(xml, 'A%d' % row, '')
             xml = set_number(xml, 'G%d' % row, None)
             xml = set_text(xml, 'I%d' % row, '')
-    xml = set_text(xml, 'A21', '합   계' if page_count == 1 else '소   계')
-    xml = set_formula_value(xml, 'G21', sub)
-    xml = set_text(xml, 'I21', '' if page_count == 1 else '%d/%d쪽 · 전체 합계 %s원' % (page_index + 1, page_count, format(grand, ',')))
+    xml = set_text(xml, 'A%d' % SUM_ROW, '합   계' if page_count == 1 else '소   계')
+    xml = set_formula_value(xml, 'G%d' % SUM_ROW, sub)
+    xml = set_text(xml, 'I%d' % SUM_ROW, '' if page_count == 1 else '%d/%d쪽 · 전체 합계 %s원' % (page_index + 1, page_count, format(grand, ',')))
     return xml
 
 def clone_sheet_xml(xml):
@@ -314,7 +354,7 @@ def build_xlsx(form, outdir):
     pages = [lines[i:i + PER_PAGE] for i in range(0, len(lines), PER_PAGE)] or [[]]
     grand = sum(l['amount'] for l in lines)
     zin = zipfile.ZipFile(TEMPLATE, 'r')
-    base = zin.read('xl/worksheets/sheet1.xml').decode('utf-8')
+    base = insert_lodging_row(zin.read('xl/worksheets/sheet1.xml').decode('utf-8'))
     parts = {'files': {}, 'rels': None, 'workbook': None, 'contentTypes': None}
     parts['rels'] = zin.read('xl/_rels/workbook.xml.rels').decode('utf-8')
     parts['workbook'] = zin.read('xl/workbook.xml').decode('utf-8')
@@ -392,7 +432,7 @@ def build_pdf(form, outdir):
             c.drawString(W - 240, y - 10, '%d/%d쪽 · 전체 %s원' % (pi + 1, len(pages), format(grand, ',')))
         c.setFont(F, 7.5)
         yy = 120
-        for note in ['※ 증빙 영수증은 식대, 유류대, 기타 항목별로 구분하여 첨부',
+        for note in ['※ 증빙 영수증은 식대, 유류대, 숙박비, 기타 항목별로 구분하여 첨부',
                      '※ 각 항목의 영수증 합계금액과 정산품의서 기재 금액이 일치하는지 확인',
                      '※ 매월 사용분은 다음 달 첫 번째 주 금요일까지 작성 및 제출',
                      '※ 이 PDF는 피클이 확인·보관용으로 만든 사본입니다. 제출 정본은 앱 인쇄(엑셀) 경로를 쓰세요.']:
@@ -505,7 +545,7 @@ def form_of(rows, settings, ym, author=None, dept=None):
     for r in rows:
         if r['status'] == 'draft': continue
         n += 1
-        lines.append({'no': n, 'date': r['date'], 'vendor': r['vendor'] or '지출', 'bucket': r['bucket'], 'amount': r['amount']})
+        lines.append({'no': n, 'date': r['date'], 'vendor': r['vendor'] or '지출', 'bucket': bucket_of(r), 'amount': r['amount']})
     return {
         'ym': ym, 'author': author or settings.get('author') or '작성자',
         'dept': dept or settings.get('dept') or '서비스팀',

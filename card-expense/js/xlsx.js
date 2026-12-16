@@ -8,6 +8,76 @@
   const DETAIL_FIRST_ROW = 13;          // 12행은 원본 양식의 "N년 N월 정산" 줄
   const DETAIL_LAST_ROW = 20;
   const PER_PAGE = DETAIL_LAST_ROW - DETAIL_FIRST_ROW + 1;   // 8행/쪽
+  const SUM_ROW = 22;                   // v2.1.3: 숙박비 줄이 늘어 합계는 22행
+  const LODGE_INSERT_AT = 16;           // 숙박비 줄을 끼울 자리(원래 16행 = 첫 안내문구)
+
+  /* ---------------- v2.1.3: 양식에 '숙박비' 줄 끼워 넣기 --------------
+     원본 템플릿(template.xlsx)은 그대로 두고, 채울 때만 16행 아래를 한 줄씩 내려
+     13 식대 / 14 유류대 / 15 숙박비 / 16 기타(잡자재 구입 등) 4줄로 만든다.
+     · 행·셀 주소, 병합(I13:K13 …), 합계 수식, 차원(dimension)을 함께 옮긴다.
+     · 15행(기타) 서식을 복제해 16행을 만들고 → 15행은 '숙박비'로 이름만 바꾼다. */
+  function shiftRowsDown(xml, from) {
+    const nums = (xml.match(/<row\b[^>]*?\br="(\d+)"/g) || []).map(s => Number(s.match(/r="(\d+)"/)[1]));
+    const last = nums.length ? Math.max.apply(null, nums) : 0;
+    for (let n = last; n >= from; n--) {
+      xml = xml.split('<row r="' + n + '"').join('<row r="' + (n + 1) + '"');
+      xml = xml.replace(new RegExp('r="([A-Z]+)' + n + '"', 'g'), 'r="$1' + (n + 1) + '"');
+    }
+    return xml;
+  }
+
+  function insertLodgingRow(xml) {
+    if (xml.indexOf('숙박비') >= 0) return xml;                    // 이미 들어 있으면 그대로
+    xml = shiftRowsDown(xml, LODGE_INSERT_AT);
+    xml = xml.replace(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"\/>/g, (m, c1, r1, c2, r2) =>
+      '<mergeCell ref="' + c1 + (Number(r1) >= LODGE_INSERT_AT ? Number(r1) + 1 : Number(r1)) + ':' +
+      c2 + (Number(r2) >= LODGE_INSERT_AT ? Number(r2) + 1 : Number(r2)) + '"/>');
+    xml = xml.replace(/SUM\(G12:H20\)/g, 'SUM(G12:H21)');
+    xml = xml.replace(/(<dimension ref="A1:K)(\d+)("\/>)/, (m, a, n, b) => a + (Number(n) + 1) + b);
+
+    const row15 = (xml.match(/<row r="15"[\s\S]*?<\/row>/) || [])[0];
+    if (!row15) return xml;
+    let row16 = row15.replace('<row r="15"', '<row r="16"').replace(/r="([A-Z]+)15"/g, 'r="$1' + LODGE_INSERT_AT + '"');
+    row16 = setText(row16, 'A16', '- 기타(잡자재 구입 등)');
+    xml = setText(xml, 'A15', '- 숙박비');
+    xml = setText(xml, 'A17', '※ 증빙 영수증은 식대, 유류대, 숙박비, 기타 항목별로 구분하여 첨부');
+    xml = xml.replace('<row r="17"', () => row16 + '<row r="17"');
+
+    // 16행 병합(좌:내역 / 금액 / 비고)과 병합 개수
+    xml = xml.replace('</mergeCells>', '<mergeCell ref="A16:F16"/><mergeCell ref="G16:H16"/><mergeCell ref="I16:K16"/></mergeCells>');
+    const merges = (xml.match(/<mergeCell /g) || []).length;
+    xml = xml.replace(/<mergeCells count="\d+">/, '<mergeCells count="' + merges + '">');
+    return xml;
+  }
+
+  /* ---------------- 비고 칸 줄바꿈 서식 ----------------
+     원본 31번 서식(shrinkToFit)은 병합 칸에서 글자를 흘려버린다 → wrapText 서식을 하나 추가해 끼운다 */
+  function addWrapStyle(styles) {
+    const m = styles.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+    if (!m) return { styles: styles, index: null };
+    const xfs = m[2].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [];
+    const base = xfs[31] || '<xf numFmtId="0" fontId="7" fillId="0" borderId="16" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>';
+    let xf = base.replace(/<alignment[^>]*\/>/g, '').replace(/<\/xf>$/, '');
+    if (!/applyAlignment="1"/.test(xf)) xf = xf.replace(/^<xf /, '<xf applyAlignment="1" ');
+    xf += '<alignment horizontal="left" vertical="center" wrapText="1"/></xf>';
+    const index = xfs.length;
+    const next = styles.replace(m[0], '<cellXfs count="' + (index + 1) + '">' + m[2] + xf + '</cellXfs>');
+    return { styles: next, index: index };
+  }
+
+  /** 비고 글자 길이에 맞춰 그 줄의 높이를 늘린다(줄임·넘침 없이 두 줄 이상 보이게) */
+  function fitRowHeight(xml, row, text) {
+    const chars = String(text || '').length;
+    const lines = Math.max(1, Math.ceil(chars / 11));            // 병합 I:K 폭 ≈ 한글 11자
+    if (lines <= 1) return xml;
+    const ht = Math.min(120, lines * 15).toFixed(2);
+    const re = new RegExp('<row r="' + row + '"([^>]*?)(/?)>');
+    return xml.replace(re, (mm, attrs, close) => {
+      let a = attrs.replace(/\s*ht="[^"]*"/, '');
+      a = ' ht="' + ht + '"' + a;
+      return '<row r="' + row + '"' + a + (close || '') + '>';
+    });
+  }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -100,24 +170,33 @@
     return xml;
   }
 
-  /* ---------------- 요약(3분류) 모드 ---------------- */
-  function fillSummary(xml, form) {
+  /* ---------------- 요약(4분류) 모드 ---------------- */
+  function fillSummary(xml, form, wrapStyle) {
     const amounts = form.amounts || {};
     xml = setNumber(xml, 'G13', Number(amounts['식대'] || 0));
     xml = setNumber(xml, 'G14', Number(amounts['유류대'] || 0));
-    xml = setNumber(xml, 'G15', Number(amounts['기타'] || 0));
+    xml = setNumber(xml, 'G15', Number(amounts['숙박비'] || 0));
+    xml = setNumber(xml, 'G16', Number(amounts['기타'] || 0));
 
     const notes = form.notes || {};
     xml = setText(xml, 'I12', '');
     xml = setText(xml, 'I13', notes['식대'] || '');
     xml = setText(xml, 'I14', notes['유류대'] || '');
-    xml = setText(xml, 'I15', notes['기타'] || '');
+    xml = setText(xml, 'I15', notes['숙박비'] || '');
+    xml = setText(xml, 'I16', notes['기타'] || '');
+
+    // 비고 칸은 wrapText 서식으로 바꾸고, 긴 비고는 그 줄만 높여 준다(칸 밖으로 넘지 않게)
+    if (wrapStyle != null) {
+      ['I12', 'I13', 'I14', 'I15', 'I16'].forEach(ref => { xml = setStyle(xml, ref, wrapStyle); });
+    }
+    [['13', notes['식대']], ['14', notes['유류대']], ['15', notes['숙박비']], ['16', notes['기타']]]
+      .forEach(pair => { xml = fitRowHeight(xml, pair[0], pair[1]); });
 
     const total = Number(form.total != null ? form.total
-      : (Number(amounts['식대'] || 0) + Number(amounts['유류대'] || 0) + Number(amounts['기타'] || 0)));
-    // 합계 셀: =SUM(G12:H20) 수식 유지 + 현재 값 캐시 (엑셀에서 수정 시 자동 재계산)
-    xml = setFormulaValue(xml, 'G21', total);
-    xml = setText(xml, 'I21', '');
+      : (Number(amounts['식대'] || 0) + Number(amounts['유류대'] || 0) + Number(amounts['숙박비'] || 0) + Number(amounts['기타'] || 0)));
+    // 합계 셀: =SUM(G12:H21) 수식 유지 + 현재 값 캐시 (엑셀에서 수정 시 자동 재계산)
+    xml = setFormulaValue(xml, 'G' + SUM_ROW, total);
+    xml = setText(xml, 'I' + SUM_ROW, '');
     return xml;
   }
 
@@ -127,9 +206,10 @@
   function splitNoteRowMerge(xml) {
     // 원본 양식의 17행 안내 문구는 A17:K17 한 칸으로 병합돼 있다. 세부 내역으로 쓸 때는
     // 다른 행과 같은 3칸(A:F / G:H / I:K)으로 나눠 금액·비고를 쓸 수 있게 한다.
-    if (xml.indexOf('<mergeCell ref="A17:K17"/>') < 0) return xml;
-    xml = xml.replace('<mergeCell ref="A17:K17"/>',
-      '<mergeCell ref="A17:F17"/><mergeCell ref="G17:H17"/><mergeCell ref="I17:K17"/>');
+    // (v2.1.3: 숙박비 줄이 늘어 그 행은 18행이 됐다)
+    if (xml.indexOf('<mergeCell ref="A18:K18"/>') < 0) return xml;
+    xml = xml.replace('<mergeCell ref="A18:K18"/>',
+      '<mergeCell ref="A18:F18"/><mergeCell ref="G18:H18"/><mergeCell ref="I18:K18"/>');
     const n = (xml.match(/<mergeCell /g) || []).length;
     return xml.replace(/<mergeCells count="\d+">/, '<mergeCells count="' + n + '">');
   }
@@ -155,9 +235,9 @@
         xml = setText(xml, 'I' + row, '');
       }
     }
-    xml = setText(xml, 'A21', pageCount > 1 ? '소   계' : '합   계');
-    xml = setFormulaValue(xml, 'G21', subtotal);
-    xml = setText(xml, 'I21', pageCount > 1 ? `${pageIndex + 1}/${pageCount}쪽 · 전체 합계 ${fmt(grandTotal)}원` : '');
+    xml = setText(xml, 'A' + SUM_ROW, pageCount > 1 ? '소   계' : '합   계');
+    xml = setFormulaValue(xml, 'G' + SUM_ROW, subtotal);
+    xml = setText(xml, 'I' + SUM_ROW, pageCount > 1 ? `${pageIndex + 1}/${pageCount}쪽 · 전체 합계 ${fmt(grandTotal)}원` : '');
     return xml;
   }
 
@@ -270,7 +350,17 @@
   async function buildXlsx(form) {
     if (typeof JSZip === 'undefined') throw new Error('압축 라이브러리를 불러오지 못했습니다.');
     const zip = await JSZip.loadAsync(b64ToBytes(window.CE_TEMPLATE_B64));
-    const base = await zip.file('xl/worksheets/sheet1.xml').async('string');
+    // v2.1.3: 원본 템플릿에 '숙박비' 줄을 끼워 4분류(식대·유류대·숙박비·기타) 양식으로 만든다
+    const base = insertLodgingRow(await zip.file('xl/worksheets/sheet1.xml').async('string'));
+    const styles = await zip.file('xl/styles.xml').async('string');
+    const wrap = addWrapStyle(styles);
+    if (wrap.index != null && wrap.styles !== styles) zip.file('xl/styles.xml', wrap.styles);
+    // 계산 체인 참조도 합계줄(21→22)으로 따라 옮긴다
+    const chain = zip.file('xl/calcChain.xml');
+    if (chain) {
+      const s = await chain.async('string');
+      zip.file('xl/calcChain.xml', s.replace(/r="G21"/g, 'r="G' + SUM_ROW + '"'));
+    }
     const lines = Array.isArray(form.lines) ? form.lines : [];
     const detail = !!form.detail && lines.length > 0;
 
@@ -299,7 +389,7 @@
         zip.file('[Content_Types].xml', parts.contentTypes);
       }
     } else {
-      zip.file('xl/worksheets/sheet1.xml', fillSummary(fillHeader(base, form), form));
+      zip.file('xl/worksheets/sheet1.xml', fillSummary(fillHeader(base, form), form, wrap.index));
     }
 
     // 영수증 정리표(체크용) 시트
@@ -349,5 +439,5 @@
     return { pages, perPage: PER_PAGE, checklist: checklistPages, total: pages + checklistPages };
   }
 
-  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue };
+  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle };
 })();

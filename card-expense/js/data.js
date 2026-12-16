@@ -2,8 +2,8 @@
 (function () {
   'use strict';
 
-  // 품의서 3대 분류
-  const BUCKETS = ['식대', '유류대', '기타'];
+  // 품의서 분류 (v2.1.3: 숙박비를 4번째 정식 항목으로 추가)
+  const BUCKETS = ['식대', '유류대', '숙박비', '기타'];
 
   // 카텍스 스타일 세부 지출 항목 (parent = 카텍스 상위 구분, bucket = 품의서 분류)
   const ITEMS = [
@@ -11,7 +11,7 @@
     { id: 'fuel',    name: '유류비',      parent: '일반 지출 - 차량유지비', bucket: '유류대', tab: 'general', keywords: ['주유','휘발유','경유','디젤','lpg','주유소','엔크린','칼텍스','s-oil','오일','세차','충전소','리터','ℓ'] },
     { id: 'toll',    name: '통행료',      parent: '일반 지출 - 차량유지비', bucket: '기타',   tab: 'general', keywords: ['통행료','하이패스','톨게이트','고속도로','요금소'] },
     { id: 'parking', name: '주차비',      parent: '일반 지출 - 여비교통비', bucket: '기타',   tab: 'general', keywords: ['주차','주차장','파킹','정산소'] },
-    { id: 'lodging', name: '숙박비',      parent: '일반 지출 - 여비교통비', bucket: '기타',   tab: 'general', keywords: ['숙박','호텔','모텔','펜션','리조트','게스트하우스','민박'] },
+    { id: 'lodging', name: '숙박비',      parent: '일반 지출 - 여비교통비', bucket: '숙박비', tab: 'general', keywords: ['숙박','호텔','모텔','펜션','리조트','게스트하우스','민박'] },
     { id: 'transit', name: '대중교통비',  parent: '일반 지출 - 여비교통비', bucket: '기타',   tab: 'general', keywords: ['지하철','버스','기차','ktx','srt','택시','카카오t','티머니','교통카드','철도'] },
     { id: 'supply',  name: '소모품비',    parent: '일반 지출 - 소모품비',   bucket: '기타',   tab: 'general', keywords: ['철물','공구','문구','다이소','마트','부품','케이블','테이프','배터리','소모품','잡자재','전선','드라이버'] },
     { id: 'etc',     name: '잡비',        parent: '일반 지출 - 잡비',       bucket: '기타',   tab: 'general', keywords: ['잡비','기타'] },
@@ -19,6 +19,16 @@
   ];
 
   const ITEM_BY_ID = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+
+  /* 저장된 지출의 분류 — v2.1.2 이전에 숙박은 '기타'로 저장돼 있다.
+     항목(itemId)이 숙박이면 숙박비로 집계해, 이미 등록된 기록도 새 4분류에 맞춰 보이게 한다. */
+  function bucketOf(r) {
+    if (!r) return '기타';
+    const b = r.bucket;
+    if (b && b !== '기타') return b;
+    if ((r.itemId || '') === 'lodging') return '숙박비';
+    return b || '기타';
+  }
 
   // 카드사/브랜드 등 분류와 무관한 흔한 결제 문구
   const NOISE = ['승인','카드','결제','사업자','대표','전화','tel','영수증','합계','부가세','과세','면세','일시','거래','번호','금액','품명','수량','단가'];
@@ -122,7 +132,7 @@
       id: r.id,
       date: r.date || '',
       vendor: r.vendor || '',
-      bucket: r.bucket || '기타',
+      bucket: bucketOf(r),
       itemId: r.itemId || '',
       amount: Number(r.amount) || 0,
       memo: r.memo || '',
@@ -142,8 +152,8 @@
   }
 
   window.CE = {
-    VERSION: '2.1.0',
-    BUCKETS, ITEMS, ITEM_BY_ID, NOISE,
+    VERSION: '2.1.3',
+    BUCKETS, ITEMS, ITEM_BY_ID, NOISE, bucketOf,
     sortForSheet, numberedLines, lineLabel, chunk,
     fmt, won, pad2, todayISO, monthOf, addMonths, monthLabel, monthLongLabel, lastDayISO, daysInMonth,
     deadlineOf, deadlineText, ddayText, isDueSoon, dateHuman, dateShort, excelSerial, parseLooseDate,

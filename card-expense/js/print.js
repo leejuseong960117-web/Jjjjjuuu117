@@ -25,21 +25,87 @@
       monthText: monthLongLabel(form.ym),
       sikdae: fmt(a['식대'] || 0),
       yuryu: fmt(a['유류대'] || 0),
+      sukbak: fmt(a['숙박비'] || 0),
       gita: fmt(a['기타'] || 0),
-      total: fmt(form.total != null ? form.total : (Number(a['식대'] || 0) + Number(a['유류대'] || 0) + Number(a['기타'] || 0))),
+      total: fmt(form.total != null ? form.total : (Number(a['식대'] || 0) + Number(a['유류대'] || 0) + Number(a['숙박비'] || 0) + Number(a['기타'] || 0))),
       note12: n['__month'] || '',
       note13: n['식대'] || '',
       note14: n['유류대'] || '',
-      note15: n['기타'] || ''
+      note15: n['숙박비'] || '',
+      note16: n['기타'] || ''
     };
+  }
+
+  /* ---- v2.1.3: 일반지출 양식에 '숙박비' 줄을 끼워 넣는다 ----
+     13행 식대 · 14행 유류대 · 15행 숙박비 · 16행 기타(잡자재 구입 등)
+     원본 양식(print-template.js)은 건드리지 않고, 렌더할 때 식대 줄을 복제해 기타 줄 앞에 넣는다.
+     (복제라서 병합·테두리·폰트·행 높이가 원본 그대로다) */
+  function ensureLodgingRow(table) {
+    if (!table || table.getAttribute('data-lodging') === '1') return table;
+    const trs = table.querySelectorAll('tbody > tr');
+    const gitaRow = trs[14];            // 원본 15행 = 기타(잡자재 구입 등)
+    const mealRow = trs[12];            // 원본 13행 = 식대 (같은 블록 중간 줄 서식)
+    if (!gitaRow || !mealRow || gitaRow.children.length < 3 || mealRow.children.length < 3) return table;
+    const row = mealRow.cloneNode(true);
+    setCell(row.children[0], '- 숙박비');
+    if (row.children[1]) row.children[1].innerHTML = '<span class="dn n" data-k="sukbak"></span>';
+    if (row.children[2]) row.children[2].innerHTML = '<span class="dn" data-k="note15"></span>';
+    if (gitaRow.children[2]) gitaRow.children[2].innerHTML = '<span class="dn" data-k="note16"></span>';
+    gitaRow.parentNode.insertBefore(row, gitaRow);
+    // 안내 문구도 4분류에 맞춘다(원본 양식 파일은 그대로 둔다)
+    Array.prototype.forEach.call(table.querySelectorAll('tbody > tr'), tr => {
+      const c = tr.children[0];
+      if (c && c.textContent.indexOf('※ 증빙 영수증은') >= 0) {
+        c.textContent = '※ 증빙 영수증은 식대, 유류대, 숙박비, 기타 항목별로 구분하여 첨부';
+      }
+    });
+    table.setAttribute('data-lodging', '1');
+    return table;
   }
 
   function fillHtml(form) {
     const v = values(form);
-    return window.CE_PRINT_HTML.replace(/<span class="dn[^"]*" data-k="([a-zA-Z0-9_]+)"><\/span>/g, (m, key) => {
-      const text = v[key] != null ? v[key] : '';
-      return '<span class="dn">' + escapeHtml(text) + '</span>';
+    const table = ensureLodgingRow(templateTable());
+    table.querySelectorAll('[data-k]').forEach(el => {
+      const k = el.getAttribute('data-k');
+      el.textContent = v[k] != null ? v[k] : '';
     });
+    /* 영수증 번호를 자동으로 넣지 않는다 — 비고는 사용자가 적은 글만 */
+    const box = document.createElement('div');
+    box.appendChild(table);
+    return box.innerHTML;
+  }
+
+  /* ---- 비고 칸(I12:K12·I13:K13·I14:K14·I15:K15)이 칸 밖으로 넘치지 않게 ----
+     원본 서식은 비고 칸이 white-space:nowrap 이라 긴 문구가 옆 칸·표 밖으로 흘러나간다.
+     칸 안에서만 줄바꿈하고, 어떤 경우에도 셀 경계를 넘지 않도록 overflow도 함께 잠근다. */
+  const NOTE_KEYS = ['note12', 'note13', 'note14', 'note15', 'note16'];
+
+  function wrapNoteCell(td) {
+    if (!td) return;
+    td.classList.add('note-cell');
+    td.style.whiteSpace = 'normal';
+    td.style.wordBreak = 'keep-all';
+    td.style.overflowWrap = 'anywhere';
+    td.style.overflow = 'hidden';
+    td.style.verticalAlign = 'middle';
+    Array.prototype.forEach.call(td.querySelectorAll('.dn'), sp => {
+      sp.style.display = 'block';
+      sp.style.minWidth = '0';
+      sp.style.whiteSpace = 'normal';
+      sp.style.wordBreak = 'keep-all';
+      sp.style.overflowWrap = 'anywhere';
+    });
+  }
+
+  /** 렌더된 미리보기·인쇄 문서의 비고 칸을 칸 안 줄바꿈 서식으로 바꾼다 */
+  function prepareNotes(root) {
+    if (!root) return root;
+    NOTE_KEYS.forEach(key => {
+      (root.querySelectorAll ? root.querySelectorAll('[data-k="' + key + '"]') : [])
+        .forEach(sp => wrapNoteCell(sp.closest('td')));
+    });
+    return root;
   }
 
   /* ---- 세부 모드: 원본 양식 표를 복제해 12~20행을 영수증 줄로 채운다 ---- */
@@ -48,7 +114,6 @@
     box.innerHTML = window.CE_PRINT_HTML;
     return box.querySelector('table');
   }
-
   function setCell(cell, text) {
     if (!cell) return;
     cell.textContent = text == null ? '' : String(text);
@@ -65,7 +130,7 @@
 
   function detailPageHtml(form, lines, pageIndex, pageCount, grandTotal) {
     const v = values(form);
-    const table = templateTable();
+    const table = ensureLodgingRow(templateTable());
     table.querySelectorAll('[data-k]').forEach(el => {
       const k = el.getAttribute('data-k');
       el.textContent = v[k] != null ? v[k] : '';
@@ -106,12 +171,14 @@
         setCell(tr.children[2], '');
       }
     }
-    const r21 = trs[20];
+    const r21 = trs[21];   // v2.1.3: 숙박비 줄이 늘어 합계는 22행
     if (r21) {
       setCell(r21.children[0], pageCount > 1 ? '소   계' : '합   계');
       setCell(r21.children[1], fmt(subtotal));
       setCell(r21.children[2], pageCount > 1 ? `${pageIndex + 1}/${pageCount}쪽 · 전체 합계 ${fmt(grandTotal)}원` : '');
     }
+    // 비고·분류 칸도 칸 밖으로 넘치지 않게 한다(세부 모드는 3번째 칸이 비고 자리)
+    trs.forEach((tr, i) => { if (i >= 11 && tr.children[2]) wrapNoteCell(tr.children[2]); });
     return table.outerHTML;
   }
 
@@ -189,6 +256,7 @@
 
   function render(container, form) {
     container.innerHTML = pagesBlockHtml(form);
+    prepareNotes(container);
     fit(container);
   }
 
@@ -214,6 +282,7 @@
     lastForm = form;
     const area = document.getElementById('printArea');
     area.innerHTML = pagesBlockHtml(form);
+    prepareNotes(area);
     // 인쇄 레이아웃이 반영될 시간을 준 뒤 인쇄 대화상자를 연다
     requestAnimationFrame(() => {
       setTimeout(() => {
@@ -228,5 +297,5 @@
     return './print.html?d=' + encodeURIComponent(b64);
   }
 
-  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, values, makePrintUrl, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, values, makePrintUrl, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
 })();
