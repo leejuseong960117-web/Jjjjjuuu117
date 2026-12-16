@@ -850,7 +850,7 @@
         }
       }
       downloadBlob(file, name);
-      toast('영수증 사진을 저장했습니다. · ' + name);
+      toast('영수증 사진을 저장했습니다.');
     } catch (e) {
       console.error('[CE] photo share', e);
       toast('사진을 저장하지 못했습니다. 다시 시도해 주세요.');
