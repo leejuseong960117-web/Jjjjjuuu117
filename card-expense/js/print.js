@@ -3,7 +3,9 @@
    v2.1.5: ① ※ 안내 행이 내역 칸(금액 칸 경계선)을 넘지 않게 3칸으로 나눠 칸 안에서 줄바꿈
            ② 0.6px hair 테두리가 축소 미리보기에서 사라지지 않게 배율에 맞춰 두께를 보정
    v2.1.8: 인쇄용 페이지 주소를 ?query 대신 #hash(UTF-8 base64url) + localStorage 로 넘긴다
-           → 대용량 데이터가 서버로 가 GitHub Pages 414(URI Too Long)가 나던 문제를 없앤다 */
+           → 대용량 데이터가 서버로 가 GitHub Pages 414(URI Too Long)가 나던 문제를 없앤다
+   v2.1.9: 영수증 정리표 마지막 쪽 '전체 합계 (N건)' 의 N 을 전체 영수증 건수로 고친다
+           임시 인쇄 데이터(ce_print_*) 만료(24시간)·개수 정리 규칙 추가 */
 (function () {
   'use strict';
   const { fmt, dateHuman, parseLooseDate, monthLongLabel, escapeHtml, chunk, lineLabel } = window.CE;
@@ -288,6 +290,8 @@
   function checklistTableHtml(form, lines, opts) {
     opts = opts || {};
     const pageTotal = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    /* v2.1.9: '전체 합계 (N건)' 의 N 은 이 쪽 줄 수가 아니라 영수증 전체 건수 */
+    const totalCount = opts.totalCount != null ? Number(opts.totalCount) : lines.length;
     const td = 'border:1px solid #000;padding:3px 4px;font-size:11px';
     const th = 'border:1px solid #000;padding:4px;font-size:11.5px;font-weight:700;text-align:center;background:#F2F2F2';
     const rows = lines.map(l => `<tr>
@@ -309,7 +313,7 @@
       <td style="${td};padding:4px"></td>
       <td style="${td};padding:4px"></td>
     </tr>` + (opts.grandTotal != null ? `<tr>
-      <td colspan="4" style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:right">전체 합계 (${lines.length}건)</td>
+      <td colspan="4" style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:right">전체 합계 (${totalCount}건)</td>
       <td style="${td};padding:4px;font-size:11.5px;font-weight:700;text-align:right">${fmt(opts.grandTotal)}</td>
       <td style="${td};padding:4px"></td>
       <td style="${td};padding:4px"></td>
@@ -332,6 +336,7 @@
     const grand = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
     return pages.map((pageLines, i) => checklistTableHtml(form, pageLines, {
       pageIndex: i, pageCount: pages.length,
+      totalCount: lines.length,
       grandTotal: i === pages.length - 1 ? grand : null
     }));
   }
@@ -401,6 +406,9 @@
   const PRINT_STORE_PREFIX = 'ce_print_';
   const PRINT_HASH_MAX = 60000;   // hash 에 직접 싣는 base64url 최대 길이(넘으면 localStorage 키만)
   const PRINT_STORE_KEEP = 4;     // localStorage 에 남겨 둘 최근 인쇄 데이터 수
+  const PRINT_STORE_TTL = 24 * 60 * 60 * 1000;   // v2.1.9: 임시 인쇄 데이터 만료(24시간)
+  let printSeq = 0;
+  let lastStoreStatus = { stored: false, reason: '' };
 
   function b64UrlEncodeJson(value) {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
@@ -421,28 +429,78 @@
     return JSON.parse(new TextDecoder().decode(bytes));
   }
 
-  function prunePrintStore(keepKey) {
+  /* ---- v2.1.9: 임시 인쇄 데이터(ce_print_*) 정리 규칙 ----
+     키 모양: ce_print_<저장시각 base36>_<순번><난수>. 키에 저장 시각이 들어 있어 본문을 파싱하지 않아도 된다.
+     · 24시간이 지났거나 시각을 읽을 수 없는 키는 지운다(만료).
+     · 최근 PRINT_STORE_KEEP 건만 남기고 오래된 것부터 지운다. */
+  function printKeyTime(key) {
+    const rest = String(key || '').slice(PRINT_STORE_PREFIX.length);
+    const head = rest.split('_')[0] || '';
+    if (!/^[0-9a-z]+$/i.test(head)) return 0;
+    const t = parseInt(head, 36);
+    return (t > 1500000000000 && t < 4102444800000) ? t : 0;   // 2017~2100년 사이 값만 시각으로 인정
+  }
+
+  function prunePrintStore(keepKey, opts) {
+    opts = opts || {};
+    const max = opts.max != null ? Math.max(0, Number(opts.max) || 0) : PRINT_STORE_KEEP;
+    const ttl = opts.ttl != null ? Number(opts.ttl) : PRINT_STORE_TTL;
+    const now = Date.now();
     try {
+      /* localStorage 는 지우는 도중 index 가 밀리므로, 먼저 키 목록을 모두 읽고 나서 지운다 */
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k && k.indexOf(PRINT_STORE_PREFIX) === 0 && k !== keepKey) keys.push(k);
       }
-      keys.sort();
-      while (keys.length > PRINT_STORE_KEEP - 1) {
-        const old = keys.shift();
-        try { localStorage.removeItem(old); } catch (e) { /* noop */ }
+      const fresh = [];
+      keys.forEach(k => {
+        const t = printKeyTime(k);
+        if (!t || now - t > ttl) {
+          try { localStorage.removeItem(k); } catch (e) { /* noop */ }
+          return;
+        }
+        fresh.push({ key: k, t: t });
+      });
+      fresh.sort((a, b) => (a.t - b.t) || (a.key < b.key ? -1 : (a.key > b.key ? 1 : 0)));
+      const room = Math.max(0, max - (keepKey ? 1 : 0));
+      while (fresh.length > room) {
+        const old = fresh.shift();
+        try { localStorage.removeItem(old.key); } catch (e) { /* noop */ }
       }
     } catch (e) { /* noop */ }
   }
 
-  function storePrintForm(form) {
+  /** print.html 로드 직후·앱 시작 시 부르는 정리. keepKey 는 남길 키, removeKey 는 바로 지울 키 */
+  function cleanupPrintStore(opts) {
+    opts = opts || {};
     try {
-      const key = PRINT_STORE_PREFIX + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
-      localStorage.setItem(key, JSON.stringify(form));
+      if (opts.removeKey) {
+        const rk = String(opts.removeKey);
+        if (rk.indexOf(PRINT_STORE_PREFIX) === 0) { try { localStorage.removeItem(rk); } catch (e) { /* noop */ } }
+      }
+      prunePrintStore(opts.keepKey || '', opts);
+    } catch (e) { /* noop */ }
+  }
+
+  function storePrintForm(form) {
+    lastStoreStatus = { stored: false, reason: '' };
+    try {
+      const key = PRINT_STORE_PREFIX + Date.now().toString(36) + '_' + (printSeq++).toString(36) + Math.random().toString(36).slice(2, 4);
+      const body = JSON.stringify(form);
+      try {
+        prunePrintStore('');
+        localStorage.setItem(key, body);
+      } catch (e1) {
+        // 저장 공간 부족(QuotaExceededError) 등: 지난 임시 데이터를 모두 비우고 한 번 더 시도한다
+        try { prunePrintStore('', { max: 0 }); } catch (e2) { /* noop */ }
+        localStorage.setItem(key, body);
+      }
       prunePrintStore(key);
+      lastStoreStatus = { stored: true, reason: '' };
       return key;
     } catch (e) {
+      lastStoreStatus = { stored: false, reason: (e && e.name) || 'error' };
       return '';
     }
   }
@@ -461,20 +519,20 @@
   /** print.html 이 주소·저장소에서 폼 데이터를 읽는다(#hash → #k localStorage → 예전 ?d=) */
   function readPrintForm() {
     let form = null, source = '';
+    let storeKey = '';
     try {
       const h = new URLSearchParams(String(location.hash || '').replace(/^#/, ''));
       const d = h.get('d');
       if (d) {
         try { form = b64UrlDecodeJson(d); source = 'hash'; } catch (e) { form = null; }
       }
-      if (!form) {
-        const k = h.get('k') || '';
-        if (k && k.indexOf(PRINT_STORE_PREFIX) === 0) {
-          try {
-            const raw = localStorage.getItem(k);
-            if (raw) { form = JSON.parse(raw); source = 'store'; }
-          } catch (e) { form = null; }
-        }
+      const k = h.get('k') || '';
+      if (k && k.indexOf(PRINT_STORE_PREFIX) === 0) storeKey = k;
+      if (!form && storeKey) {
+        try {
+          const raw = localStorage.getItem(storeKey);
+          if (raw) { form = JSON.parse(raw); source = 'store'; }
+        } catch (e) { form = null; }
       }
       if (!form) {
         // v2.1.7 이전에 만들어진 ?d= 주소도 계속 열린다
@@ -484,8 +542,8 @@
         }
       }
     } catch (e) { form = null; }
-    return { form: form, source: source };
+    return { form: form, source: source, storeKey: storeKey };
   }
 
-  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, makePrintUrl, readPrintForm, b64UrlEncodeJson, b64UrlDecodeJson, PRINT_STORE_PREFIX, PER_PAGE, CHECK_PER_PAGE, get last() { return lastForm; } };
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, makePrintUrl, readPrintForm, cleanupPrintStore, printKeyTime, b64UrlEncodeJson, b64UrlDecodeJson, PRINT_STORE_PREFIX, PRINT_STORE_KEEP, PRINT_STORE_TTL, PER_PAGE, CHECK_PER_PAGE, get lastStoreStatus() { return lastStoreStatus; }, get last() { return lastForm; } };
 })();

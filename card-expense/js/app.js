@@ -72,6 +72,8 @@
     fillSettingsInputs();
     applyDeptSelect($('#apDept'), settings.dept);
     fillApprovalDefaults();
+    /* v2.1.9: 지난 임시 인쇄 데이터(ce_print_*) 중 24시간 지난 것·오래된 것을 정리 */
+    if (Print && Print.cleanupPrintStore) { try { Print.cleanupPrintStore(); } catch (e) { /* noop */ } }
 
     if (settings.pinEnabled && settings.pin) {
       showLock();
@@ -1317,32 +1319,47 @@
     });
     if ($('#btnSavePdf')) $('#btnSavePdf').addEventListener('click', () => savePdfFile());
     $('#btnPrintWindow').addEventListener('click', () => {
-      /* v2.1.8: 데이터는 ?query 가 아니라 #hash(서버로 전송되지 않음) + localStorage 로 넘긴다 */
+      /* v2.1.8: 데이터는 ?query 가 아니라 #hash(서버로 전송되지 않음) + localStorage 로 넘긴다
+         v2.1.9: 팝업 차단·임시 저장 실패(QuotaExceededError 등)를 분명한 안내문으로 알린다 */
       try {
         const url = Print.makePrintUrl(state.outputForm);
         const w = window.open(url, '_blank');
-        if (!w) toast('팝업이 차단되었습니다. Safari에서 새 탭으로 열어 주세요.');
+        if (!w) {
+          toast('새 창이 차단되었습니다. 주소창의 팝업 차단을 허용한 뒤 다시 눌러 주세요. 또는 [PDF 파일 저장]을 이용해 주세요.', 4600);
+          return;
+        }
+        const st = Print.lastStoreStatus;
+        if (st && st.reason && !st.stored) {
+          const why = /quota/i.test(st.reason) ? '기기 저장 공간이 부족해' : '기기 임시 저장소를 쓸 수 없어';
+          toast(why + ' 인쇄 데이터를 보관하지 못했습니다. 새 창이 비어 보이면 [PDF 파일 저장]을 이용해 주세요.', 4600);
+        }
       } catch (e) {
         console.error(e);
-        toast('인쇄용 페이지를 열지 못했습니다: ' + e.message, 3200);
+        toast('인쇄용 페이지를 열지 못했습니다: ' + e.message, 3600);
       }
     });
   }
 
-  /* v2.1.8: 브라우저 안에서 A4 PDF 파일(정산품의서_YYYYMM_작성자.pdf)을 만들어 공유/다운로드 */
+  /* v2.1.8: 브라우저 안에서 A4 PDF 파일(정산품의서_YYYYMM_작성자.pdf)을 만들어 공유/다운로드
+     v2.1.9: 중복 클릭 방지(pdfBusy) · 진행률 문구 'PDF 생성 중 (3/17쪽)…' · iOS 에서 A4 인쇄로 들어와도 같은 잠금 */
+  let pdfBusy = false;
   async function savePdfFile() {
     if (!state.outputForm) return toast('먼저 정산품의서를 생성해 주세요.');
     if (!window.CEPdf) return toast('PDF 모듈을 불러오지 못했습니다. 앱을 새로고침해 주세요.', 3200);
+    if (pdfBusy) return;
+    pdfBusy = true;
     const btn = $('#btnSavePdf');
-    if (btn && btn.disabled) return;
+    const btnPrint = $('#btnPrint');
     const oldHtml = btn ? btn.innerHTML : '';
+    const printLocked = !!(btnPrint && window.CEPdf && CEPdf.isIosStandalone());
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'PDF 만드는 중…';
+      btn.textContent = 'PDF 생성 중…';
     }
+    if (printLocked) btnPrint.disabled = true;
     try {
       const res = await CEPdf.save(state.outputForm, {
-        onProgress: (i, total) => { if (btn) btn.textContent = `PDF ${i}/${total}쪽 만드는 중…`; }
+        onProgress: (i, total) => { if (btn) btn.textContent = `PDF 생성 중 (${i}/${total}쪽)…`; }
       });
       if (res.method === 'share') {
         toast(`PDF 파일(${res.pages}쪽)을 만들었습니다. 공유 화면에서 ‘파일에 저장’을 고르세요.`, 4200);
@@ -1355,7 +1372,9 @@
       console.error(e);
       toast('PDF 생성에 실패했습니다: ' + (e && e.message ? e.message : e), 4200);
     } finally {
+      pdfBusy = false;
       if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
+      if (printLocked && btnPrint) btnPrint.disabled = false;
     }
   }
 

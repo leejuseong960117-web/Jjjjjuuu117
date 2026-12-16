@@ -1,4 +1,5 @@
-/* CardLog PDF 저장 (v2.1.8) — 브라우저 안에서 A4 PDF 파일을 직접 만든다.
+/* CardLog PDF 저장 (v2.1.9) — 브라우저 안에서 A4 PDF 파일을 직접 만든다.
+   v2.1.9: 쪽별 캔버스·DOM 즉시 해제, 쪽 수에 따른 배율 단계(2.5/2.2/2.0), 진행률 개선
    · 월 0원 · 외부 서버 전송 없음: print.js 가 만든 인쇄용 쪽 HTML을 A4 용지 크기 그대로
      html2canvas(오픈소스 MIT, vendor/html2canvas.min.js)로 그려 JPEG 로 만든 뒤,
      아래 순수 JS PDF 조립기(DCTDecode JPEG 임베드)로 한 파일의 PDF 로 묶는다.
@@ -117,6 +118,13 @@
     });
   }
 
+  /* v2.1.9: 큰 인쇄물도 iOS 에서 메모리 부담을 낮추도록 쪽 수에 따라 배율을 단계적으로 낮춘다(최소 2.0배 ≈ 192dpi) */
+  function scaleForPages(total) {
+    if (total > 24) return 2.0;
+    if (total > 8) return 2.2;
+    return 2.5;
+  }
+
   function capturePage(page, scale) {
     return window.html2canvas(page, {
       scale: scale,
@@ -220,10 +228,11 @@
     host.innerHTML = window.CEPrint.pagesBlockHtml(form);
     if (window.CEPrint.prepareNotes) window.CEPrint.prepareNotes(host);
     var pageHtmls = Array.prototype.map.call(host.querySelectorAll('.pg'), function (s) { return s.innerHTML; });
+    host.innerHTML = '';   // v2.1.9: 쪽 HTML 원본은 문자열로 옮겼으니 DOM 은 바로 비운다
     if (!pageHtmls.length) throw new Error('인쇄할 내용이 없습니다.');
 
     var total = pageHtmls.length;
-    var scale = opts.scale || (total > 8 ? 2.2 : 2.5);   // 쪽이 많으면 조금 낮춰 기기 메모리를 아낀다
+    var scale = opts.scale || scaleForPages(total);   // 쪽이 많으면 조금 낮춰 기기 메모리를 아낀다
     var images = [];
     var stage = null;
     if (document.fonts && document.fonts.ready) {
@@ -241,6 +250,7 @@
       for (var i = 0; i < total; i++) {
         if (opts.onProgress) { try { opts.onProgress(i + 1, total); } catch (e) { /* noop */ } }
         var page = makePageNode(pageHtmls[i], i);
+        pageHtmls[i] = '';   // v2.1.9: 다 쓴 쪽 HTML 문자열을 놓아준다
         stage.appendChild(page);
         fixDiagonalGradients(page);
         await nextFrame();
@@ -249,11 +259,20 @@
         var w = canvas.width, h = canvas.height;
         var bytes = await canvasToJpegBytes(canvas);
         images.push({ bytes: bytes, width: w, height: h });
+        /* v2.1.9: 캔버스 픽셀 버퍼(쪽당 17MB 안팎)를 바로 해제하고 쪽 DOM 을 떼어낸다 */
         try { canvas.width = 0; canvas.height = 0; } catch (e) { /* noop */ }
+        canvas = null;
         if (page.parentNode) page.parentNode.removeChild(page);
+        page = null;
+        await nextFrame();
       }
     } finally {
-      if (stage && stage.parentNode) stage.parentNode.removeChild(stage);
+      if (stage) {
+        stage.innerHTML = '';
+        if (stage.parentNode) stage.parentNode.removeChild(stage);
+      }
+      stage = null;
+      pageHtmls = null;
     }
     return { blob: pdfFromJpegs(images), pages: total };
   }
@@ -319,6 +338,7 @@
     MARGIN_LEFT: MARGIN_LEFT,
     MARGIN_TOP: MARGIN_TOP,
     CONTENT_W: CONTENT_W,
-    get version() { return (window.CE && window.CE.VERSION) || '2.1.8'; }
+    scaleForPages: scaleForPages,
+    get version() { return (window.CE && window.CE.VERSION) || '2.1.9'; }
   };
 })();

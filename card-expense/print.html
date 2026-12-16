@@ -40,6 +40,9 @@
     /* v2.1.5: 화면 맞춤(fitScreen)이 표에 건 축소 배율·높이가 인쇄에 남지 않게 — A4 실물 크기로 출력 */
     .pg{height:auto!important}
     #sheet .xz{transform:none!important}
+    /* v2.1.9: 영수증 정리표처럼 .xz 가 아닌 표도 화면 맞춤용 축소 배율이 인쇄에 남지 않게 한다
+       (좁은 화면에서 fitScreen 이 transform:scale() 을 걸었을 때 인쇄가 작게 나오던 문제) */
+    #sheet .pg table{transform:none!important}
     .pg:last-child{break-after:auto;page-break-after:auto}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   }
@@ -61,8 +64,15 @@
 <script src="./js/pdf.js"></script>
 <script>
 (function () {
-  /* v2.1.8: 데이터는 서버로 보내지 않는 #hash(또는 localStorage)에서 읽는다 — 예전 ?d= 주소도 열린다 */
+  /* v2.1.8: 데이터는 서버로 보내지 않는 #hash(또는 localStorage)에서 읽는다 — 예전 ?d= 주소도 열린다
+     v2.1.9: 다 읽은 뒤 임시 인쇄 데이터(ce_print_*)를 정리한다. #hash 에서 읽었으면 이 창의 저장본은 바로 지우고,
+              #k 저장본만으로 열었으면 새로고침해도 보이도록 남겨 두고 만료(24시간)는 다음 정리 때 지운다. */
   var parsed = (window.CEPrint && window.CEPrint.readPrintForm) ? window.CEPrint.readPrintForm() : { form: null };
+  if (window.CEPrint && window.CEPrint.cleanupPrintStore) {
+    if (parsed.source === 'hash' && parsed.storeKey) window.CEPrint.cleanupPrintStore({ removeKey: parsed.storeKey });
+    else if (parsed.source === 'store' && parsed.storeKey) window.CEPrint.cleanupPrintStore({ keepKey: parsed.storeKey });
+    else window.CEPrint.cleanupPrintStore();
+  }
   var form = parsed.form;
   var host = document.getElementById('sheet');
   var pages = 0;
@@ -128,7 +138,7 @@
     var old = btn.textContent;
     btn.textContent = 'PDF 생성 중…';
     window.CEPdf.save(form, {
-      onProgress: function (i, total) { btn.textContent = 'PDF ' + i + '/' + total + '쪽…'; }
+      onProgress: function (i, total) { btn.textContent = 'PDF 생성 중 (' + i + '/' + total + '쪽)…'; }
     }).then(function (res) {
       btn.disabled = false; btn.textContent = old;
       if (res.method === 'share') pToast('PDF를 공유했습니다. (' + res.pages + '쪽)', 2800);
