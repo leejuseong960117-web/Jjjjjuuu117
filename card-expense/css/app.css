@@ -305,9 +305,11 @@ select{
 .bucket-note input{font-weight:400;font-size:15px;min-height:44px;text-align:left}
 .manual{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--amber);margin-top:6px}
 .manual button{color:var(--blue);font-weight:700;text-decoration:underline;padding:6px 2px;min-height:32px}
-.total-row{display:flex;align-items:baseline;justify-content:space-between;padding:14px 4px 6px;border-top:1px solid var(--sep);margin-top:2px}
-.total-row span{font-size:14.5px;font-weight:700;color:var(--secondary);letter-spacing:-.2px}
-.total-row strong{font-size:24px;font-weight:780;color:var(--blue);letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.total-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 4px 6px;border-top:1px solid var(--sep);margin-top:2px}
+.total-row>span{font-size:14.5px;font-weight:700;color:var(--secondary);letter-spacing:-.2px}
+.total-row strong{display:flex;align-items:baseline;justify-content:flex-end;gap:2px;min-width:0;font-size:26px;font-weight:780;color:var(--blue);letter-spacing:-.9px;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+.total-row strong>#apTotal{font:inherit;color:inherit;letter-spacing:inherit;line-height:inherit}
+.total-row .won-unit{font-style:normal;font-size:17px;font-weight:750;letter-spacing:-.2px;line-height:inherit;align-self:baseline}
 
 /* buttons */
 .btn{
@@ -352,6 +354,39 @@ select{
 }
 .search-row input{border:0;background:none;box-shadow:none;padding-left:0;min-height:44px}
 .search-row input:focus{box-shadow:none}
+.search-row input::-webkit-search-cancel-button,
+.search-row input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+
+/* ---------- 홈 검색·분류 필터 (v2.2.1) ---------- */
+.home-tools{display:flex;flex-direction:column;gap:9px;margin-top:-1px}
+.home-search{padding-right:4px}
+.home-search input{min-height:44px}
+.search-clear{
+  width:44px;height:44px;min-width:44px;margin-right:-6px;flex:none;
+  display:flex;align-items:center;justify-content:center;border-radius:50%;color:#6E747C;
+  transition:background .14s ease, color .14s ease
+}
+.search-clear .ic{
+  width:16px;height:16px;padding:3px;box-sizing:content-box;border-radius:50%;
+  background:rgba(120,128,140,.26)
+}
+.search-clear:active{background:rgba(120,128,140,.12)}
+.segmented.chips{padding:3px}
+.segmented.chips .seg{min-height:44px;min-width:0;padding:0 8px;font-size:13.5px}
+.search-summary{
+  display:none;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:-3px;padding:0 4px 0 6px;min-height:28px
+}
+.search-summary:not([hidden]){display:flex}
+.search-summary>span{font-size:13px;letter-spacing:-.1px}
+.search-summary strong{color:var(--label);font-weight:750;font-variant-numeric:tabular-nums}
+.reset-link{
+  flex:none;min-height:44px;padding:0 10px;margin:-8px -6px -8px 0;border-radius:11px;
+  color:var(--blue);font-size:13px;font-weight:700;letter-spacing:-.15px
+}
+.reset-link:active{background:var(--blue-tint)}
+.empty .btn{margin-top:14px}
+.empty .empty-sub{display:block;margin-top:2px;line-height:1.55}
 
 /* ---------- tabbar / fab ---------- */
 .tabbar{

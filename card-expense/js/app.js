@@ -19,6 +19,8 @@
     tab: 'home',
     filter: 'all',
     query: '',
+    homeFilter: 'all',
+    homeQuery: '',
     pickerTab: 'general',
     pickerQuery: '',
     reg: null,
@@ -53,6 +55,7 @@
 
     bindTabs();
     bindMonthNav();
+    bindHome();
     bindList();
     bindRegister();
     bindPhotoView();
@@ -152,7 +155,7 @@
     $('#headerSub').textContent = tab === 'approval' ? monthLabel(state.apMonth) + ' 기준' : (tab === 'settings' ? '이 기기에만 저장됩니다' : '');
     $('#fab').style.display = tab === 'settings' ? 'none' : 'flex';
     if (tab === 'home') renderHome();
-    if (tab === 'list') renderList();
+    if (tab === 'list') { syncListClear(); renderList(); }
     if (tab === 'approval') { enterApproval(); }
     if (tab === 'settings') renderSettings();
   }
@@ -198,16 +201,104 @@
     $('#setupBanner').hidden = !!settings.card4;
     updateBackupNotice();
 
-    const recent = rows.slice(0, 3);
-    hydrateThumbs(recent);
+    const active = homeSearchActive();
+    const matched = homeSearchRows(rows);
+    const shown = active ? matched : rows.slice(0, 3);
+    hydrateThumbs(shown);
+    const title = $('#homeListTitle');
+    if (title) title.textContent = active ? '지출 내역' : '최근 지출';
+    renderHomeSummary(active, matched);
     const host = $('#homeRecent');
-    if (!recent.length) {
-      host.innerHTML = '<div class="empty"><strong>아직 등록된 지출이 없습니다</strong>영수증을 찍어 지출을 등록하면<br>품의서 금액이 자동으로 채워집니다.</div>';
+    if (!shown.length) {
+      if (active) {
+        host.innerHTML = '<div class="empty"><strong>일치하는 지출 내역이 없어요</strong><span class="empty-sub">다른 날짜·금액·상호로 다시 검색해 보세요.</span><button class="btn small" type="button" id="homeEmptyReset">필터 초기화</button></div>';
+        const eb = $('#homeEmptyReset');
+        if (eb) eb.addEventListener('click', resetHomeSearch);
+      } else {
+        host.innerHTML = '<div class="empty"><strong>아직 등록된 지출이 없습니다</strong>영수증을 찍어 지출을 등록하면<br>품의서 금액이 자동으로 채워집니다.</div>';
+      }
     } else {
-      host.innerHTML = recent.map(r => itemHtml(r)).join('');
+      host.innerHTML = shown.map(r => itemHtml(r)).join('');
       host.querySelectorAll('[data-open-id]').forEach(el => el.addEventListener('click', () => openRegister(el.dataset.openId)));
     }
     checkBatchResume();
+  }
+
+  /* v2.2.1: 홈 지출 검색 · 분류 필터 */
+  function homeSearchActive() {
+    return !!(state.homeQuery || (state.homeFilter && state.homeFilter !== 'all'));
+  }
+
+  function homeSearchRows(rows) {
+    if (!window.CESearch) return rows || [];
+    return window.CESearch.filterRows(rows || [], state.homeQuery, state.homeFilter);
+  }
+
+  function renderHomeSummary(active, rows) {
+    const box = $('#homeSummary');
+    if (!box) return;
+    if (!active) { box.hidden = true; box.innerHTML = ''; return; }
+    const sum = window.CESearch ? window.CESearch.summary(rows) : { count: rows.length, total: 0 };
+    box.hidden = false;
+    box.innerHTML = '<span>검색 결과 <strong>' + sum.count + '</strong>건 · <strong>' + won(sum.total) + '</strong></span>'
+      + '<button class="reset-link" type="button" id="homeSearchReset">초기화</button>';
+    const b = $('#homeSearchReset');
+    if (b) b.addEventListener('click', resetHomeSearch);
+  }
+
+  function resetHomeSearch() {
+    state.homeQuery = '';
+    state.homeFilter = 'all';
+    const inp = $('#homeSearch');
+    if (inp) inp.value = '';
+    const clr = $('#homeSearchClear');
+    if (clr) clr.hidden = true;
+    $$('#homeFilter .seg').forEach(b => b.classList.toggle('on', b.dataset.filter === 'all'));
+    renderHome();
+  }
+
+  function bindHome() {
+    const input = $('#homeSearch');
+    const clear = $('#homeSearchClear');
+    if (!input || !clear) return;
+    let t = null;
+    const syncClear = () => { clear.hidden = !input.value.length; };
+    const apply = () => { state.homeQuery = input.value.trim(); renderHome(); };
+    input.addEventListener('input', () => {
+      syncClear();
+      clearTimeout(t);
+      t = setTimeout(apply, 170);
+    });
+    input.addEventListener('search', () => { syncClear(); clearTimeout(t); apply(); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(t); apply(); input.blur(); }
+      if (e.key === 'Escape') { input.value = ''; syncClear(); clearTimeout(t); apply(); }
+    });
+    clear.addEventListener('click', () => {
+      input.value = '';
+      state.homeQuery = '';
+      syncClear();
+      clearTimeout(t);
+      input.focus();
+      renderHome();
+    });
+    $$('#homeFilter .seg').forEach(btn => btn.addEventListener('click', () => {
+      state.homeFilter = btn.dataset.filter;
+      $$('#homeFilter .seg').forEach(b => b.classList.toggle('on', b === btn));
+      renderHome();
+    }));
+    const all = $('#homeAllLink');
+    if (all) all.addEventListener('click', () => {
+      // 홈에서 찾은 조건을 지출 탭 검색으로 그대로 넘긴다
+      if (homeSearchActive()) {
+        state.query = state.homeQuery;
+        state.filter = state.homeFilter;
+        const li = $('#listSearch');
+        if (li) li.value = state.homeQuery;
+        $$('#listFilter .seg').forEach(b => b.classList.toggle('on', b.dataset.filter === state.filter));
+      }
+      switchTab('list');
+    });
   }
 
   /** 마지막 백업 안내 — 미백업(지출 보유) 또는 14일 경과 시 조용히 한 줄만 알린다 */
@@ -298,11 +389,35 @@
       $$('#listFilter .seg').forEach(b => b.classList.toggle('on', b === btn));
       renderList();
     }));
+    const input = $('#listSearch');
+    const clear = $('#listSearchClear');
     let t = null;
-    $('#listSearch').addEventListener('input', e => {
+    const apply = () => { state.query = input.value.trim(); renderList(); };
+    input.addEventListener('input', e => {
+      syncListClear();
       clearTimeout(t);
-      t = setTimeout(() => { state.query = e.target.value.trim(); renderList(); }, 180);
+      t = setTimeout(apply, 170);
     });
+    input.addEventListener('search', () => { syncListClear(); clearTimeout(t); apply(); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(t); apply(); input.blur(); }
+      if (e.key === 'Escape') { input.value = ''; syncListClear(); clearTimeout(t); apply(); }
+    });
+    if (clear) clear.addEventListener('click', () => {
+      // v2.2.1: × 한 번에 지우고 목록을 전체로 되돌린다
+      input.value = '';
+      state.query = '';
+      syncListClear();
+      clearTimeout(t);
+      input.focus();
+      renderList();
+    });
+  }
+
+  function syncListClear() {
+    const inp = $('#listSearch');
+    const clr = $('#listSearchClear');
+    if (inp && clr) clr.hidden = !inp.value.length;
   }
 
   async function renderList() {
@@ -313,8 +428,12 @@
     if (state.filter === 'draft') rows = rows.filter(r => r.status === 'draft');
     else if (state.filter !== 'all') rows = rows.filter(r => r.status !== 'draft' && bucketOf(r) === state.filter);
     if (state.query) {
-      const q = state.query.toLowerCase();
-      rows = rows.filter(r => [r.vendor, r.memo, bucketOf(r), (ITEM_BY_ID[r.itemId] || {}).name, String(r.amount)].some(v => v && String(v).toLowerCase().indexOf(q) >= 0));
+      // v2.2.1: 홈과 같은 스마트 검색(날짜·금액 형식 무시, 상호·메모·승인번호·분류)
+      if (window.CESearch) rows = rows.filter(r => window.CESearch.matchRow(r, state.query));
+      else {
+        const q = state.query.toLowerCase();
+        rows = rows.filter(r => [r.vendor, r.memo, bucketOf(r), (ITEM_BY_ID[r.itemId] || {}).name, String(r.amount)].some(v => v && String(v).toLowerCase().indexOf(q) >= 0));
+      }
     }
     const saved = rows.filter(r => r.status !== 'draft');
     const t = Store.totals(saved);
