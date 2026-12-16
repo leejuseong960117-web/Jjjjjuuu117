@@ -1,4 +1,5 @@
-/* CardLog PDF 저장 (v2.1.9) — 브라우저 안에서 A4 PDF 파일을 직접 만든다.
+/* CardLog PDF 저장 (v2.2.0) — 브라우저 안에서 A4 PDF 파일을 직접 만든다.
+   v2.2.0: 순수 JS PDF 조립기 pdfFromJpegs 를 js/receiptgrid.js(영수증 사진 모아찍기)가 함께 쓴다.
    v2.1.9: 쪽별 캔버스·DOM 즉시 해제, 쪽 수에 따른 배율 단계(2.5/2.2/2.0), 진행률 개선
    · 월 0원 · 외부 서버 전송 없음: print.js 가 만든 인쇄용 쪽 HTML을 A4 용지 크기 그대로
      html2canvas(오픈소스 MIT, vendor/html2canvas.min.js)로 그려 JPEG 로 만든 뒤,
@@ -326,6 +327,7 @@
 
   window.CEPdf = {
     buildPdfBlob: buildPdfBlob,
+    pdfFromJpegs: pdfFromJpegs,
     save: save,
     deliver: deliver,
     fileName: fileName,
@@ -339,6 +341,6 @@
     MARGIN_TOP: MARGIN_TOP,
     CONTENT_W: CONTENT_W,
     scaleForPages: scaleForPages,
-    get version() { return (window.CE && window.CE.VERSION) || '2.1.9'; }
+    get version() { return (window.CE && window.CE.VERSION) || '2.2.0'; }
   };
 })();

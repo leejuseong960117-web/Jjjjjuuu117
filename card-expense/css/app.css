@@ -238,6 +238,12 @@ main{flex:1;padding:8px 16px calc(var(--tabbar-h) + var(--safe-b) + 30px);max-wi
 .ap-line .amt{flex:none;font-weight:700;font-variant-numeric:tabular-nums}
 .ap-line .bk{flex:none}
 
+/* ---------- 영수증 사진 모아찍기 (v2.2.0) ---------- */
+.out-receipts{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--sep);padding-top:16px;margin-top:8px}
+.out-receipts .seg{min-width:0;padding:0 6px}
+.out-receipts .hint{margin:0}
+.out-receipts .pill{font-size:11px;padding:3px 8px}
+
 /* ---------- 학습 기록 ---------- */
 .learn-list{display:flex;flex-direction:column}
 .learn-item{display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--silver-2)}

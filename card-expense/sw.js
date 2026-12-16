@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v2.1.9';
+const CACHE = 'cardexpense-v2.2.0';
 const CORE = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const CORE = [
   './js/xlsx.js',
   './js/print.js',
   './js/pdf.js',
+  './js/receiptgrid.js',
   './js/app.js',
   './js/batch.js',
   './js/template-data.js',

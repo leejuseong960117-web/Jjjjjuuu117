@@ -386,7 +386,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">2.1.9</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.2.0</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
@@ -543,6 +543,24 @@
     <p class="hint center" id="outPdfHint">PC·모바일 브라우저에서 <strong>A4 인쇄</strong>는 인쇄 대화상자를 열고, <strong>PDF 파일 저장</strong>은 이 기기 안에서 A4 PDF 파일(<code>정산품의서_YYYYMM_작성자.pdf</code>)을 바로 만듭니다.</p>
     <p class="hint center" id="outIosHint" hidden>iPhone·iPad 홈 화면 앱에서는 인쇄 대화상자가 열리지 않아 <strong>A4 인쇄</strong>를 누르면 <strong>PDF 파일 저장</strong>으로 이어집니다. 만든 PDF는 공유 화면의 ‘파일에 저장’이나 다운로드로 보관하세요.</p>
     <p class="hint center" id="outFileName"></p>
+
+    <!-- v2.2.0: 영수증 사진 모아찍기(A4 PDF) — 영수증만 점선 칸에 담는다 -->
+    <div class="out-receipts" id="outReceipts">
+      <div class="ap-options-head">
+        <span class="field-label">영수증 사진 모아 저장 (A4 PDF)</span>
+        <span class="pill" id="outReceiptCount">사진 0장</span>
+      </div>
+      <div class="segmented" id="outReceiptPerPage">
+        <button type="button" class="seg" data-per="4">4장 (2×2)</button>
+        <button type="button" class="seg" data-per="6">6장 (2×3)</button>
+        <button type="button" class="seg on" data-per="9">9장 (3×3)</button>
+      </div>
+      <p class="hint" id="outReceiptHint">영수증 사진만 점선 칸에 담습니다. 순번·날짜·상호·금액 같은 글씨는 넣지 않고, 점선을 따라 자르면 한 장씩 떨어집니다.</p>
+      <button class="btn big ghost" type="button" id="btnReceiptPdf">
+        <svg class="ic"><use href="#ic-doc"/></svg> 영수증 사진 모아 저장 (A4 PDF)
+      </button>
+      <p class="hint center" id="outReceiptFileName"></p>
+    </div>
   </div>
 </div>
 
@@ -656,6 +674,7 @@
 <script src="./js/print.js"></script>
 <script src="./vendor/html2canvas.min.js"></script>
 <script src="./js/pdf.js"></script>
+<script src="./js/receiptgrid.js"></script>
 <script src="./js/batch.js"></script>
 <script src="./js/app.js"></script>
 </body>

@@ -1279,6 +1279,7 @@
       ` (품의서 ${plan.pages}쪽${plan.checklist ? ` + 정리표 ${plan.checklist}쪽` : ''})`;
     $('#sheetOutput').hidden = false;
     renderPreview();
+    refreshReceiptPlan();
   }
 
   function renderPreview() {
@@ -1289,6 +1290,7 @@
 
   function bindOutput() {
     $('#outClose').addEventListener('click', () => { $('#sheetOutput').hidden = true; });
+    bindReceiptGrid();
     $('#btnDownloadXlsx').addEventListener('click', async () => {
       const btn = $('#btnDownloadXlsx');
       btn.disabled = true;
@@ -1352,10 +1354,14 @@
     const btnPrint = $('#btnPrint');
     const oldHtml = btn ? btn.innerHTML : '';
     const printLocked = !!(btnPrint && window.CEPdf && CEPdf.isIosStandalone());
+    const btnReceipt = $('#btnReceiptPdf');
+    const btnXlsx = $('#btnDownloadXlsx');
     if (btn) {
       btn.disabled = true;
       btn.textContent = 'PDF 생성 중…';
     }
+    if (btnReceipt) btnReceipt.disabled = true;
+    if (btnXlsx) btnXlsx.disabled = true;
     if (printLocked) btnPrint.disabled = true;
     try {
       const res = await CEPdf.save(state.outputForm, {
@@ -1374,6 +1380,106 @@
     } finally {
       pdfBusy = false;
       if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
+      if (btnReceipt) btnReceipt.disabled = false;
+      if (btnXlsx) btnXlsx.disabled = false;
+      if (printLocked && btnPrint) btnPrint.disabled = false;
+    }
+  }
+
+  /* v2.2.0: 영수증 사진 모아찍기(A4 PDF) — 정산품의서 정리표와 같은 순번 순서로 사진만 담는다
+     · 사진 아래 글씨 없음 · 점선 절취선 · 4/6/9장 선택 · pdfBusy 공유(중복 클릭 잠금) */
+  let receiptPerPage = 9;
+  let receiptPlan = { cells: 0, linesWithPhoto: 0, skipped: 0 };
+
+  function paintReceiptPlan() {
+    const pill = $('#outReceiptCount');
+    if (pill) {
+      if (!receiptPlan.cells) pill.textContent = '사진 0장';
+      else {
+        const g = window.CEReceiptGrid ? CEReceiptGrid.gridOf(receiptPerPage) : { perPage: receiptPerPage };
+        const pages = Math.ceil(receiptPlan.cells / g.perPage);
+        pill.textContent = `사진 ${receiptPlan.cells}장 · ${pages}쪽`;
+      }
+    }
+    const nameEl = $('#outReceiptFileName');
+    if (nameEl) {
+      nameEl.textContent = (window.CEReceiptGrid && state.outputForm)
+        ? `파일명: ${CEReceiptGrid.fileName(state.outputForm)}` : '';
+    }
+    const hint = $('#outReceiptHint');
+    if (hint) {
+      hint.textContent = receiptPlan.cells
+        ? '영수증 사진만 점선 칸에 담습니다. 순번·날짜·상호·금액 같은 글씨는 넣지 않고, 점선을 따라 자르면 한 장씩 떨어집니다.'
+        : '이 달 영수증에 사진이 없습니다. 지출을 등록할 때 영수증 사진을 함께 찍어 두면 여기서 A4 PDF로 모아 저장할 수 있습니다.';
+    }
+  }
+
+  async function refreshReceiptPlan() {
+    if (!state.outputForm || !window.CEReceiptGrid) return;
+    try {
+      receiptPlan = await CEReceiptGrid.count(state.outputForm);
+    } catch (e) {
+      receiptPlan = { cells: 0, linesWithPhoto: 0, skipped: 0 };
+    }
+    paintReceiptPlan();
+  }
+
+  function bindReceiptGrid() {
+    const seg = $('#outReceiptPerPage');
+    if (seg) {
+      seg.addEventListener('click', e => {
+        const btn = e.target.closest('.seg');
+        if (!btn || !seg.contains(btn)) return;
+        const per = Number(btn.dataset.per);
+        if (!per) return;
+        receiptPerPage = per;
+        Array.prototype.forEach.call(seg.querySelectorAll('.seg'), b => b.classList.toggle('on', b === btn));
+        paintReceiptPlan();
+      });
+    }
+    if ($('#btnReceiptPdf')) $('#btnReceiptPdf').addEventListener('click', () => saveReceiptPdf());
+  }
+
+  async function saveReceiptPdf() {
+    if (!state.outputForm) return toast('먼저 정산품의서를 생성해 주세요.');
+    if (!window.CEReceiptGrid) return toast('영수증 PDF 모듈을 불러오지 못했습니다. 앱을 새로고침해 주세요.', 3200);
+    if (pdfBusy) return;
+    pdfBusy = true;
+    const btn = $('#btnReceiptPdf');
+    const btnX = $('#btnDownloadXlsx');
+    const btnPdf = $('#btnSavePdf');
+    const btnPrint = $('#btnPrint');
+    const oldHtml = btn ? btn.innerHTML : '';
+    const printLocked = !!(btnPrint && window.CEPdf && CEPdf.isIosStandalone());
+    [btn, btnX, btnPdf].forEach(b => { if (b) b.disabled = true; });
+    if (printLocked) btnPrint.disabled = true;
+    if (btn) btn.textContent = '영수증 사진 확인 중…';
+    try {
+      const res = await CEReceiptGrid.save(state.outputForm, receiptPerPage, {
+        onLoad: (i, total) => { if (btn) btn.textContent = `영수증 사진 확인 중 (${i}/${total})…`; },
+        onProgress: (i, total) => { if (btn) btn.textContent = `영수증 PDF 생성 중 (${i}/${total}쪽)…`; }
+      });
+      const only = res.skipped
+        ? `사진 있는 ${res.linesWithPhoto}건만 PDF로 만들었어요`
+        : `영수증 ${res.cells}장을 PDF로 만들었어요`;
+      if (res.method === 'share') {
+        toast(`${only} (${res.pages}쪽). 공유 화면에서 ‘파일에 저장’을 고르세요.`, 4600);
+      } else if (res.method === 'cancel') {
+        toast('공유를 취소했습니다.', 2200);
+      } else {
+        toast(`${only} (${res.pages}쪽, ${bytesText(res.size)}).`, 4200);
+      }
+    } catch (e) {
+      if (e && e.code === 'NO_PHOTO') {
+        toast('사진이 있는 영수증이 없습니다. 지출을 등록할 때 영수증 사진을 함께 찍어 주세요.', 4200);
+      } else {
+        console.error(e);
+        toast('영수증 PDF 생성에 실패했습니다: ' + (e && e.message ? e.message : e), 4200);
+      }
+    } finally {
+      pdfBusy = false;
+      [btn, btnX, btnPdf].forEach(b => { if (b) b.disabled = false; });
+      if (btn) btn.innerHTML = oldHtml;
       if (printLocked && btnPrint) btnPrint.disabled = false;
     }
   }
