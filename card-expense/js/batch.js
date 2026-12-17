@@ -198,7 +198,7 @@
     const out = [];
     if (it.conf.amount < 65 || !it.f.amount) out.push('금액');
     if (it.conf.date < 65 || !it.f.date) out.push('날짜');
-    if (it.conf.vendor < 65) out.push('상호');
+    // v2.2.3: 상호명은 OCR 로 채우지 않는다(직접 입력).
     if (it.conf.category < 65 || !it.f.itemId) out.push('항목');
     return out;
   }
@@ -229,7 +229,8 @@
       it.f = {
         date: res.fields.date.value || todayISO(),
         amount: res.fields.amount.value || 0,
-        vendor: res.fields.vendor.value || '',
+        // v2.2.3: 상호명 자동 입력 폐지 — 인식 결과를 채우지 않고 사용자가 직접 적는다.
+        vendor: '',
         approvalNo: (res.fields.approvalNo && res.fields.approvalNo.value) || '',
         itemId: res.fields.category.value || '',
         bucket: res.fields.category.bucket || '기타',

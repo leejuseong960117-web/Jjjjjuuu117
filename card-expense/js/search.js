@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '2.2.2';
+  const VERSION = '2.2.3';
 
   function label(v) { return v == null ? '' : String(v); }
   function norm(s) { return label(s).toLowerCase().replace(/\s+/g, ' ').trim(); }

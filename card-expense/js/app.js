@@ -437,7 +437,9 @@
     }
     const saved = rows.filter(r => r.status !== 'draft');
     const t = Store.totals(saved);
-    $('#listSummary').innerHTML = `<span>${saved.length}건</span><span>합계 <strong>${won(t.all)}</strong></span>`;
+    // v2.2.3: 분류 칩을 골랐을 때 어느 분류의 건수·합계인지 바로 보이게 적는다
+    const filterName = state.filter === 'draft' ? '임시 저장' : (state.filter === 'all' ? '' : state.filter);
+    $('#listSummary').innerHTML = `<span>${filterName ? escapeHtml(filterName) + ' ' : ''}${saved.length}건</span><span>합계 <strong>${won(t.all)}</strong></span>`;
     const host = $('#receiptList');
     if (!rows.length) {
       host.innerHTML = '<div class="empty"><strong>표시할 지출이 없습니다</strong>오른쪽 아래 + 버튼으로 지출을 등록하세요.</div>';
@@ -466,13 +468,33 @@
       updateDateHuman();
       liveDuplicateCheck();
     });
+    // v2.2.3: 오늘·어제 원탭 (버튼은 date 입력칸 바깥의 독립 버튼이라 iOS 달력이 열리지 않는다)
+    const dateQuick = $('#regDateQuick');
+    if (dateQuick) {
+      dateQuick.querySelectorAll('[data-date-quick]').forEach(b => b.addEventListener('click', e => {
+        e.preventDefault();
+        const iso = b.dataset.dateQuick === 'yesterday' ? todayISO(new Date(Date.now() - 86400000)) : todayISO();
+        state.reg.date = iso;
+        $('#regDate').value = iso;
+        updateDateHuman();
+        liveDuplicateCheck();
+      }));
+    }
     $('#regAmount').addEventListener('input', e => {
       const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 12);
       state.reg.amount = Number(digits || 0);
       e.target.value = digits ? fmt(digits) : '';
       liveDuplicateCheck();
     });
-    $('#regVendor').addEventListener('input', e => { state.reg.vendor = e.target.value; });
+    $('#regVendor').addEventListener('input', e => { state.reg.vendor = e.target.value; syncVendorQuick(); });
+    // v2.2.3: 상호명 원탭 퀵 버튼 (상호명 + 지출 항목을 함께 채운다)
+    const vendorQuick = $('#regVendorQuick');
+    if (vendorQuick) {
+      vendorQuick.querySelectorAll('[data-vendor-quick]').forEach(b => b.addEventListener('click', e => {
+        e.preventDefault();
+        applyVendorQuick(b.dataset.vendorQuick, b.dataset.item);
+      }));
+    }
     $('#regApprovalNo').addEventListener('input', e => {
       e.target.value = e.target.value.replace(/[^\d]/g, '').slice(0, 12);
       state.reg.approvalNo = e.target.value;
@@ -586,6 +608,7 @@
     renderPhotos();
     renderOcrCard();
     applyFieldConfidence();
+    syncVendorQuick();
     $('#regDupWarn').hidden = true;
     renderLearnInfo(r.ocrFields && r.ocrFields.learning ? r.ocrFields.learning : (r.learnConflict || null));
   }
@@ -593,6 +616,43 @@
   function updateDateHuman() {
     const v = $('#regDate').value;
     $('#regDateHuman').textContent = v ? dateHuman(v) : '';
+    syncDateQuick();
+  }
+
+  /* v2.2.3: 날짜 오늘·어제 칩 활성 표시 */
+  function syncDateQuick() {
+    const host = $('#regDateQuick');
+    if (!host) return;
+    const cur = $('#regDate') ? $('#regDate').value : '';
+    const today = todayISO();
+    const yesterday = todayISO(new Date(Date.now() - 86400000));
+    host.querySelectorAll('[data-date-quick]').forEach(b => {
+      const target = b.dataset.dateQuick === 'yesterday' ? yesterday : today;
+      const on = !!cur && cur === target;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  /* v2.2.3: 상호명 원탭 — 상호명을 채우고 지출 항목도 같이 고른다 */
+  function applyVendorQuick(label, itemId) {
+    if (!state.reg || !label) return;
+    state.reg.vendor = label;
+    $('#regVendor').value = label;
+    if (itemId && ITEM_BY_ID[itemId]) setRegItem(itemId);
+    syncVendorQuick();
+    liveDuplicateCheck();
+  }
+
+  function syncVendorQuick() {
+    const host = $('#regVendorQuick');
+    if (!host) return;
+    const cur = String((state.reg && state.reg.vendor) || '').trim();
+    host.querySelectorAll('[data-vendor-quick]').forEach(b => {
+      const on = b.dataset.vendorQuick === cur;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   function renderPhotos() {
@@ -977,9 +1037,8 @@
       if (f.amount.value && !r.amount) {
         r.amount = f.amount.value; $('#regAmount').value = fmt(f.amount.value); filled.push('금액');
       }
-      if (f.vendor.value && !r.vendor) {
-        r.vendor = f.vendor.value; $('#regVendor').value = f.vendor.value; filled.push('상호명');
-      }
+      // v2.2.3: 상호명은 OCR 자동 입력을 쓰지 않는다(영수증 상호 표기가 자주 틀려 사용자가 직접 입력).
+      //   입력칸은 그대로 두고, 이미 직접 적어 둔 상호명도 건드리지 않는다.
       if (f.approvalNo && f.approvalNo.value && !r.approvalNo) {
         r.approvalNo = f.approvalNo.value; $('#regApprovalNo').value = f.approvalNo.value; filled.push('승인번호');
       }
@@ -1006,9 +1065,8 @@
         const low = [];
         if (f.amount.conf < 65) low.push('금액');
         if (f.date.conf < 65) low.push('날짜');
-        if (f.vendor.conf < 65) low.push('상호');
         if (f.category.conf < 65) low.push('항목');
-        hint.textContent = `금액 ${f.amount.conf}% · 날짜 ${f.date.conf}% · 상호 ${f.vendor.conf}% · 분류 ${f.category.conf}%` +
+        hint.textContent = `금액 ${f.amount.conf}% · 날짜 ${f.date.conf}% · 분류 ${f.category.conf}%` +
           (low.length ? ` — ${low.join('·')} 확인 필요` : '') + (res.passes.length > 1 ? ` (${modeNames})` : '');
         if (res.learning && res.learning.applied && res.learning.applied.length) {
           hint.textContent += ` · 학습 적용: ${res.learning.applied.join('·')}`;
@@ -1049,7 +1107,9 @@
     const f = state.ocrFields;
     markField($('#regAmount').closest('.field'), f ? f.amount.conf : null, '금액');
     markField($('#regDate').closest('.field'), f ? f.date.conf : null, '날짜');
-    markField($('#regVendor').closest('.field'), f ? f.vendor.conf : null, '상호');
+    // v2.2.3: 상호명은 자동 인식하지 않으므로 신뢰도 배지·확인 표시를 붙이지 않고,
+    //   이전 버전에서 붙었을 수 있는 표시도 함께 지운다.
+    markField($('#regVendor').closest('.field'), null, '상호');
     markField($('#regItemBtn').closest('.field'), f ? f.category.conf : null, '항목');
   }
 

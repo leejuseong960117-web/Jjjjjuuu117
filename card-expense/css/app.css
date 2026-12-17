@@ -373,6 +373,16 @@ select{
 .search-clear:active{background:rgba(120,128,140,.12)}
 .segmented.chips{padding:3px}
 .segmented.chips .seg{min-height:44px;min-width:0;padding:0 8px;font-size:13.5px}
+/* v2.2.3: 상호명 원탭 퀵 버튼 · 날짜 오늘/어제 */
+.quick-chips{margin-top:1px}
+.quick-chips .seg{font-size:14px;font-weight:700;color:var(--label);background:linear-gradient(180deg,#FFFFFF,#FBFCFE)}
+.quick-chips .seg.on{color:#fff;background:linear-gradient(180deg,var(--blue-2),var(--blue));box-shadow:var(--shadow-cta)}
+.date-row{display:flex;align-items:center;gap:8px}
+.date-row #regDate{flex:1;min-width:0}
+.date-quick{flex:none}
+.date-quick .seg{min-width:50px;padding:0 11px;font-size:13.5px}
+.date-quick .seg.on{color:#fff;background:linear-gradient(180deg,var(--blue-2),var(--blue));box-shadow:var(--shadow-cta)}
+#listFilter{margin-top:2px}
 .search-summary{
   display:none;align-items:center;justify-content:space-between;gap:10px;
   margin-top:-3px;padding:0 4px 0 6px;min-height:28px
