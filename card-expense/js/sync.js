@@ -615,13 +615,24 @@
   }
 
   /* ---------------- 설정·학습 ---------------- */
+  const STAMP_SYNC_MAX = 60000;   // v2.2.4: 도장 data URL 을 클라우드 설정에 함께 올릴 최대 길이
   function syncableSettings() {
     const s = Store.loadSettings();
-    return {
+    const out = {
       author: s.author || '', dept: s.dept || '', deptCustom: s.deptCustom || '',
       card4: s.card4 || '', approval: s.approval || '',
       favorites: s.favorites || [], monthOverrides: s.monthOverrides || {}
     };
+    /* v2.2.4: 내 도장(투명 PNG)도 settings_json 안에 함께 올려 다른 기기와 맞춘다.
+       기존 user_settings.settings_json(jsonb)에 키만 더하는 것이라 스키마 변경이 없다.
+       너무 큰 값은 올리지 않고 이 기기에만 둔다(쓰기 오류·용량 낭비 방지). */
+    if (s.stamp && typeof s.stamp === 'string' && s.stamp.indexOf('data:image/') === 0 && s.stamp.length <= STAMP_SYNC_MAX) {
+      out.stamp = s.stamp;
+      out.stampW = Number(s.stampW) || 0;
+      out.stampH = Number(s.stampH) || 0;
+      out.stampOn = !!s.stampOn;
+    }
+    return out;
   }
   function hashOf(obj) {
     try { return JSON.stringify(obj); } catch (e) { return ''; }
@@ -808,6 +819,7 @@
     CFG, on, signedIn, userEmail, lastEmail, userId, ownerId,
     signIn, signUp, signOut, ensureToken, checkAllowed, allowedState, rpc,
     sync, migrateLocal, status, hydrate, switchInfo,
+    syncableSettings,
     conflicts, resolveConflict, manifests, staleMonths,
     compressForCloud, sha256Hex, loadImage,
     get busy() { return busy; }

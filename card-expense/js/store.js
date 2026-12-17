@@ -16,7 +16,12 @@
     monthOverrides: {},
     lastMonth: monthOf(todayISO()),
     lastBackupAt: null,            // 마지막으로 백업 파일을 만든 시각(기기 안에만 기록)
-    backupNoticeSnooze: null       // 백업 안내를 잠시 숨긴 만료 시각
+    backupNoticeSnooze: null,      // 백업 안내를 잠시 숨긴 만료 시각
+    /* v2.2.4: 내 도장 — 흰 배경을 지운 투명 PNG data URL(긴 변 240px 이내)과 그 크기 */
+    stamp: '',
+    stampW: 0,
+    stampH: 0,
+    stampOn: false                 // 도장을 등록하면 기본 ON
   };
   const DEPTS = ['서비스팀', '영업팀'];
   const SKEY_V1 = 'ce.settings.v1';        // v2.0 이하(계정 구분 없음) — v2.1에서 계정별 키로 옮긴다
@@ -615,7 +620,10 @@
       settings: {
         author: s.author, dept: s.dept, deptCustom: s.deptCustom, card4: s.card4,
         approval: s.approval, favorites: s.favorites, monthOverrides: s.monthOverrides,
-        pin: s.pin || null, pinEnabled: !!s.pinEnabled, lastMonth: s.lastMonth || null
+        pin: s.pin || null, pinEnabled: !!s.pinEnabled, lastMonth: s.lastMonth || null,
+        /* v2.2.4: 내 도장(투명 PNG)도 백업·복원에 포함한다 */
+        stamp: s.stamp || '', stampW: Number(s.stampW) || 0, stampH: Number(s.stampH) || 0,
+        stampOn: !!s.stampOn && !!s.stamp
       },
       learning: learning,
       counts: {
@@ -780,7 +788,7 @@
   }
 
   function applySettingsFromBackup(s) {
-    return saveSettings({
+    const patch = {
       author: s.author || DEFAULT_SETTINGS.author,
       dept: s.dept || DEFAULT_SETTINGS.dept,
       deptCustom: s.deptCustom || '',
@@ -791,7 +799,15 @@
       pin: s.pin || null,
       pinEnabled: !!s.pinEnabled && !!s.pin,
       lastMonth: s.lastMonth || DEFAULT_SETTINGS.lastMonth
-    });
+    };
+    /* v2.2.4: 백업에 도장이 들어 있으면 함께 되살린다(도장이 없던 예전 백업이면 지금 도장을 그대로 둔다) */
+    if (s.stamp && typeof s.stamp === 'string' && s.stamp.indexOf('data:image/') === 0) {
+      patch.stamp = s.stamp;
+      patch.stampW = Number(s.stampW) || 0;
+      patch.stampH = Number(s.stampH) || 0;
+      patch.stampOn = !!s.stampOn;
+    }
+    return saveSettings(patch);
   }
 
   /**

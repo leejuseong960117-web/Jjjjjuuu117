@@ -1,6 +1,9 @@
 /* 원본 xlsx 템플릿의 서식을 그대로 두고 입력 셀 값만 바꿔 새 .xlsx 를 만든다
    v1.2: 입력 행(13~20행)을 넘는 세부 항목은 시트를 복제해 쪽을 나누고,
-          영수증 정리표(순번) 시트를 덧붙인다. */
+          영수증 정리표(순번) 시트를 덧붙인다.
+   v2.2.4: 작성자 칸을 `이름 (인)` 으로 쓰고, 설정 → 내 도장의 투명 PNG 를
+          xl/media + xl/drawings 로 넣어 두 곳(작성자 (인) 위 · 작성부서 담당 칸)에 얹는다.
+          셀 서식·병합·SUM 수식·인쇄 설정은 건드리지 않는다. */
 (function () {
   'use strict';
   const { excelSerial, parseLooseDate, fmt, lineLabel } = window.CE;
@@ -160,7 +163,9 @@
   /* ---------------- 공통 머리말 ---------------- */
   function fillHeader(xml, form) {
     const [y, m] = form.ym.split('-').map(Number);
-    xml = setText(xml, 'I1', form.author || '');
+    const author = String(form.author || '').trim();
+    /* v2.2.4: 원본 양식처럼 `이름 (인)` — 이름이 비어 있으면 (인)만 남기지 않는다 */
+    xml = setText(xml, 'I1', author ? author + ' (인)' : '');
     xml = setDate(xml, 'I2', form.writeDate || window.CE.todayISO());
     xml = setText(xml, 'I3', form.dept || '');
     xml = setText(xml, 'E9', form.approval || '');
@@ -369,6 +374,231 @@
       '<Override PartName="/' + pathName + '" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
   }
 
+  /* ---------------- v2.2.4: 도장 이미지를 시트 두 곳에 얹기 ----------------
+     원본 양식의 셀·병합·수식·인쇄 설정은 그대로 두고, ZIP 안에만 다음을 더한다.
+       · xl/media/ce_stamp.png                    도장(투명 PNG)
+       · xl/drawings/drawingN.xml(+rels)          두 곳에 도장을 놓는 drawing XML
+       · xl/worksheets/_rels/sheetN.xml.rels      시트 → 도면 관계
+       · [Content_Types].xml                      png 기본형·도면 Override
+     좌표는 시트의 열 너비·행 높이에서 계산한다(96dpi, 1px = 9525 EMU).
+       ① I1(작성자 칸, I1:K1 병합)의 `이름 (인)` 위   ② A7(작성부서 → 담당 값 칸) 안
+     도장이 없거나 '도장 찍기'가 꺼져 있으면 예전과 완전히 같은 파일을 만든다. */
+  const EMU_PER_PX = 9525;
+  const EMPTY_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+
+  function stampOf(form) {
+    if (!form || form.stampOn === false) return null;
+    const src = String(form.stamp || '');
+    if (src.indexOf('data:image/') !== 0) return null;
+    return { src: src, w: Number(form.stampW) || 0, h: Number(form.stampH) || 0 };
+  }
+
+  function dataUrlBytes(dataUrl) {
+    const bin = atob(String(dataUrl).slice(String(dataUrl).indexOf(',') + 1));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function colLettersToIndex(letters) {
+    const s = String(letters).replace(/[^A-Z]/g, '');
+    let n = 0;
+    for (let i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+    return n - 1;
+  }
+
+  /** 열 너비(문자 단위) → px — 엑셀이 쓰는 값과 같은 식(96dpi, 기본글꼴 11pt) */
+  function sheetColWidths(xml) {
+    const widths = [];
+    const m = /<cols>([\s\S]*?)<\/cols>/.exec(xml);
+    if (!m) return widths;
+    const re = /<col\b([^>]*?)\/?>/g;
+    let c;
+    while ((c = re.exec(m[1]))) {
+      const a = c[1];
+      const min = Number((/min="(\d+)"/.exec(a) || [])[1] || 0);
+      const max = Number((/max="(\d+)"/.exec(a) || [])[1] || 0);
+      const w = parseFloat((/width="([\d.]+)"/.exec(a) || [])[1] || '0');
+      if (!min || !max || !w) continue;
+      for (let i = min; i <= Math.min(max, 40); i++) widths[i - 1] = Math.round(w * 7) + 5;
+    }
+    return widths;
+  }
+
+  /** 행 번호 → 높이(px). 지정이 없으면 시트 기본 높이(16.5pt) */
+  function sheetRowHeights(xml) {
+    const out = {};
+    const re = /<row\b([^>]*?)\/?>/g;
+    let m;
+    while ((m = re.exec(xml))) {
+      const r = Number((/r="(\d+)"/.exec(m[1]) || [])[1] || 0);
+      if (!r) continue;
+      const ht = (/ht="([\d.]+)"/.exec(m[1]) || [])[1];
+      out[r] = ht != null ? parseFloat(ht) * 96 / 72 : 22;
+    }
+    return out;
+  }
+
+  function mergeOf(xml, ref) {
+    const col = colLettersToIndex(ref), row = Number((String(ref).match(/\d+/) || [0])[0]);
+    const re = /<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"\/>/g;
+    let m;
+    while ((m = re.exec(xml))) {
+      const c1 = colLettersToIndex(m[1]), r1 = Number(m[2]), c2 = colLettersToIndex(m[3]), r2 = Number(m[4]);
+      if (col >= c1 && col <= c2 && row >= r1 && row <= r2) return { c1: c1, r1: r1, c2: c2, r2: r2 };
+    }
+    return { c1: col, r1: row, c2: col, r2: row };
+  }
+
+  /** 셀(병합 포함)의 위치·크기(px) */
+  function cellRect(xml, ref) {
+    const widths = sheetColWidths(xml), heights = sheetRowHeights(xml);
+    const mg = mergeOf(xml, ref);
+    let x = 0;
+    for (let c = 0; c < mg.c1; c++) x += widths[c] || 64;
+    let y = 0;
+    for (let r = 1; r < mg.r1; r++) y += heights[r] || 22;
+    let w = 0;
+    for (let c = mg.c1; c <= mg.c2; c++) w += widths[c] || 64;
+    let h = 0;
+    for (let r = mg.r1; r <= mg.r2; r++) h += heights[r] || 22;
+    return { x: x, y: y, w: w, h: h };
+  }
+
+  function fitBox(ratio, boxW, boxH) {
+    const r = ratio > 0 ? ratio : 1;
+    return (r >= 1) ? { w: boxW, h: boxW / r } : { w: boxH * r, h: boxH };
+  }
+
+  /** px 위치 → 시트 앵커(0부터 세는 열·행 + 그 안에서의 오프셋) */
+  function posOfX(widths, x) {
+    let acc = 0;
+    for (let c = 0; c < 40; c++) {
+      const w = widths[c] || 64;
+      if (x < acc + w) return { col: c, colOff: Math.max(0, x - acc) };
+      acc += w;
+    }
+    return { col: 39, colOff: 0 };
+  }
+  function posOfY(heights, y) {
+    let acc = 0;
+    for (let r = 1; r <= 200; r++) {
+      const h = heights[r] || 22;
+      if (y < acc + h) return { row: r - 1, rowOff: Math.max(0, y - acc) };
+      acc += h;
+    }
+    return { row: 199, rowOff: 0 };
+  }
+
+  /** 도장을 놓을 두 자리 — 도장 비율을 지켜 상자 안에 맞춘 뒤 셀 기준 앵커로 바꾼다.
+      절대 좌표(absoluteAnchor)가 아니라 셀 기준(twoCellAnchor)이라, 엑셀·리브레오피스가
+      기본 글꼴에 따라 열 너비를 조금 다르게 그려도 도장이 (인)·담당 칸 안에 그대로 붙는다. */
+  function stampAnchors(xml, author, ratio) {
+    const widths = sheetColWidths(xml), heights = sheetRowHeights(xml);
+    const rects = [];
+    if (author) {
+      const r1 = cellRect(xml, 'I1');                    // 작성자 칸(12pt 글씨, I1:K1)
+      const nameW = String(author).length * 16;           // 12pt 한글 ≈ 16px
+      const markW = 31;                                   // “ (인)” ≈ 31px
+      const textW = nameW + markW;
+      const textLeft = r1.x + Math.max(0, (r1.w - textW) / 2);
+      const markCenter = textLeft + nameW + markW / 2;    // (인) 글자의 가운데
+      const box = fitBox(ratio, 30, 30);                  // 높이 30px 상자
+      rects.push({ x: markCenter - box.w / 2, y: r1.y + (r1.h - box.h) / 2, w: box.w, h: box.h });
+    }
+    const r2 = cellRect(xml, 'A7');                      // 작성부서 → 담당 값 칸
+    const box2 = fitBox(ratio, 44, 44);
+    rects.push({ x: r2.x + (r2.w - box2.w) / 2, y: r2.y + (r2.h - box2.h) / 2, w: box2.w, h: box2.h });
+    return rects.map(r => ({
+      from: Object.assign({}, posOfX(widths, r.x), posOfY(heights, r.y)),
+      to: Object.assign({}, posOfX(widths, r.x + r.w), posOfY(heights, r.y + r.h))
+    }));
+  }
+
+  function emuOf(px) { return Math.round(px * EMU_PER_PX); }
+
+  function anchorPoint(tag, p) {
+    return '<xdr:' + tag + '><xdr:col>' + p.col + '</xdr:col><xdr:colOff>' + emuOf(p.colOff) + '</xdr:colOff>'
+      + '<xdr:row>' + p.row + '</xdr:row><xdr:rowOff>' + emuOf(p.rowOff) + '</xdr:rowOff></xdr:' + tag + '>';
+  }
+
+  function stampDrawingXml(anchors, relId) {
+    const pic = (an, i) => '<xdr:twoCellAnchor editAs="twoCell">'
+      + anchorPoint('from', an.from)
+      + anchorPoint('to', an.to)
+      + '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + (i + 2) + '" name="도장' + (i + 1) + '"/>'
+      + '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+      + '<xdr:blipFill><a:blip r:embed="' + relId + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+      + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+      + '<xdr:clientData/></xdr:twoCellAnchor>';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"'
+      + ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+      + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      + anchors.map(pic).join('') + '</xdr:wsDr>';
+  }
+
+  function drawingRelsXml() {
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/ce_stamp.png"/>'
+      + '</Relationships>';
+  }
+
+  function nextRid(rels) {
+    const re = /Id="rId(\d+)"/g;
+    let m, max = 0;
+    while ((m = re.exec(rels))) max = Math.max(max, Number(m[1]));
+    return 'rId' + (max + 1);
+  }
+
+  /** 도장이 있으면 품의서 시트들에 이미지·도면을 더한다(없으면 아무것도 하지 않는다) */
+  async function attachStampImages(zip, form, sheetPaths) {
+    const info = stampOf(form);
+    if (!info) return 0;
+    zip.file('xl/media/ce_stamp.png', dataUrlBytes(info.src));
+    const ratio = (info.w > 0 && info.h > 0) ? info.w / info.h : 1;
+    const author = String(form.author || '').trim();
+    let ct = await zip.file('[Content_Types].xml').async('string');
+    if (!/Extension="png"/i.test(ct)) {
+      ct = ct.replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>');
+    }
+    let added = 0;
+    for (let i = 0; i < sheetPaths.length; i++) {
+      const path = sheetPaths[i];
+      const m = /worksheets\/sheet(\d+)\.xml$/.exec(path);
+      const f = zip.file(path);
+      if (!m || !f) continue;
+      const idx = m[1];
+      let xml = await f.async('string');
+      if (/<drawing\b/.test(xml)) continue;              // 이미 도면이 있으면 그대로 둔다
+      const anchors = stampAnchors(xml, author, ratio);
+      if (!anchors.length) continue;
+
+      const relsPath = 'xl/worksheets/_rels/sheet' + idx + '.xml.rels';
+      const relsFile = zip.file(relsPath);
+      let rels = relsFile ? await relsFile.async('string') : EMPTY_RELS;
+      const rid = nextRid(rels);
+      rels = rels.replace('</Relationships>', '<Relationship Id="' + rid + '"'
+        + ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"'
+        + ' Target="../drawings/drawing' + idx + '.xml"/></Relationships>');
+      zip.file(relsPath, rels);
+      zip.file('xl/drawings/drawing' + idx + '.xml', stampDrawingXml(anchors, 'rId1'));
+      zip.file('xl/drawings/_rels/drawing' + idx + '.xml.rels', drawingRelsXml());
+
+      // <drawing> 은 pageSetup 뒤·</worksheet> 앞에 와야 한다(스키마 순서)
+      xml = xml.replace('</worksheet>', '<drawing r:id="' + rid + '"/></worksheet>');
+      zip.file(path, xml);
+
+      ct = ct.replace('</Types>', '<Override PartName="/xl/drawings/drawing' + idx + '.xml"'
+        + ' ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
+      added++;
+    }
+    if (added) zip.file('[Content_Types].xml', ct);
+    return added;
+  }
+
   /**
    * form = { ym, author, dept, writeDate(ISO), card4, approval, invoiceDate, expenseDate,
    *          amounts:{'식대','유류대','기타'}, notes:{...}, total,
@@ -445,6 +675,16 @@
       zip.file('xl/workbook.xml', wb);
     }
 
+    /* v2.2.4: 도장 — 품의서 시트(1쪽·계속 쪽)마다 두 곳에 얹는다 */
+    if (stampOf(form)) {
+      const sheetPaths = ['xl/worksheets/sheet1.xml'];
+      if (detail) {
+        const pageCount = window.CE.chunk(lines, PER_PAGE).length;
+        for (let i = 1; i < pageCount; i++) sheetPaths.push('xl/worksheets/sheet' + (i + 1) + '.xml');
+      }
+      await attachStampImages(zip, form, sheetPaths);
+    }
+
     const blob = await zip.generateAsync({
       type: 'blob',
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -468,5 +708,5 @@
     return { pages, perPage: PER_PAGE, checklist: checklistPages, total: pages + checklistPages };
   }
 
-  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle, wrapGuideRows };
+  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle, wrapGuideRows, attachStampImages, stampAnchors, cellRect };
 })();

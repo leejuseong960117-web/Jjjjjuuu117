@@ -5,7 +5,9 @@
    v2.1.8: 인쇄용 페이지 주소를 ?query 대신 #hash(UTF-8 base64url) + localStorage 로 넘긴다
            → 대용량 데이터가 서버로 가 GitHub Pages 414(URI Too Long)가 나던 문제를 없앤다
    v2.1.9: 영수증 정리표 마지막 쪽 '전체 합계 (N건)' 의 N 을 전체 영수증 건수로 고친다
-           임시 인쇄 데이터(ce_print_*) 만료(24시간)·개수 정리 규칙 추가 */
+           임시 인쇄 데이터(ce_print_*) 만료(24시간)·개수 정리 규칙 추가
+   v2.2.4: 작성자 칸을 다시 `{작성자} (인)` 으로 표시하고, 설정 → 내 도장의 투명 도장을
+           두 곳(작성자 (인) 위 · 작성부서 담당 칸)에 자동으로 겹쳐 찍는다. */
 (function () {
   'use strict';
   const { fmt, dateHuman, parseLooseDate, monthLongLabel, escapeHtml, chunk, lineLabel } = window.CE;
@@ -21,6 +23,7 @@
   function values(form) {
     const a = form.amounts || {}, n = form.notes || {};
     return {
+      /* v2.2.4: 작성자 칸은 아래 authorCellHtml 이 `이름 (인)` 으로 직접 채운다 */
       author: form.author || '',
       dept: form.dept || '',
       approval: form.approval || '',
@@ -79,9 +82,84 @@
     /* 영수증 번호를 자동으로 넣지 않는다 — 비고는 사용자가 적은 글만 */
     const box = document.createElement('div');
     box.appendChild(table);
+    decorateStamps(table, form);
     prepareGuideRows(box);
     prepareHairlines(box, 1);
     return box.innerHTML;
+  }
+
+  /* ---- v2.2.4: 작성자 `(인)` 복원 + 도장 두 곳 자동 날인 ----
+     도장은 설정 → 내 도장에서 올린 투명 PNG(form.stamp)를 쓴다. 크기를 글자 크기(em) 기준으로
+     잡아 두어 375px 축소 미리보기·A4 인쇄·PDF 어디서나 같은 비율로 겹친다.
+     ① 작성자 칸의 `이름 (인)` 위  ② 왼쪽 결재란 `작성부서 → 담당` 값 칸 안 */
+  const STAMP_AUTHOR_BOX_EM = 1.85;   // 작성자 칸 상자(1.85글자 높이)에 비율을 지켜 맞춘다
+  const STAMP_DUTY_BOX_EM = 3;        // 담당 칸 상자(3글자 ≈ 44px)
+  const STAMP_OPACITY = 0.92;         // 종이에 찍힌 느낌(원본 종이·글자가 비쳐 보이게)
+
+  /** form 에서 지금 찍을 도장(없거나 '도장 찍기'가 꺼져 있으면 null) */
+  function stampOf(form) {
+    if (!form || form.stampOn === false) return null;
+    const src = String(form.stamp || '');
+    if (!/^data:image\//.test(src)) return null;
+    const w = Number(form.stampW) || 0, h = Number(form.stampH) || 0;
+    return { src: src, ratio: (w > 0 && h > 0) ? w / h : 1 };
+  }
+
+  /** 정사각 상자 안에 도장 비율을 지켜 맞춘 크기(em) */
+  function stampBoxEm(info, boxEm) {
+    const r = info.ratio > 0 ? info.ratio : 1;
+    return (r >= 1) ? { w: boxEm, h: boxEm / r } : { w: boxEm * r, h: boxEm };
+  }
+
+  function em(n) { return (Math.round(n * 1000) / 1000) + 'em'; }
+
+  /** 상자 가운데에 겹치는 도장 <img> (위치·크기를 모두 인라인 스타일로 — 미리보기·인쇄·PDF 공통) */
+  function stampImgHtml(info, boxEm) {
+    const s = stampBoxEm(info, boxEm);
+    return '<img class="ce-stamp" src="' + info.src + '" alt="" aria-hidden="true" style="'
+      + 'position:absolute;left:50%;top:50%;width:' + em(s.w) + ';height:' + em(s.h)
+      + ';margin-left:' + em(-s.w / 2) + ';margin-top:' + em(-s.h / 2)
+      + ';opacity:' + STAMP_OPACITY + ';pointer-events:none;-webkit-user-select:none;user-select:none">';
+  }
+
+  /** 작성자 칸: `이주성 (인)` — 도장이 있으면 (인) 글자 위에 겹친다. 이름이 비면 `(인)` 만 남기지 않는다. */
+  function authorCellHtml(form) {
+    const name = String((form && form.author) || '').trim();
+    if (!name) return '';
+    const info = stampOf(form);
+    const mark = info
+      ? '<span class="ce-stamp-mark" style="position:relative;display:inline-block">(인)' + stampImgHtml(info, STAMP_AUTHOR_BOX_EM) + '</span>'
+      : '(인)';
+    return escapeHtml(name) + ' ' + mark;
+  }
+
+  /** 왼쪽 결재란의 `작성부서 → 담당` 값 칸 — '담당' 이름줄 바로 다음 줄의 첫 칸 */
+  function dutyCell(table) {
+    if (!table) return null;
+    const trs = table.querySelectorAll('tbody > tr');
+    for (let i = 0; i < trs.length - 1; i++) {
+      const tr = trs[i];
+      if (tr.children.length < 4) continue;
+      if ((tr.children[0].textContent || '').trim() !== '담당') continue;
+      const next = trs[i + 1];
+      return next && next.children[0] ? next.children[0] : null;
+    }
+    return null;
+  }
+
+  /** 표 한 장에 작성자 (인)과 도장 두 곳을 넣는다 */
+  function decorateStamps(table, form) {
+    if (!table) return table;
+    const authorEl = table.querySelector('[data-k="author"]');
+    if (authorEl) authorEl.innerHTML = authorCellHtml(form);
+    const info = stampOf(form);
+    if (!info) return table;
+    const cell = dutyCell(table);
+    if (cell) {
+      cell.style.position = 'relative';
+      cell.insertAdjacentHTML('beforeend', stampImgHtml(info, STAMP_DUTY_BOX_EM));
+    }
+    return table;
   }
 
   /* ---- 비고 칸(I12:K12·I13:K13·I14:K14·I15:K15)이 칸 밖으로 넘치지 않게 ----
@@ -280,6 +358,7 @@
     trs.forEach((tr, i) => { if (i >= 11 && tr.children[2]) wrapNoteCell(tr.children[2]); });
     const box = document.createElement('div');
     box.appendChild(table);
+    decorateStamps(table, form);
     prepareGuideRows(box);
     prepareHairlines(box, 1);
     return box.innerHTML;
@@ -545,5 +624,5 @@
     return { form: form, source: source, storeKey: storeKey };
   }
 
-  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, makePrintUrl, readPrintForm, cleanupPrintStore, printKeyTime, b64UrlEncodeJson, b64UrlDecodeJson, PRINT_STORE_PREFIX, PRINT_STORE_KEEP, PRINT_STORE_TTL, PER_PAGE, CHECK_PER_PAGE, get lastStoreStatus() { return lastStoreStatus; }, get last() { return lastForm; } };
+  window.CEPrint = { render, fillHtml, pagesHtml, pagesBlockHtml, print, fit, prepareNotes, prepareGuideRows, prepareHairlines, values, decorateStamps, stampOf, authorCellHtml, makePrintUrl, readPrintForm, cleanupPrintStore, printKeyTime, b64UrlEncodeJson, b64UrlDecodeJson, PRINT_STORE_PREFIX, PRINT_STORE_KEEP, PRINT_STORE_TTL, PER_PAGE, CHECK_PER_PAGE, get lastStoreStatus() { return lastStoreStatus; }, get last() { return lastForm; } };
 })();

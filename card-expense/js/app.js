@@ -1600,7 +1600,12 @@
       receiptCount: 0,
       detail: !!state.outDetail,
       checklist: !!state.outChecklist,
-      lines: lines
+      lines: lines,
+      /* v2.2.4: 내 도장 — 인쇄·PDF·엑셀이 같은 값으로 두 곳에 찍는다 */
+      stamp: settings.stamp || '',
+      stampW: Number(settings.stampW) || 0,
+      stampH: Number(settings.stampH) || 0,
+      stampOn: !!settings.stampOn
     };
   }
 
@@ -1848,6 +1853,84 @@
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
     $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '2.1.0';
+    fillStampSection();
+  }
+
+  /* ================= v2.2.4: 내 도장 ================= */
+  function fillStampSection() {
+    const has = !!(settings && settings.stamp);
+    const img = $('#stStampImg');
+    if (img) {
+      if (has) { if (img.getAttribute('src') !== settings.stamp) img.src = settings.stamp; img.hidden = false; }
+      else { img.removeAttribute('src'); img.hidden = true; }
+    }
+    if ($('#stStampPreview')) $('#stStampPreview').classList.toggle('empty', !has);
+    if ($('#stStampEmpty')) $('#stStampEmpty').hidden = has;
+    if ($('#stStampState')) $('#stStampState').textContent = has ? (settings.stampOn ? '사용 중' : '꺼짐') : '없음';
+    if ($('#btnStampPick')) $('#btnStampPick').textContent = has ? '도장 변경' : '도장 올리기';
+    if ($('#btnStampDel')) $('#btnStampDel').hidden = !has;
+    if ($('#stStampToggleRow')) $('#stStampToggleRow').hidden = !has;
+    if ($('#stStampOn')) $('#stStampOn').checked = !!(has && settings.stampOn);
+    if ($('#stStampHint')) $('#stStampHint').textContent = has ? '흰 배경은 자동으로 지웠습니다' : 'JPG·PNG 사진 또는 투명 PNG';
+  }
+
+  /** 지금 열린 품의서(미리보기)에도 바뀐 도장을 바로 반영 */
+  function syncStampToForm() {
+    const f = state.outputForm;
+    if (!f) return;
+    f.stamp = settings.stamp || '';
+    f.stampW = Number(settings.stampW) || 0;
+    f.stampH = Number(settings.stampH) || 0;
+    f.stampOn = !!settings.stampOn;
+    if ($('#sheetOutput') && !$('#sheetOutput').hidden) renderPreview();
+  }
+
+  /** 올린 사진에서 배경을 지우고 도장으로 저장(기기 안에서만 처리) */
+  async function applyStampFile(file) {
+    if (!file) return;
+    if (!window.CEStamp) return toast('도장 처리 모듈을 불러오지 못했습니다. 앱을 새로고침한 뒤 다시 시도해 주세요.', 3600);
+    const btn = $('#btnStampPick');
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '배경 지우는 중…'; }
+    try {
+      const res = await window.CEStamp.process(file);
+      settings = Store.saveSettings({ stamp: res.dataUrl, stampW: res.w, stampH: res.h, stampOn: true });
+      fillStampSection();
+      syncStampToForm();
+      toast('도장을 등록했습니다. 종이 배경을 투명하게 지웠습니다.', 3200);
+    } catch (e) {
+      console.error(e);
+      toast((e && e.message) ? e.message : '도장 사진을 처리하지 못했습니다.', 4400);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+      fillStampSection();
+    }
+  }
+
+  function bindStamp() {
+    if ($('#btnStampPick')) $('#btnStampPick').addEventListener('click', () => $('#fileStamp').click());
+    if ($('#fileStamp')) $('#fileStamp').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';            // 같은 사진을 다시 골라도 change 가 오도록
+      applyStampFile(f);
+    });
+    if ($('#btnStampDel')) $('#btnStampDel').addEventListener('click', () => {
+      dialog('도장 삭제', '<p>등록한 도장을 이 기기에서 지웁니다.</p><p style="margin-top:8px">품의서에는 이름과 (인)만 나옵니다.</p>', [
+        { label: '취소', kind: 'default' },
+        { label: '도장 삭제', kind: 'danger', onClick: () => {
+          settings = Store.saveSettings({ stamp: '', stampW: 0, stampH: 0, stampOn: false });
+          fillStampSection();
+          syncStampToForm();
+          toast('도장을 삭제했습니다.');
+        } }
+      ]);
+    });
+    if ($('#stStampOn')) $('#stStampOn').addEventListener('change', e => {
+      settings = Store.saveSettings({ stampOn: !!e.target.checked });
+      fillStampSection();
+      syncStampToForm();
+      toast(settings.stampOn ? '품의서에 도장을 찍습니다.' : '도장을 찍지 않습니다.');
+    });
   }
 
   function bindSettings() {
@@ -1884,6 +1967,7 @@
       }
     });
     $('#btnChangePin').addEventListener('click', () => askPin('set'));
+    bindStamp();
     $('#btnBackup').addEventListener('click', backup);
     if ($('#btnBackupEnc')) $('#btnBackupEnc').addEventListener('click', askBackupPassword);
     $('#btnRestore').addEventListener('click', () => $('#fileRestore').click());
