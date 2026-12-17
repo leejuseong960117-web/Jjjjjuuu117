@@ -931,3 +931,17 @@ select{
   .cs-hl{height:29px}
   .cs-cal-tip{display:none}
 }
+
+/* ======================================================================
+   v2.3.3 — 제작자 표기 (홈·설정 맨 아래)
+   12px 회색 한 줄, 가운데 정렬. FAB(+)·하단 탭바에 가리지 않도록
+   아래 여백을 넉넉히 두고, 좁은 화면에서는 한 줄 폭만큼만 차지한다.
+   ====================================================================== */
+.app-credit{
+  margin:16px 0 0;
+  padding:0 8px 4px;
+  text-align:center;
+  font-size:12px;line-height:1.6;font-weight:500;
+  color:#8e8e93;letter-spacing:.005em;
+  -webkit-user-select:none;user-select:none
+}

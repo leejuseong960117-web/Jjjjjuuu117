@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.2';   // v2.3.2: 수당 탭 월간 출장 달력(출장 기간 막대 표시·날짜 눌러 수정/등록)
+const CACHE = 'workmate-v2.3.3';   // v2.3.3: 홈·설정 맨 아래 제작자 표기(WorkMate · Made by 이주성)
 const CORE = [
   './',
   './index.html',
