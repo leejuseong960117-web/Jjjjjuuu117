@@ -2681,9 +2681,9 @@
       await Sync.adminAddAllowed(email, note);
       $('#admEmail').value = '';
       $('#admNote').value = '';
-      admMsg(`${email} 계정을 허용 목록에 추가했습니다.`);
       admBusy = false;
       await renderAdmin();
+      admMsg(`${email} 계정을 허용 목록에 추가했습니다.`);
     } catch (e) {
       console.error(e);
       const dup = e && (e.status === 409 || e.code === '23505');
@@ -2704,9 +2704,9 @@
       { label: '삭제', kind: 'danger', onClick: async () => {
         try {
           await Sync.adminDelAllowed(email);
-          admMsg(`${email} 계정을 삭제했습니다.`);
           admBusy = false;
           await renderAdmin();
+          admMsg(`${email} 계정을 삭제했습니다.`);
         } catch (e) {
           console.error(e);
           admMsg(admErrText(e), true);
