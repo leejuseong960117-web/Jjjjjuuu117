@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.3';   // v2.3.3: 홈·설정 맨 아래 제작자 표기(WorkMate · Made by 이주성)
+const CACHE = 'workmate-v2.3.4';   // v2.3.4: 작성부서 기본 목록 9개(기본값 서비스1팀) · 직접 입력 유지
 const CORE = [
   './',
   './index.html',

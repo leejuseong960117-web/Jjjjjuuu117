@@ -78,7 +78,7 @@
     buildMonthOptions($('#apMonth'), cur);
 
     fillSettingsInputs();
-    applyDeptSelect($('#apDept'), settings.dept);
+    syncDeptUI('ap');
     fillApprovalDefaults();
     /* v2.1.9: 지난 임시 인쇄 데이터(ce_print_*) 중 24시간 지난 것·오래된 것을 정리 */
     if (Print && Print.cleanupPrintStore) { try { Print.cleanupPrintStore(); } catch (e) { /* noop */ } }
@@ -1353,6 +1353,19 @@
     if (Store.DEPTS.indexOf(value) >= 0) sel.value = value;
     else { sel.value = '__custom'; }
   }
+  /* v2.3.4: 부서 선택 UI(9개 목록 + 직접 입력)를 한 곳에서 맞춘다.
+     목록에 없는 예전 저장값(예: '서비스팀')은 값을 바꾸지 않고, select는 '직접 입력'을 가리키며
+     그 값이 입력간에 그대로 보인다(설정·품의서 화면 공통). */
+  function syncDeptUI(prefix) {
+    const sel = $('#' + prefix + 'Dept');
+    if (!sel) return;
+    const wrap = $('#' + prefix + 'DeptCustomWrap');
+    const inp = $('#' + prefix + 'DeptCustom');
+    applyDeptSelect(sel, settings.dept);
+    const legacy = (settings.dept && settings.dept !== '__custom' && Store.DEPTS.indexOf(settings.dept) < 0) ? settings.dept : '';
+    if (wrap) wrap.hidden = sel.value !== '__custom';
+    if (inp) inp.value = settings.deptCustom || legacy;
+  }
   function buildMonthOptions(sel, cur) {
     const opts = [];
     for (let i = -24; i <= 2; i++) {
@@ -1382,10 +1395,15 @@
     $('#apDept').addEventListener('change', e => {
       const v = e.target.value;
       settings = Store.saveSettings({ dept: v });
-      $('#apDeptCustomWrap').hidden = v !== '__custom';
+      syncDeptUI('ap');
+      syncDeptUI('st');
       if (v === '__custom') $('#apDeptCustom').focus();
     });
-    $('#apDeptCustom').addEventListener('change', e => { settings = Store.saveSettings({ deptCustom: e.target.value.trim() }); });
+    $('#apDeptCustom').addEventListener('change', e => {
+      settings = Store.saveSettings({ deptCustom: e.target.value.trim() });
+      syncDeptUI('ap');
+      syncDeptUI('st');
+    });
     $('#apWriteDate').addEventListener('change', e => { state.apDateTouched = !!e.target.value; });
     $('#apCard4').addEventListener('input', e => {
       e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
@@ -1424,9 +1442,7 @@
     state.apMonth = state.apMonth || monthOf(todayISO());
     $('#apMonth').value = state.apMonth;
     fillApprovalDefaults();
-    applyDeptSelect($('#apDept'), settings.dept);
-    $('#apDeptCustomWrap').hidden = settings.dept !== '__custom';
-    $('#apDeptCustom').value = settings.deptCustom || '';
+    syncDeptUI('ap');
     $('#headerSub').textContent = monthLabel(state.apMonth) + ' 기준';
     updateApprovalHumans();
     renderBuckets();
@@ -2249,9 +2265,7 @@
     $('#stAuthor').value = settings.author || '';
     $('#stCard4').value = settings.card4 || '';
     $('#stApproval').value = settings.approval || '';
-    applyDeptSelect($('#stDept'), settings.dept);
-    $('#stDeptCustomWrap').hidden = settings.dept !== '__custom';
-    $('#stDeptCustom').value = settings.deptCustom || '';
+    syncDeptUI('st');
     $('#stPinToggle').checked = !!settings.pinEnabled;
     $('#pinManage').hidden = !settings.pinEnabled;
     $('#stVersion').textContent = (window.CE && window.CE.VERSION) || '2.1.0';
@@ -2343,12 +2357,14 @@
     });
     $('#stDept').addEventListener('change', e => {
       settings = Store.saveSettings({ dept: e.target.value });
-      $('#stDeptCustomWrap').hidden = e.target.value !== '__custom';
-      applyDeptSelect($('#apDept'), settings.dept);
+      syncDeptUI('st');
+      syncDeptUI('ap');
       if (e.target.value === '__custom') $('#stDeptCustom').focus();
     });
     $('#stDeptCustom').addEventListener('change', e => {
       settings = Store.saveSettings({ deptCustom: e.target.value.trim() });
+      syncDeptUI('st');
+      syncDeptUI('ap');
     });
     $('#stCard4').addEventListener('input', e => {
       e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);

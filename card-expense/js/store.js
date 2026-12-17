@@ -6,7 +6,7 @@
 
   const DEFAULT_SETTINGS = {
     author: '이주성',
-    dept: '서비스팀',
+    dept: '서비스1팀',            // v2.3.4: 기본 작성부서(회사 9개 부서 목록의 첫 칸)
     deptCustom: '',
     card4: '',
     approval: '',
@@ -27,7 +27,8 @@
     /* v2.3.1: 달(YYYY-MM)별 CS수당 작성일자 직접 지정 — 없으면 그 달의 자동 계산값을 쓴다 */
     csWriteDates: {}
   };
-  const DEPTS = ['서비스팀', '영업팀'];
+  /* v2.3.4: 작성부서 기본 목록 9개 — 첫 칸이 기본값('서비스1팀')이고, 목록에 없는 부서는 화면에서 '직접 입력'으로 쓴다 */
+  const DEPTS = ['서비스1팀', '서비스2팀', '서비스3팀', '영업1팀', '영업2팀', '구매생산부', '전략기획팀', '관리부', '연구소'];
   const SKEY_V1 = 'ce.settings.v1';        // v2.0 이하(계정 구분 없음) — v2.1에서 계정별 키로 옮긴다
   const SKEY_BASE = 'ce.settings.v2.';
 
@@ -170,7 +171,12 @@
   }
   function effectiveDept(s) {
     s = s || loadSettings();
-    return s.dept === '__custom' ? (s.deptCustom || '') : (s.dept || '');
+    const d = s.dept || '';
+    /* v2.3.4: 9개 목록 밖의 예전 저장값(예: '서비스팀')은 지우거나 바꾸지 않고 그대로 쓴다.
+       사용자가 '직접 입력'에 새로 적은 값이 있으면 그것이 우선이다. */
+    if (d === '__custom' || !d) return s.deptCustom || '';
+    if (DEPTS.indexOf(d) < 0) return s.deptCustom || d;
+    return d;
   }
   function monthOverride(ym) {
     const s = loadSettings();
