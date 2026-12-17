@@ -23,7 +23,9 @@
     stampH: 0,
     stampOn: false,                // 도장을 등록하면 기본 ON
     /* v2.3.0: CS수당(지방 출장수당) 내역 — 설정과 같은 저장소·백업·클라우드 동기화를 그대로 쓴다 */
-    allowances: []
+    allowances: [],
+    /* v2.3.1: 달(YYYY-MM)별 CS수당 작성일자 직접 지정 — 없으면 그 달의 자동 계산값을 쓴다 */
+    csWriteDates: {}
   };
   const DEPTS = ['서비스팀', '영업팀'];
   const SKEY_V1 = 'ce.settings.v1';        // v2.0 이하(계정 구분 없음) — v2.1에서 계정별 키로 옮긴다
@@ -68,6 +70,7 @@
     if (!Array.isArray(settings.favorites)) settings.favorites = DEFAULT_SETTINGS.favorites.slice();
     if (!settings.monthOverrides || typeof settings.monthOverrides !== 'object') settings.monthOverrides = {};
     if (!Array.isArray(settings.allowances)) settings.allowances = [];
+    if (!settings.csWriteDates || typeof settings.csWriteDates !== 'object' || Array.isArray(settings.csWriteDates)) settings.csWriteDates = {};
     return settings;
   }
   function saveSettings(patch) {

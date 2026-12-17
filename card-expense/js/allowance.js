@@ -1,5 +1,9 @@
-/* CS수당(지방 출장수당) — 계산·저장·신청서 데이터 (v2.3.0)
+/* CS수당(지방 출장수당) — 계산·저장·신청서 데이터 (v2.3.1)
    · 지역 출장 1박당 10,000원 (당일치기 0박은 대상 아님)
+   · 청구 월(귀속 월) = 종료일이 속한 달(`endDate`의 YYYY-MM). 월을 걸친 출장(11/30~12/04)은
+     12월 CS수당으로 잡힌다. 등록·수정할 때 시작일 쪽 달로 직접 바꿀 수도 있고,
+     그 선택은 항목의 `claimMonth`(YYYY-MM)에 저장된다. 예전에 저장한 항목처럼
+     `claimMonth`가 없으면 `end`의 달, 그것도 없으면 `start`의 달로 본다.
    · 작성일자 = 대상 월의 '다음 달 첫째 주'에서 주말·법정공휴일(대체공휴일 포함)을 뺀 첫 평일
    · 저장은 설정(ce.settings.v2.<계정>) 안의 allowances 배열 — 기기 저장·클라우드 설정 동기화·
      암호화 백업이 기존 구조 그대로 적용된다(DB 스키마 변경 없음). */
@@ -113,7 +117,40 @@
     Store.saveSettings({ allowances: arr });
     return arr;
   }
-  function monthOfEntry(e) { return String((e && e.start) || '').slice(0, 7); }
+  const YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+  function isYm(v) { return YM_RE.test(String(v || '')); }
+  /** 종료일 기준 기본 청구 월(YYYY-MM) — 월을 걸친 출장은 청구할 달(종료일 월)로 잡는다 */
+  function defaultClaimMonth(start, end) {
+    const e = String(end || '').slice(0, 7);
+    if (isYm(e)) return e;
+    const s = String(start || '').slice(0, 7);
+    return isYm(s) ? s : '';
+  }
+  /** 출장 기간이 걸친 달들(YYYY-MM) — 시작일 달 … 종료일 달. 청구 월 칩에 쓴다 */
+  function spannedMonths(start, end) {
+    const a = String(start || '').slice(0, 7);
+    const b = String(end || '').slice(0, 7);
+    if (!isYm(a)) return [];
+    if (!isYm(b) || b < a) return [a];
+    const out = [];
+    let cur = a;
+    for (let i = 0; i < 24 && cur <= b; i++) { out.push(cur); cur = addMonths(cur, 1); }
+    return out;
+  }
+  /** 저장된 청구 월이 기간 안의 달이면 그대로, 아니면 종료일 기준으로 되돌린다 */
+  function normalizeClaim(claim, start, end) {
+    const months = spannedMonths(start, end);
+    const c = String(claim || '').slice(0, 7);
+    if (isYm(c) && (!months.length || months.indexOf(c) >= 0)) return c;
+    return defaultClaimMonth(start, end);
+  }
+  /** 그 항목이 어느 달 CS수당인지 — claimMonth(직접 고른 청구 월) → 종료일 월 → 시작일 월 */
+  function monthOfEntry(e) {
+    if (!e) return '';
+    const c = String(e.claimMonth || '').slice(0, 7);
+    if (isYm(c)) return c;
+    return defaultClaimMonth(e.start, e.end);
+  }
   function list(month) {
     return all().filter(e => monthOfEntry(e) === month).sort((a, b) => String(a.start).localeCompare(String(b.start)));
   }
@@ -134,6 +171,7 @@
       id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       start: entry.start,
       end: entry.end,
+      claimMonth: normalizeClaim(entry.claimMonth, entry.start, entry.end),
       region: String(entry.region || '').trim() || REGIONS[0],
       nights: n,
       amount: amountOf(n),
@@ -155,6 +193,11 @@
     merged.nights = n;
     merged.amount = amountOf(n);
     merged.region = String(merged.region || '').trim() || REGIONS[0];
+    /* 청구 월: 직접 고른 값(패치)이 있으면 그것, 없으면 종료일 기준. 날짜를 바꿔 기간 밖이 되면 종료일 월로 되돌린다 */
+    merged.claimMonth = normalizeClaim(
+      patch && Object.prototype.hasOwnProperty.call(patch, 'claimMonth') ? patch.claimMonth : arr[i].claimMonth,
+      merged.start, merged.end
+    );
     arr[i] = merged;
     save(arr);
     return merged;
@@ -167,6 +210,7 @@
 
   window.CEAllowance = {
     RATE, REGIONS, HOLIDAYS, nights, amountOf, rangeLabel, longDate, formDate, holidayName, isWeekend,
-    firstWorkdayAfter, all, list, totals, add, update, remove, save, current, monthOfEntry, shortDotted
+    firstWorkdayAfter, all, list, totals, add, update, remove, save, current, monthOfEntry, shortDotted,
+    defaultClaimMonth, spannedMonths, normalizeClaim, isYm
   };
 })();

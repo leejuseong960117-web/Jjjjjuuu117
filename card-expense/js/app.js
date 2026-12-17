@@ -42,7 +42,7 @@
     csMonth: null,
     csEditing: null,
     csOutForm: null,
-    csDateTouched: false
+    csClaim: null
   };
 
   let settings = null;
@@ -1850,7 +1850,7 @@
     }
   }
 
-  /* ================= CS수당 (v2.3.0) ================= */
+  /* ================= CS수당 (v2.3.1) ================= */
   const CS = window.CEAllowance;
 
   function renderAllowance() {
@@ -1879,16 +1879,39 @@
     }
 
     const auto = CS.firstWorkdayAfter(ym);
+    const pick = csWriteDateOverride(ym);
+    const chosen = pick || auto || '';
     $('#csDocAuthor').textContent = settings.author || '- (설정에서 작성자를 등록하세요)';
     $('#csDocDept').textContent = Store.effectiveDept(settings) || '-';
-    if (!state.csDateTouched) $('#csWriteDate').value = auto || '';
-    const chosen = $('#csWriteDate').value;
+    $('#csWriteDate').value = chosen;
     $('#csWriteDateHuman').textContent = chosen
-      ? CS.longDate(chosen) + (chosen === auto ? ' · 자동 계산' : '')
+      ? CS.longDate(chosen) + (pick ? ' · 직접 지정' : ' · 자동 계산')
       : '';
+    const autoBtn = $('#csWriteDateAuto');
+    if (autoBtn) {
+      autoBtn.hidden = !pick;
+      autoBtn.textContent = '자동 계산' + (auto ? `(${CS.shortDotted(auto)})` : '');
+    }
     const [y, m] = ym.split('-').map(Number);
     $('#csDocRule').textContent = `${y}년 ${m}월분 기준일은 ${CS.longDate(auto)}입니다.`
       + (t.count ? '' : ' 지금은 출장 내역이 없어 신청서가 비어 있습니다.');
+  }
+
+  /* 작성일자 직접 지정 — 달(YYYY-MM)마다 설정(ce.settings.v2.<계정>)의 `csWriteDates`에 남긴다.
+     값이 없으면 그 달의 자동 계산값(다음 달 첫 평일)을 쓴다. */
+  function csWriteDates() {
+    const s = Store.loadSettings();
+    const m = (s && s.csWriteDates && typeof s.csWriteDates === 'object' && !Array.isArray(s.csWriteDates)) ? s.csWriteDates : {};
+    return m;
+  }
+  function csWriteDateOverride(ym) {
+    const v = String(csWriteDates()[ym] || '').slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+  }
+  function csSetWriteDate(ym, iso) {
+    const m = Object.assign({}, csWriteDates());
+    if (iso) m[ym] = iso; else delete m[ym];
+    settings = Store.saveSettings({ csWriteDates: m });
   }
 
   function csDefaultDates() {
@@ -1910,6 +1933,7 @@
     $('#csSave').textContent = e ? '수정 저장' : '등록하기';
     $('#csStart').value = e ? e.start : d.start;
     $('#csEnd').value = e ? e.end : d.end;
+    state.csClaim = e ? CS.monthOfEntry(e) : null;
     $('#csRegion').value = e ? e.region : '';
     $('#csMemo').value = e ? (e.memo || '') : '';
     $('#csSheetHint').textContent = e ? '등록한 내역을 고치면 신청서에도 그대로 반영됩니다.' : '출장 기간을 고르면 박수와 수당이 자동으로 계산됩니다.';
@@ -1935,6 +1959,37 @@
     else $('#csDayTripWarn').textContent = '당일치기(0박)는 CS수당 대상이 아닙니다. 1박 이상만 등록할 수 있습니다.';
     $('#csSave').disabled = bad;
     syncCsRegionChips();
+    renderCsClaim();
+  }
+
+  /* 청구 월 선택 — 출장이 걸친 달(보통 1~2개)을 칩으로 보여 준다.
+     기본은 종료일이 속한 달(청구할 달). 시작일 쪽 달로 직접 바꿀 수 있다. */
+  function renderCsClaim() {
+    const host = $('#csClaimMonths');
+    const note = $('#csClaimNote');
+    if (!host || !note) return;
+    const start = $('#csStart').value, end = $('#csEnd').value;
+    const months = CS.spannedMonths(start, end);
+    if (!months.length) {
+      host.innerHTML = '<span class="cs-claim-empty">출장 기간을 먼저 골라 주세요.</span>';
+      note.textContent = '';
+      state.csClaim = null;
+      return;
+    }
+    const fallback = CS.defaultClaimMonth(start, end);
+    const cur = months.indexOf(state.csClaim) >= 0 ? state.csClaim : fallback;
+    state.csClaim = cur;
+    const multiYear = months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4);
+    const chipLabel = ym => (multiYear ? `${ym.slice(0, 4)}년 ` : '') + `${Number(ym.slice(5, 7))}월`;
+    host.innerHTML = months.map(ym => `<button type="button" class="seg${ym === cur ? ' on' : ''}" data-claim="${ym}" aria-pressed="${ym === cur}">${chipLabel(ym)}</button>`).join('');
+    host.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
+      state.csClaim = b.dataset.claim;
+      renderCsClaim();
+    }));
+    note.textContent = (months.length > 1
+      ? `월을 건넌 출장이라 기본은 종료일이 속한 ${monthLabel(fallback)}입니다. 필요하면 앞 달로 바꿀 수 있습니다. `
+      : '')
+      + `이 내역은 ${monthLabel(cur)} CS수당으로 잡힙니다.`;
   }
 
   function syncCsRegionChips() {
@@ -1945,13 +2000,15 @@
   function saveCsEntry() {
     const start = $('#csStart').value, end = $('#csEnd').value;
     const region = ($('#csRegion').value || '').trim();
+    const editing = state.csEditing;
     try {
-      const body = { start: start, end: end, region: region || CS.REGIONS[0], memo: $('#csMemo').value };
-      if (state.csEditing) CS.update(state.csEditing, body);
-      else CS.add(body);
+      const body = { start: start, end: end, region: region || CS.REGIONS[0], memo: $('#csMemo').value, claimMonth: state.csClaim };
+      const rec = editing ? CS.update(editing, body) : CS.add(body);
+      const ym = (rec && (rec.claimMonth || CS.monthOfEntry(rec))) || state.csMonth || monthOf(todayISO());
       closeCsSheet();
+      state.csMonth = ym;              // 등록한 내역이 잡힌 달(청구 월)로 화면을 옮겨 바로 보이게 한다
       renderAllowance();
-      toast(state.csEditing ? 'CS수당 내역을 수정했습니다.' : 'CS수당 내역을 등록했습니다.');
+      toast(`${monthLabel(ym)} CS수당으로 ${editing ? '수정' : '등록'}했습니다.`);
     } catch (e) {
       toast((e && e.message) || '저장하지 못했습니다.', 3600);
     }
@@ -2016,14 +2073,10 @@
   function bindAllowance() {
     $$('[data-cs-month]').forEach(btn => btn.addEventListener('click', () => {
       state.csMonth = addMonths(state.csMonth || monthOf(todayISO()), Number(btn.dataset.csMonth));
-      state.csDateTouched = false;
-      $('#csWriteDate').value = '';
       renderAllowance();
     }));
     $('#csMonthLabel').addEventListener('click', () => {
       state.csMonth = monthOf(todayISO());
-      state.csDateTouched = false;
-      $('#csWriteDate').value = '';
       renderAllowance();
     });
     $('#btnCsAdd').addEventListener('click', () => openCsSheet());
@@ -2032,9 +2085,20 @@
     $('#csClose').addEventListener('click', closeCsSheet);
     $('#csSave').addEventListener('click', saveCsEntry);
     $('#csDelete').addEventListener('click', deleteCsEntry);
-    $('#csWriteDate').addEventListener('change', e => {
-      state.csDateTouched = !!e.target.value;
+    $('#csWriteDate').addEventListener('change', () => {
+      const ym = state.csMonth || monthOf(todayISO());
+      const v = ($('#csWriteDate').value || '').slice(0, 10);
+      const auto = CS.firstWorkdayAfter(ym);
+      const keep = (v && v !== auto) ? v : '';
+      csSetWriteDate(ym, keep);
       renderAllowance();
+      toast(keep ? `${monthLabel(ym)} 작성일자를 ${CS.longDate(keep)}로 바꿨습니다.` : '작성일자를 자동 계산으로 되돌렸습니다.');
+    });
+    $('#csWriteDateAuto').addEventListener('click', () => {
+      const ym = state.csMonth || monthOf(todayISO());
+      csSetWriteDate(ym, '');
+      renderAllowance();
+      toast('작성일자를 자동 계산으로 되돌렸습니다.');
     });
     ['#csStart', '#csEnd'].forEach(sel => $(sel).addEventListener('change', () => {
       const s = $('#csStart').value, en = $('#csEnd').value;

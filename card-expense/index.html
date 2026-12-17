@@ -191,7 +191,7 @@
       <div id="receiptList" class="list"></div>
     </section>
 
-    <!-- CS수당 (v2.3.0) -->
+    <!-- CS수당 (v2.3.1) -->
     <section id="screen-allowance" class="screen" data-screen="allowance" hidden>
       <div class="month-bar">
         <button class="icon-btn" type="button" data-cs-month="-1" aria-label="이전 달"><svg class="ic flip"><use href="#ic-chevron"/></svg></button>
@@ -230,12 +230,15 @@
         <div class="card-title"><h2>CS수당 신청서</h2><span class="pill">정산품의서</span></div>
         <div class="info-row"><span>작성자</span><span id="csDocAuthor">-</span></div>
         <div class="info-row"><span>작성부서</span><span id="csDocDept">-</span></div>
-        <label class="field">
-          <span class="field-label">작성일자 (다음 달 첫 평일 자동)</span>
-          <input id="csWriteDate" type="date">
+        <div class="field">
+          <span class="field-label">작성일자 <em class="cs-tap-note">눌러서 변경 가능</em></span>
+          <div class="cs-write-row">
+            <input id="csWriteDate" type="date" aria-label="작성일자 — 눌러서 변경">
+            <button class="cs-auto" type="button" id="csWriteDateAuto" hidden aria-label="자동 계산으로 되돌리기">자동 계산</button>
+          </div>
           <span class="field-note" id="csWriteDateHuman"></span>
-        </label>
-        <p class="hint">대상 월의 <strong>다음 달 첫째 주</strong>에서 주말·법정공휴일(대체공휴일 포함)을 뺀 <strong>첫 평일</strong>로 자동 계산합니다. 필요하면 직접 고를 수 있습니다.</p>
+        </div>
+        <p class="hint">대상 월의 <strong>다음 달 첫째 주</strong>에서 주말·법정공휴일(대체공휴일 포함)을 뺀 <strong>첫 평일</strong>로 자동 계산합니다. <strong>날짜 칸을 눌러 직접 바꿀 수 있고</strong>, 바꾼 날짜는 그 달에 계속 쓰입니다. <strong>자동 계산</strong>으로 되돌릴 수 있습니다.</p>
         <p class="hint" id="csDocRule"></p>
         <button class="btn primary big" type="button" id="btnCsGenerate">
           <svg class="ic"><use href="#ic-doc"/></svg>
@@ -514,7 +517,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">2.3.0</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.3.1</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
@@ -786,7 +789,7 @@
   </footer>
 </div>
 
-<!-- ============ CS수당 등록 (v2.3.0) ============ -->
+<!-- ============ CS수당 등록 (v2.3.1) ============ -->
 <div id="sheetCs" class="sheet" hidden>
   <header class="sheet-header">
     <button class="text-btn" type="button" id="csClose">닫기</button>
@@ -802,6 +805,14 @@
         <input id="csEnd" type="date" aria-label="출장 종료일">
       </div>
       <span class="field-note" id="csRangeHuman"></span>
+    </div>
+
+    <div class="field">
+      <span class="field-label">청구 월 <em>*</em></span>
+      <div class="segmented chips cs-claims" id="csClaimMonths" role="group" aria-label="청구 월 선택">
+        <span class="cs-claim-empty">출장 기간을 먼저 골라 주세요.</span>
+      </div>
+      <span class="field-note" id="csClaimNote"></span>
     </div>
 
     <div class="field">

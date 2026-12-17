@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.0.1';   // v2.3.0 UI 보정 반영(설치된 앱도 다음 실행에 새 파일로 교체)
+const CACHE = 'workmate-v2.3.1';   // v2.3.1: 월을 걸친 CS수당은 종료일(청구) 월 기준 · 청구 월 선택 · 작성일자 직접 지정
 const CORE = [
   './',
   './index.html',
