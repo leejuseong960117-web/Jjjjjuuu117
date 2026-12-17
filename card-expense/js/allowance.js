@@ -1,4 +1,4 @@
-/* CS수당(지방 출장수당) — 계산·저장·신청서 데이터 (v2.3.1)
+/* CS수당(지방 출장수당) — 계산·저장·신청서 데이터 (v2.3.2)
    · 지역 출장 1박당 10,000원 (당일치기 0박은 대상 아님)
    · 청구 월(귀속 월) = 종료일이 속한 달(`endDate`의 YYYY-MM). 월을 걸친 출장(11/30~12/04)은
      12월 CS수당으로 잡힌다. 등록·수정할 때 시작일 쪽 달로 직접 바꿀 수도 있고,
@@ -6,10 +6,12 @@
      `claimMonth`가 없으면 `end`의 달, 그것도 없으면 `start`의 달로 본다.
    · 작성일자 = 대상 월의 '다음 달 첫째 주'에서 주말·법정공휴일(대체공휴일 포함)을 뺀 첫 평일
    · 저장은 설정(ce.settings.v2.<계정>) 안의 allowances 배열 — 기기 저장·클라우드 설정 동기화·
-     암호화 백업이 기존 구조 그대로 적용된다(DB 스키마 변경 없음). */
+     암호화 백업이 기존 구조 그대로 적용된다(DB 스키마 변경 없음).
+   · v2.3.2: `수당` 탭 월간 달력용 `monthTrips`/`calendarOf` 추가 — 그 달과 하루라도 겹치는
+     출장(청구 월과 무관)을 달력 칸으로 펼쳐 시작일·중간일·종료일을 이어진 막대로 보여 준다. */
 (function () {
   'use strict';
-  const { pad2, todayISO, addMonths } = window.CE;
+  const { pad2, todayISO, addMonths, daysInMonth } = window.CE;
   const Store = window.CEStore;
 
   const RATE = 10000;                     // 1박당 수당
@@ -154,6 +156,56 @@
   function list(month) {
     return all().filter(e => monthOfEntry(e) === month).sort((a, b) => String(a.start).localeCompare(String(b.start)));
   }
+  /** 달력에 띄울 출장 — 그 달(ym) 1일~말일과 하루라도 겹치는 모든 내역(청구 월과 무관).
+      월을 건넌 출장(11/30~12/04)은 12월 달력에서도 11/30부터 이어지는 막대로 보인다.
+      청구 월이 다른 달인 내역은 `claimed:false` 로 표시해 화면에서 흐린 막대로 구분한다. */
+  function monthTrips(ym) {
+    if (!isYm(ym)) return [];
+    const first = `${ym}-01`, last = `${ym}-${pad2(daysInMonth(ym))}`;
+    return all()
+      .filter(e => e && e.start && e.end && String(e.start) <= last && String(e.end) >= first)
+      .map(e => Object.assign({}, e, { claimed: monthOfEntry(e) === ym }))
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)) || String(a.id).localeCompare(String(b.id)));
+  }
+  /** 달력 한 달치 칸 — 앞뒤 달 날짜로 채운 7칸 배수(최대 6주) 배열.
+      칸: { iso, day, dow, inMonth, today, weekend, trip|{ id, pos, ... } } · pos = start|mid|end|one */
+  function calendarOf(ym, today) {
+    if (!isYm(ym)) return [];
+    const [y, m] = String(ym).split('-').map(Number);
+    const lead = new Date(y, m - 1, 1).getDay();            // 일요일 시작
+    const total = daysInMonth(ym);
+    const cells = Math.ceil((lead + total) / 7) * 7;
+    const trips = monthTrips(ym);
+    const t = String(today || todayISO()).slice(0, 10);
+    const out = [];
+    for (let i = 0; i < cells; i++) {
+      const d = new Date(y, m - 1, 1 - lead + i);
+      const iso = isoOf(d);
+      const dow = d.getDay();
+      let trip = null;
+      for (let k = 0; k < trips.length; k++) {
+        const e = trips[k];
+        if (iso < String(e.start) || iso > String(e.end)) continue;
+        const pos = String(e.start) === iso && String(e.end) === iso ? 'one'
+          : String(e.start) === iso ? 'start'
+            : String(e.end) === iso ? 'end' : 'mid';
+        trip = {
+          id: e.id, pos: pos, start: e.start, end: e.end, claimed: !!e.claimed,
+          region: e.region || '', memo: e.memo || '', nights: Number(e.nights) || 0
+        };
+        break;
+      }
+      out.push({
+        iso: iso, day: d.getDate(), dow: dow, inMonth: d.getMonth() === m - 1,
+        today: iso === t, weekend: dow === 0 || dow === 6, trip: trip
+      });
+    }
+    return out;
+  }
+  /** 그 달 안에서 그 달 청구로 잡힌 출장이 차지한 날 수(달력 머리 배지) */
+  function tripDaysIn(ym) {
+    return calendarOf(ym).filter(c => c.inMonth && c.trip && c.trip.claimed).length;
+  }
   function totals(month) {
     const rows = list(month);
     return {
@@ -211,6 +263,7 @@
   window.CEAllowance = {
     RATE, REGIONS, HOLIDAYS, nights, amountOf, rangeLabel, longDate, formDate, holidayName, isWeekend,
     firstWorkdayAfter, all, list, totals, add, update, remove, save, current, monthOfEntry, shortDotted,
-    defaultClaimMonth, spannedMonths, normalizeClaim, isYm
+    defaultClaimMonth, spannedMonths, normalizeClaim, isYm,
+    monthTrips, calendarOf, tripDaysIn
   };
 })();

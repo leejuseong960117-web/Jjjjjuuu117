@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.1';   // v2.3.1: 월을 걸친 CS수당은 종료일(청구) 월 기준 · 청구 월 선택 · 작성일자 직접 지정
+const CACHE = 'workmate-v2.3.2';   // v2.3.2: 수당 탭 월간 출장 달력(출장 기간 막대 표시·날짜 눌러 수정/등록)
 const CORE = [
   './',
   './index.html',

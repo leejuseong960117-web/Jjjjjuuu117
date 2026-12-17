@@ -191,7 +191,7 @@
       <div id="receiptList" class="list"></div>
     </section>
 
-    <!-- CS수당 (v2.3.1) -->
+    <!-- CS수당 (v2.3.2) -->
     <section id="screen-allowance" class="screen" data-screen="allowance" hidden>
       <div class="month-bar">
         <button class="icon-btn" type="button" data-cs-month="-1" aria-label="이전 달"><svg class="ic flip"><use href="#ic-chevron"/></svg></button>
@@ -218,6 +218,22 @@
           <span class="quick-ic silver"><svg class="ic"><use href="#ic-doc"/></svg></span>
           <span>신청서 만들기</span>
         </button>
+      </div>
+
+      <!-- 월간 출장 달력 (v2.3.2) -->
+      <div class="card cs-cal-card" id="csCalendar">
+        <div class="cs-cal-head">
+          <h2>출장 달력</h2>
+          <span class="pill" id="csCalDays">출장 없음</span>
+        </div>
+        <div class="cs-cal-dow" aria-hidden="true">
+          <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
+        </div>
+        <div class="cs-cal-grid" id="csCalGrid" role="group" aria-label="출장 달력"></div>
+        <div class="cs-cal-foot" id="csCalFoot">
+          <span class="cs-legend"><i aria-hidden="true"></i>출장 기간</span>
+          <span class="cs-cal-tip">날짜를 눌러 수정 · 빈 날은 새 출장</span>
+        </div>
       </div>
 
       <div class="section-head">
@@ -304,7 +320,7 @@
           <input id="apExpenseDate" type="date">
           <span class="field-note" id="apExpenseDateHuman"></span>
         </label>
-        <p class="hint">작성일자는 인쇄·엑셀 출력 시 오늘 날짜로 자동 설정됩니다(수정 가능).</p>
+        <p class="hint">작성일자는 인쇄·엑셀 출력 시 오늘 날짜로 자동 설정됩니다(수정 가능). <strong>지출일은 비워 두면 빈칸으로</strong> 인쇄·엑셀에 나가고, 필요할 때만 직접 넣으면 됩니다.</p>
       </div>
 
       <div class="card form-card">
@@ -517,7 +533,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">2.3.1</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.3.2</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
@@ -789,7 +805,7 @@
   </footer>
 </div>
 
-<!-- ============ CS수당 등록 (v2.3.1) ============ -->
+<!-- ============ CS수당 등록 (v2.3.2) ============ -->
 <div id="sheetCs" class="sheet" hidden>
   <header class="sheet-header">
     <button class="text-btn" type="button" id="csClose">닫기</button>

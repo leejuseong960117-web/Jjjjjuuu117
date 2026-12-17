@@ -869,3 +869,65 @@ select{
 .adm-note{font-size:11.5px;color:var(--tertiary);letter-spacing:-.1px}
 .adm-row .btn.small{min-height:36px;padding:0 12px;flex:none}
 .adm-add{display:flex;flex-direction:column;gap:2px}
+
+/* ======================================================================
+   v2.3.2 — 수당 탭 월간 출장 달력
+   화이트·실버 카드 위에 애플 블루 캡슐 막대로 출장 기간을 잇는다.
+   ====================================================================== */
+.cs-cal-card{padding:15px 12px 12px}
+.cs-cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
+.cs-cal-head h2{font-size:15.5px;font-weight:750;letter-spacing:-.3px}
+.cs-cal-dow{display:grid;grid-template-columns:repeat(7,1fr);margin-top:10px;padding:0 0 7px;border-bottom:1px solid var(--hairline)}
+.cs-cal-dow span{text-align:center;font-size:11.5px;font-weight:700;color:var(--tertiary);letter-spacing:0}
+.cs-cal-dow span.sun{color:#D9423A}
+.cs-cal-dow span.sat{color:#2E74C9}
+.cs-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px;margin-top:6px}
+.cs-day{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  height:44px;min-width:0;padding:0;background:none;border-radius:12px;
+  transition:background .14s ease
+}
+.cs-day:active:not(.out){background:rgba(0,122,255,.07)}
+.cs-hl{
+  position:absolute;left:0;right:0;top:50%;height:32px;transform:translateY(-50%);
+  background:linear-gradient(180deg,#EAF3FF 0%,#D9E8FF 100%);
+  box-shadow:inset 0 0 0 1px rgba(0,122,255,.10);
+  border-radius:0
+}
+.cs-num{
+  position:relative;z-index:1;display:flex;align-items:center;justify-content:center;
+  width:26px;height:26px;border-radius:50%;
+  font-size:14px;font-weight:650;letter-spacing:-.2px;font-variant-numeric:tabular-nums;color:var(--label)
+}
+.cs-day.sun .cs-num{color:#D9423A}
+.cs-day.sat .cs-num{color:#2E74C9}
+.cs-day.trip .cs-num{color:var(--blue-deep);font-weight:760}
+.cs-day.trip.pos-start .cs-num,.cs-day.trip.pos-end .cs-num,.cs-day.trip.pos-one .cs-num{color:#0B4FA8}
+.cs-day.today .cs-num{
+  background:linear-gradient(180deg,var(--blue-2),var(--blue));color:#fff;font-weight:780;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35), 0 3px 8px -4px rgba(0,90,220,.7)
+}
+.cs-day.out .cs-num{color:#C4C8CF;font-weight:600}
+.cs-day.out .cs-hl{background:linear-gradient(180deg,#F2F5FA 0%,#EAEFF7 100%);box-shadow:inset 0 0 0 1px rgba(15,23,42,.04)}
+/* 다른 달 청구로 잡힌 출장 — 이 달 목록·금액에는 안 들어가므로 은은한 실버 막대로 구분 */
+.cs-day.trip.other .cs-hl{background:linear-gradient(180deg,#F3F5F9 0%,#E7EBF2 100%);box-shadow:inset 0 0 0 1px rgba(15,23,42,.06)}
+.cs-day.trip.other .cs-num{color:#6B7078}
+.cs-day.trip.other.pos-start .cs-num,.cs-day.trip.other.pos-end .cs-num,.cs-day.trip.other.pos-one .cs-num{color:#4A4F57}
+/* 막대 끝 — 출장 시작일은 왼쪽, 종료일은 오른쪽을 둥글게 */
+.cs-day.pos-start .cs-hl{border-top-left-radius:11px;border-bottom-left-radius:11px}
+.cs-day.pos-end .cs-hl{border-top-right-radius:11px;border-bottom-right-radius:11px}
+.cs-day.pos-one .cs-hl{border-radius:11px}
+/* 주가 바뀌는 칸은 막대를 끊어 둥글게 마무리한다(이어짐은 다음 줄에서 계속) */
+.cs-day:nth-child(7n+1) .cs-hl{border-top-left-radius:11px;border-bottom-left-radius:11px}
+.cs-day:nth-child(7n) .cs-hl{border-top-right-radius:11px;border-bottom-right-radius:11px}
+.cs-cal-foot{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 4px 0;margin-top:8px;border-top:1px solid var(--hairline)}
+.cs-legend{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--secondary);letter-spacing:-.1px}
+.cs-legend i{display:block;width:16px;height:9px;border-radius:5px;background:linear-gradient(180deg,#EAF3FF,#D9E8FF);box-shadow:inset 0 0 0 1px rgba(0,122,255,.14)}
+.cs-legend i.other{background:linear-gradient(180deg,#F3F5F9,#E7EBF2);box-shadow:inset 0 0 0 1px rgba(15,23,42,.08)}
+.cs-cal-tip{font-size:11px;color:var(--tertiary);letter-spacing:-.1px;text-align:right;margin-left:auto;white-space:nowrap}
+@media (max-width:359px){
+  .cs-day{height:40px}
+  .cs-num{width:24px;height:24px;font-size:13px}
+  .cs-hl{height:29px}
+  .cs-cal-tip{display:none}
+}

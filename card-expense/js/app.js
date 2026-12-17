@@ -1368,15 +1368,14 @@
     $('#apCard4').value = settings.card4 || '';
     $('#apApproval').value = settings.approval || '';
     if (!state.apDateTouched) $('#apWriteDate').value = todayISO();
-    const ym = state.apMonth || monthOf(todayISO());
     if (!$('#apInvoiceDate').value) $('#apInvoiceDate').value = '';
-    if (!$('#apExpenseDate').value) $('#apExpenseDate').value = lastDayISO(ym);
+    /* v2.3.2: 지출일은 처음에 빈칸이고, 사용자가 직접 넣은 날짜가 있을 때만 그대로 둔다 */
   }
 
   function bindApproval() {
     $('#apMonth').addEventListener('change', e => {
       state.apMonth = e.target.value;
-      if (!$('#apExpenseDate').dataset.touched) $('#apExpenseDate').value = lastDayISO(state.apMonth);
+      /* v2.3.2: 달을 바꿔도 지출일은 건드리지 않는다(직접 넣은 값 유지, 처음엔 빈칸) */
       renderBuckets();
     });
     $('#apAuthor').addEventListener('change', e => { settings = Store.saveSettings({ author: e.target.value.trim() }); });
@@ -1850,8 +1849,9 @@
     }
   }
 
-  /* ================= CS수당 (v2.3.1) ================= */
+  /* ================= CS수당 (v2.3.2) ================= */
   const CS = window.CEAllowance;
+  const DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
 
   function renderAllowance() {
     if (!CS) return;
@@ -1878,6 +1878,8 @@
       host.querySelectorAll('[data-cs-edit]').forEach(b => b.addEventListener('click', () => openCsSheet(b.dataset.csEdit)));
     }
 
+    renderCsCalendar(ym);
+
     const auto = CS.firstWorkdayAfter(ym);
     const pick = csWriteDateOverride(ym);
     const chosen = pick || auto || '';
@@ -1895,6 +1897,60 @@
     const [y, m] = ym.split('-').map(Number);
     $('#csDocRule').textContent = `${y}년 ${m}월분 기준일은 ${CS.longDate(auto)}입니다.`
       + (t.count ? '' : ' 지금은 출장 내역이 없어 신청서가 비어 있습니다.');
+  }
+
+  /* 월간 출장 달력 (v2.3.2) — 그 달과 겹치는 출장 기간을 이어진 파란 막대로 보여 준다.
+     · 출장이 있는 날을 누르면 그 출장 수정 시트, 빈 날을 누르면 그 날이 시작일인 등록 시트가 열린다.
+     · 앞뒤 달 날짜(흐린 칸)는 기간이 이어지는 모습만 보여 주고 누를 수 없다. */
+  function renderCsCalendar(ym) {
+    const host = $('#csCalGrid');
+    if (!host || !CS || !CS.calendarOf) return;
+    const cells = CS.calendarOf(ym, todayISO());
+    const m = Number(String(ym).split('-')[1]);
+    host.innerHTML = cells.map(c => {
+      const cls = ['cs-day'];
+      if (!c.inMonth) cls.push('out');
+      if (c.dow === 0) cls.push('sun');
+      if (c.dow === 6) cls.push('sat');
+      if (c.today) cls.push('today');
+      let trip = '';
+      if (c.trip) {
+        cls.push('trip', 'pos-' + c.trip.pos);
+        if (!c.trip.claimed) cls.push('other');
+        trip = `<span class="cs-hl" aria-hidden="true"></span>`;
+      }
+      const posKo = c.trip
+        ? (c.trip.pos === 'start' ? ', 출장 시작일' : c.trip.pos === 'end' ? ', 출장 마지막 날' : c.trip.pos === 'one' ? ', 출장' : ', 출장 기간')
+          + (c.trip.claimed ? '' : ', 다른 달 청구')
+        : '';
+      const label = `${m}월 ${c.day}일 ${DOW_KO[c.dow]}요일${c.today ? ' (오늘)' : ''}${posKo}`;
+      const attrs = c.inMonth
+        ? `data-cs-day="${c.iso}"${c.trip ? ` data-cs-trip="${c.trip.id}"` : ''}`
+        : 'disabled tabindex="-1" aria-hidden="true"';
+      return `<button type="button" class="${cls.join(' ')}" ${attrs} aria-label="${escapeHtml(label)}">`
+        + `${trip}<span class="cs-num">${c.day}</span></button>`;
+    }).join('');
+    host.querySelectorAll('[data-cs-day]:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const iso = btn.dataset.csDay;
+        const id = btn.dataset.csTrip;
+        if (id) openCsSheet(id);
+        else openCsSheet(null, iso);
+      });
+    });
+    const days = CS.tripDaysIn ? CS.tripDaysIn(ym) : cells.filter(c => c.inMonth && c.trip && c.trip.claimed).length;
+    const others = cells.filter(c => c.inMonth && c.trip && !c.trip.claimed).length;
+    const badge = $('#csCalDays');
+    if (badge) {
+      badge.textContent = days ? `출장 ${days}일` : '출장 없음';
+      badge.classList.toggle('gray', !days);
+    }
+    const foot = $('#csCalFoot');
+    if (foot) {
+      foot.innerHTML = '<span class="cs-legend"><i aria-hidden="true"></i>출장 기간</span>'
+        + (others ? '<span class="cs-legend"><i class="other" aria-hidden="true"></i>다른 달 청구</span>' : '')
+        + '<span class="cs-cal-tip">날짜를 눌러 수정 · 빈 날은 새 출장</span>';
+    }
   }
 
   /* 작성일자 직접 지정 — 달(YYYY-MM)마다 설정(ce.settings.v2.<계정>)의 `csWriteDates`에 남긴다.
@@ -1923,11 +1979,18 @@
     return { start: start, end: `${d.getFullYear()}-${window.CE.pad2(d.getMonth() + 1)}-${window.CE.pad2(d.getDate())}` };
   }
 
-  function openCsSheet(id) {
+  function openCsSheet(id, presetStart) {
     if (!CS) return toast('CS수당 모듈을 불러오지 못했습니다. 앱을 새로고침해 주세요.', 3200);
     state.csEditing = id || null;
     const e = id ? CS.all().find(x => x.id === id) : null;
     const d = csDefaultDates();
+    /* 달력의 빈 날짜를 누른 경우 — 그 날을 시작일로, 종료일은 하루 뒤로 */
+    if (!e && /^\d{4}-\d{2}-\d{2}$/.test(String(presetStart || ''))) {
+      const nd = new Date(presetStart + 'T00:00:00');
+      nd.setDate(nd.getDate() + 1);
+      d.start = presetStart;
+      d.end = `${nd.getFullYear()}-${window.CE.pad2(nd.getMonth() + 1)}-${window.CE.pad2(nd.getDate())}`;
+    }
     $('#csSheetTitle').textContent = e ? 'CS수당 수정' : 'CS수당 등록';
     $('#csDelete').hidden = !e;
     $('#csSave').textContent = e ? '수정 저장' : '등록하기';
