@@ -38,7 +38,11 @@
     outDetail: false,
     outChecklist: false,
     outChecklistTouched: false,
-    apLines: []
+    apLines: [],
+    csMonth: null,
+    csEditing: null,
+    csOutForm: null,
+    csDateTouched: false
   };
 
   let settings = null;
@@ -61,6 +65,7 @@
     bindPhotoView();
     bindPicker();
     bindApproval();
+    bindAllowance();
     bindSettings();
     bindSync();
     bindOutput();
@@ -130,7 +135,7 @@
     $$('[data-goto]').forEach(el => el.addEventListener('click', () => switchTab(el.dataset.goto)));
     $('#btnQuickAdd').addEventListener('click', () => openRegister());
     $('#btnQuickDoc').addEventListener('click', () => switchTab('approval'));
-    $('#fab').addEventListener('click', () => openRegister());
+    $('#fab').addEventListener('click', () => { if (state.tab === 'allowance') openCsSheet(); else openRegister(); });
     $('#btnQuickBatch').addEventListener('click', () => window.CEBatch && window.CEBatch.open());
     const bn = $('#btnBackupNow');
     if (bn) bn.addEventListener('click', backup);
@@ -150,12 +155,15 @@
     state.tab = tab;
     $$('#tabbar .tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     $$('#main .screen').forEach(s => { s.hidden = s.dataset.screen !== tab; });
-    const titles = { home: '정산 현황', list: '지출 내역', approval: '정산품의서', settings: '설정' };
-    $('#headerTitle').textContent = titles[tab] || 'CardLog';
-    $('#headerSub').textContent = tab === 'approval' ? monthLabel(state.apMonth) + ' 기준' : (tab === 'settings' ? '이 기기에만 저장됩니다' : '');
+    const titles = { home: 'WorkMate', list: '지출 내역', allowance: 'CS수당', approval: '정산품의서', settings: '설정' };
+    $('#headerTitle').textContent = titles[tab] || 'WorkMate';
+    $('#headerSub').textContent = tab === 'approval' ? monthLabel(state.apMonth) + ' 기준'
+      : (tab === 'allowance' ? '지방 출장 1박당 10,000원'
+      : (tab === 'home' ? '법인카드 정산 · CS수당' : (tab === 'settings' ? '이 기기에만 저장됩니다' : '')));
     $('#fab').style.display = tab === 'settings' ? 'none' : 'flex';
     if (tab === 'home') renderHome();
     if (tab === 'list') { syncListClear(); renderList(); }
+    if (tab === 'allowance') { renderAllowance(); }
     if (tab === 'approval') { enterApproval(); }
     if (tab === 'settings') renderSettings();
   }
@@ -1842,6 +1850,273 @@
     }
   }
 
+  /* ================= CS수당 (v2.3.0) ================= */
+  const CS = window.CEAllowance;
+
+  function renderAllowance() {
+    if (!CS) return;
+    const ym = state.csMonth || monthOf(todayISO());
+    state.csMonth = ym;
+    $('#csMonthLabel').textContent = monthLabel(ym);
+    const t = CS.totals(ym);
+    $('#csTotal').textContent = fmt(t.amount);
+    $('#csSummary').textContent = `${t.count}건 · ${t.nights}박`;
+    $('#csCount').textContent = `${t.count}건`;
+
+    const host = $('#csList');
+    if (!t.count) {
+      host.innerHTML = '<p class="hint cs-empty">이 달에 등록한 출장이 없습니다. [CS수당 등록]으로 지방 출장을 추가해 주세요.</p>';
+    } else {
+      host.innerHTML = t.rows.map(e => `<button class="item cs-item" type="button" data-cs-edit="${e.id}">
+        <span class="item-thumb cs-thumb"><svg class="ic" width="22" height="22"><use href="#ic-trip"/></svg></span>
+        <span class="item-main">
+          <span class="item-top"><span class="item-name">${escapeHtml(CS.rangeLabel(e.start, e.end))}</span></span>
+          <span class="item-sub">${escapeHtml(e.region)} · ${e.nights}박${e.memo ? ' · ' + escapeHtml(e.memo) : ''}</span>
+        </span>
+        <span class="item-amount">${won(e.amount)}</span>
+      </button>`).join('');
+      host.querySelectorAll('[data-cs-edit]').forEach(b => b.addEventListener('click', () => openCsSheet(b.dataset.csEdit)));
+    }
+
+    const auto = CS.firstWorkdayAfter(ym);
+    $('#csDocAuthor').textContent = settings.author || '- (설정에서 작성자를 등록하세요)';
+    $('#csDocDept').textContent = Store.effectiveDept(settings) || '-';
+    if (!state.csDateTouched) $('#csWriteDate').value = auto || '';
+    const chosen = $('#csWriteDate').value;
+    $('#csWriteDateHuman').textContent = chosen
+      ? CS.longDate(chosen) + (chosen === auto ? ' · 자동 계산' : '')
+      : '';
+    const [y, m] = ym.split('-').map(Number);
+    $('#csDocRule').textContent = `${y}년 ${m}월분 기준일은 ${CS.longDate(auto)}입니다.`
+      + (t.count ? '' : ' 지금은 출장 내역이 없어 신청서가 비어 있습니다.');
+  }
+
+  function csDefaultDates() {
+    const ym = state.csMonth || monthOf(todayISO());
+    const today = todayISO();
+    const start = today.slice(0, 7) === ym ? today : `${ym}-01`;
+    const d = new Date(start + 'T00:00:00');
+    d.setDate(d.getDate() + 1);
+    return { start: start, end: `${d.getFullYear()}-${window.CE.pad2(d.getMonth() + 1)}-${window.CE.pad2(d.getDate())}` };
+  }
+
+  function openCsSheet(id) {
+    if (!CS) return toast('CS수당 모듈을 불러오지 못했습니다. 앱을 새로고침해 주세요.', 3200);
+    state.csEditing = id || null;
+    const e = id ? CS.all().find(x => x.id === id) : null;
+    const d = csDefaultDates();
+    $('#csSheetTitle').textContent = e ? 'CS수당 수정' : 'CS수당 등록';
+    $('#csDelete').hidden = !e;
+    $('#csSave').textContent = e ? '수정 저장' : '등록하기';
+    $('#csStart').value = e ? e.start : d.start;
+    $('#csEnd').value = e ? e.end : d.end;
+    $('#csRegion').value = e ? e.region : '';
+    $('#csMemo').value = e ? (e.memo || '') : '';
+    $('#csSheetHint').textContent = e ? '등록한 내역을 고치면 신청서에도 그대로 반영됩니다.' : '출장 기간을 고르면 박수와 수당이 자동으로 계산됩니다.';
+    updateCsCalc();
+    $('#sheetCs').hidden = false;
+  }
+
+  function closeCsSheet() {
+    $('#sheetCs').hidden = true;
+    state.csEditing = null;
+  }
+
+  function updateCsCalc() {
+    const start = $('#csStart').value, end = $('#csEnd').value;
+    const n = CS.nights(start, end);
+    const amount = CS.amountOf(n);
+    $('#csRangeHuman').textContent = start ? CS.rangeLabel(start, end) : '';
+    $('#csAmount').textContent = won(amount);
+    $('#csCalcNote').textContent = `${n}박 × ${fmt(CS.RATE)}원` + (end && end < start ? ' · 종료일이 시작일보다 빠릅니다' : '');
+    const bad = !start || !end || n < 1 || end < start;
+    $('#csDayTripWarn').hidden = !bad;
+    if (end && end < start) $('#csDayTripWarn').textContent = '종료일이 시작일보다 빠릅니다. 기간을 다시 골라 주세요.';
+    else $('#csDayTripWarn').textContent = '당일치기(0박)는 CS수당 대상이 아닙니다. 1박 이상만 등록할 수 있습니다.';
+    $('#csSave').disabled = bad;
+    syncCsRegionChips();
+  }
+
+  function syncCsRegionChips() {
+    const v = ($('#csRegion').value || '').trim();
+    $$('#csRegions .seg').forEach(b => b.classList.toggle('on', b.dataset.region === v));
+  }
+
+  function saveCsEntry() {
+    const start = $('#csStart').value, end = $('#csEnd').value;
+    const region = ($('#csRegion').value || '').trim();
+    try {
+      const body = { start: start, end: end, region: region || CS.REGIONS[0], memo: $('#csMemo').value };
+      if (state.csEditing) CS.update(state.csEditing, body);
+      else CS.add(body);
+      closeCsSheet();
+      renderAllowance();
+      toast(state.csEditing ? 'CS수당 내역을 수정했습니다.' : 'CS수당 내역을 등록했습니다.');
+    } catch (e) {
+      toast((e && e.message) || '저장하지 못했습니다.', 3600);
+    }
+  }
+
+  function deleteCsEntry() {
+    const id = state.csEditing;
+    if (!id) return;
+    const e = CS.all().find(x => x.id === id);
+    dialog('CS수당 삭제', `<p>${escapeHtml(e ? CS.rangeLabel(e.start, e.end) : '')} 내역을 지웁니다.</p><p style="margin-top:8px">신청서에서도 빠집니다.</p>`, [
+      { label: '취소', kind: 'default' },
+      { label: '삭제', kind: 'danger', onClick: () => {
+        CS.remove(id);
+        closeCsSheet();
+        renderAllowance();
+        toast('CS수당 내역을 삭제했습니다.');
+      } }
+    ]);
+  }
+
+  function buildCsForm() {
+    const ym = state.csMonth || monthOf(todayISO());
+    const rows = CS.list(ym);
+    return {
+      kind: 'cs',
+      ym: ym,
+      author: (settings.author || '').trim(),
+      dept: Store.effectiveDept(settings),
+      writeDate: $('#csWriteDate').value || CS.firstWorkdayAfter(ym) || todayISO(),
+      lines: rows.map(e => ({ id: e.id, start: e.start, end: e.end, region: e.region, nights: e.nights, amount: e.amount, memo: e.memo })),
+      total: rows.reduce((s, e) => s + (Number(e.amount) || 0), 0),
+      stamp: settings.stamp || '',
+      stampW: Number(settings.stampW) || 0,
+      stampH: Number(settings.stampH) || 0,
+      stampOn: !!settings.stampOn
+    };
+  }
+
+  function openCsOutput() {
+    const form = buildCsForm();
+    const warnings = [];
+    if (!form.author) warnings.push('작성자가 비어 있습니다. 설정 → 기본값에서 작성자를 등록해 주세요.');
+    if (!form.dept) warnings.push('작성부서가 비어 있습니다.');
+    if (!form.lines.length) warnings.push('이 달에 등록된 출장이 없습니다. CS수당을 먼저 등록해 주세요.');
+    const pages = window.CECSr ? CECSr.pageCount(form) : 1;
+    if (pages > 1) warnings.push(`출장이 ${form.lines.length}건이라 신청서를 ${pages}쪽으로 나누어 만듭니다(쪽당 ${CECSr.PER_PAGE}행).`);
+    state.csOutForm = form;
+    const box = $('#csOutWarnings');
+    box.hidden = !warnings.length;
+    box.innerHTML = warnings.length ? `<strong>확인해 주세요</strong>${warnings.map(w => '· ' + escapeHtml(w)).join('<br>')}` : '';
+    const name = window.CECSr ? CECSr.fileName(form) : 'CS수당신청';
+    $('#csOutFileName').textContent = `파일명: ${name}.xlsx / ${name}.pdf`;
+    $('#sheetCsOut').hidden = false;
+    renderCsPreview();
+  }
+
+  function renderCsPreview() {
+    if (!state.csOutForm || !window.CECSr) return;
+    Print.render($('#csPrintHost'), state.csOutForm);
+  }
+
+  function bindAllowance() {
+    $$('[data-cs-month]').forEach(btn => btn.addEventListener('click', () => {
+      state.csMonth = addMonths(state.csMonth || monthOf(todayISO()), Number(btn.dataset.csMonth));
+      state.csDateTouched = false;
+      $('#csWriteDate').value = '';
+      renderAllowance();
+    }));
+    $('#csMonthLabel').addEventListener('click', () => {
+      state.csMonth = monthOf(todayISO());
+      state.csDateTouched = false;
+      $('#csWriteDate').value = '';
+      renderAllowance();
+    });
+    $('#btnCsAdd').addEventListener('click', () => openCsSheet());
+    $('#btnCsDoc').addEventListener('click', openCsOutput);
+    $('#btnCsGenerate').addEventListener('click', openCsOutput);
+    $('#csClose').addEventListener('click', closeCsSheet);
+    $('#csSave').addEventListener('click', saveCsEntry);
+    $('#csDelete').addEventListener('click', deleteCsEntry);
+    $('#csWriteDate').addEventListener('change', e => {
+      state.csDateTouched = !!e.target.value;
+      renderAllowance();
+    });
+    ['#csStart', '#csEnd'].forEach(sel => $(sel).addEventListener('change', () => {
+      const s = $('#csStart').value, en = $('#csEnd').value;
+      // 시작일만 바꾸면 종료일이 그보다 빠를 때 하루 뒤로 맞춰 준다
+      if (s && (!en || en < s)) {
+        const d = new Date(s + 'T00:00:00');
+        d.setDate(d.getDate() + 1);
+        $('#csEnd').value = `${d.getFullYear()}-${window.CE.pad2(d.getMonth() + 1)}-${window.CE.pad2(d.getDate())}`;
+      }
+      updateCsCalc();
+    }));
+    $('#csRegion').addEventListener('input', syncCsRegionChips);
+    $$('#csRegions .seg').forEach(btn => btn.addEventListener('click', () => {
+      $('#csRegion').value = btn.dataset.region;
+      syncCsRegionChips();
+    }));
+
+    // 신청서 출력
+    $('#csOutClose').addEventListener('click', () => { $('#sheetCsOut').hidden = true; });
+    $('#csBtnXlsx').addEventListener('click', async () => {
+      const btn = $('#csBtnXlsx');
+      btn.disabled = true;
+      try {
+        const blob = await Xlsx.buildCsXlsx(state.csOutForm);
+        downloadBlob(blob, Xlsx.csFileName(state.csOutForm));
+        toast('CS수당 신청서 엑셀 파일을 만들었습니다.');
+      } catch (e) {
+        console.error(e);
+        toast('엑셀 생성에 실패했습니다: ' + (e && e.message ? e.message : e), 4200);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    $('#csBtnPdf').addEventListener('click', () => saveCsPdf());
+    $('#csBtnPrint').addEventListener('click', () => {
+      if (window.CEPdf && CEPdf.isIosStandalone()) {
+        toast('홈 화면 앱에서는 인쇄 대화상자가 열리지 않아 PDF 파일로 만듭니다.', 3000);
+        saveCsPdf();
+        return;
+      }
+      Print.print(state.csOutForm);
+    });
+    $('#csBtnWindow').addEventListener('click', () => {
+      try {
+        const url = Print.makePrintUrl(state.csOutForm);
+        const w = window.open(url, '_blank');
+        if (!w) toast('새 창이 차단되었습니다. 팝업 차단을 허용한 뒤 다시 눌러 주세요.', 4200);
+      } catch (e) {
+        console.error(e);
+        toast('인쇄용 페이지를 열지 못했습니다.', 3600);
+      }
+    });
+    window.addEventListener('resize', () => {
+      if ($('#sheetCsOut') && !$('#sheetCsOut').hidden) renderCsPreview();
+    });
+  }
+
+  let csPdfBusy = false;
+  async function saveCsPdf() {
+    if (!state.csOutForm) return toast('먼저 CS수당 신청서를 생성해 주세요.');
+    if (!window.CEPdf) return toast('PDF 모듈을 불러오지 못했습니다. 앱을 새로고침해 주세요.', 3200);
+    if (csPdfBusy) return;
+    csPdfBusy = true;
+    const btn = $('#csBtnPdf');
+    const oldHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'PDF 생성 중…'; }
+    try {
+      const res = await CEPdf.save(state.csOutForm, {
+        onProgress: (i, total) => { if (btn) btn.textContent = `PDF 생성 중 (${i}/${total}쪽)…`; }
+      });
+      if (res.method === 'share') toast(`PDF 파일(${res.pages}쪽)을 만들었습니다. 공유 화면에서 ‘파일에 저장’을 고르세요.`, 4200);
+      else if (res.method === 'cancel') toast('공유를 취소했습니다.', 2200);
+      else toast(`PDF 파일을 만들었습니다 (${res.pages}쪽).`, 3200);
+    } catch (e) {
+      console.error(e);
+      toast('PDF 생성에 실패했습니다: ' + (e && e.message ? e.message : e), 4200);
+    } finally {
+      csPdfBusy = false;
+      if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
+    }
+  }
+
   /* ================= 설정 ================= */
   function fillSettingsInputs() {
     $('#stAuthor').value = settings.author || '';
@@ -1973,6 +2248,9 @@
     $('#btnRestore').addEventListener('click', () => $('#fileRestore').click());
     $('#fileRestore').addEventListener('change', restore);
     $('#btnWipe').addEventListener('click', wipe);
+    if ($('#admAdd')) $('#admAdd').addEventListener('click', addAdmEmail);
+    if ($('#admRefresh')) $('#admRefresh').addEventListener('click', () => { admBusy = false; renderAdmin(); });
+    if ($('#admEmail')) $('#admEmail').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addAdmEmail(); } });
     $('#btnLearnReset').addEventListener('click', () => {
       if (!window.CELearn) return;
       dialog('학습 기록 지우기', '<p>이 기기에 쌓인 상호·분류 학습 기록을 모두 지웁니다.</p><p style="margin-top:8px">지출 내역과 설정은 그대로 남습니다.</p>', [
@@ -2036,6 +2314,7 @@
         manEl.textContent = !man.length ? '없음' : (stale.length ? `${stale.map(m => m.month).join(', ')} 재보관 필요` : `${man.length}개월 정상`);
       } catch (e) { manEl.textContent = '-'; }
     }
+    renderAdmin();
   }
   /** 충돌 보관함 — 두 판을 모두 보여 주고 사용자가 고른다 */
   async function showConflicts() {
@@ -2294,6 +2573,7 @@
     fillSettingsInputs();
     renderLearning();
     renderSync();
+    renderAdmin();
     const est = await Store.storageEstimate();
     $('#stStorage').textContent = est ? `${bytesText(est.usage)} 사용` : '알 수 없음';
     const lb = $('#stLastBackup');
@@ -2308,6 +2588,131 @@
         if (days >= 14) lb.classList.add('stale'); else lb.classList.remove('stale');
       }
     }
+  }
+
+  /* ================= v2.3.0: 관리자 전용 메뉴 =================
+     로그인한 계정이 관리자 이메일일 때만 설정 화면 하단에 카드가 보인다.
+     (비로그인·다른 계정에서는 DOM 에 hidden 이 걸리고 내용도 채우지 않는다.) */
+  const ADMIN_EMAIL = 'leejuseong960117@gmail.com';
+  let admBusy = false;
+
+  function isAdmin() {
+    if (!Sync || !Sync.signedIn || !Sync.signedIn()) return false;
+    return String(Sync.userEmail() || '').toLowerCase() === ADMIN_EMAIL;
+  }
+
+  function admMsg(text, isError) {
+    const el = $('#admMsg');
+    if (!el) return;
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.style.color = isError ? '#c0392b' : '';
+  }
+
+  function admErrText(e) {
+    const code = (e && (e.code || (e.body && e.body.code))) || '';
+    const status = e && e.status;
+    if (status === 401 || status === 403 || code === '42501') {
+      return '허용 목록에 접근할 권한이 없습니다. Supabase에 관리자 정책(1회)을 적용해야 합니다 — supabase/migration_v230_admin.sql 참고.';
+    }
+    return '허용 목록을 읽지 못했습니다: ' + ((e && e.message) || '알 수 없는 오류');
+  }
+
+  function admRowHtml(row) {
+    const email = String(row.email || '');
+    const mine = email.toLowerCase() === ADMIN_EMAIL;
+    const note = row.note ? String(row.note) : '';
+    return `<div class="adm-row">
+      <span class="adm-mail"><strong>${escapeHtml(email)}</strong>${note ? `<span class="adm-note">${escapeHtml(note)}</span>` : ''}${mine ? '<span class="tag cs-tag">관리자</span>' : ''}</span>
+      <button class="btn small ghost" type="button" data-adm-del="${escapeHtml(email)}" ${mine ? 'disabled title="관리자 본인 계정은 삭제할 수 없습니다"' : ''}>${mine ? '삭제 불가' : '삭제'}</button>
+    </div>`;
+  }
+
+  async function renderAdmin() {
+    const card = $('#admCard');
+    if (!card) return;
+    const on = isAdmin();
+    card.hidden = !on;
+    if (!on) {
+      $('#admList').innerHTML = '';
+      admMsg('');
+      return;
+    }
+    /* 이 기기 현황 요약 */
+    try {
+      const est = await Store.storageEstimate();
+      $('#admStorage').textContent = est ? `${bytesText(est.usage)} / ${bytesText(est.quota)}` : '알 수 없음';
+    } catch (e) { $('#admStorage').textContent = '알 수 없음'; }
+    try {
+      const rows = await Store.allReceipts();
+      const photos = rows.reduce((n, r) => n + ((r.images || []).length), 0);
+      $('#admData').textContent = `${rows.length}건 · 사진 ${photos}장`;
+    } catch (e) { $('#admData').textContent = '-'; }
+
+    if (admBusy) return;
+    admBusy = true;
+    try {
+      const list = await Sync.adminListAllowed();
+      $('#admCount').textContent = `${list.length}개`;
+      $('#admList').innerHTML = list.length ? list.map(admRowHtml).join('')
+        : '<p class="hint">허용 목록이 비어 있습니다.</p>';
+      $('#admList').querySelectorAll('[data-adm-del]').forEach(b => b.addEventListener('click', () => askAdmDelete(b.dataset.admDel)));
+      const hasAdmin = list.some(r => String(r.email || '').toLowerCase() === ADMIN_EMAIL);
+      admMsg(hasAdmin ? '' : '관리자 계정이 목록에 보이지 않습니다. Supabase에 관리자 정책(1회)을 적용했는지 확인해 주세요 — supabase/migration_v230_admin.sql.', !hasAdmin);
+    } catch (e) {
+      $('#admCount').textContent = '-';
+      $('#admList').innerHTML = '';
+      admMsg(admErrText(e), true);
+    } finally {
+      admBusy = false;
+    }
+  }
+
+  async function addAdmEmail() {
+    const email = ($('#admEmail').value || '').trim().toLowerCase();
+    const note = ($('#admNote').value || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return admMsg('이메일 형식을 확인해 주세요.', true);
+    if (!isAdmin()) return admMsg('관리자 계정으로 로그인했을 때만 추가할 수 있습니다.', true);
+    const btn = $('#admAdd');
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '추가 중…';
+    try {
+      await Sync.adminAddAllowed(email, note);
+      $('#admEmail').value = '';
+      $('#admNote').value = '';
+      admMsg(`${email} 계정을 허용 목록에 추가했습니다.`);
+      admBusy = false;
+      await renderAdmin();
+    } catch (e) {
+      console.error(e);
+      const dup = e && (e.status === 409 || e.code === '23505');
+      admMsg(dup ? '이미 허용 목록에 있는 이메일입니다.' : admErrText(e), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+
+  function askAdmDelete(email) {
+    if (String(email).toLowerCase() === ADMIN_EMAIL) {
+      admMsg('관리자 본인 계정은 삭제할 수 없습니다.', true);
+      return;
+    }
+    dialog('허용 계정 삭제', `<p><strong>${escapeHtml(email)}</strong> 계정을 허용 목록에서 지웁니다.</p><p style="margin-top:8px">이 계정은 앱에 로그인해도 자료를 읽거나 저장할 수 없게 됩니다.</p>`, [
+      { label: '취소', kind: 'default' },
+      { label: '삭제', kind: 'danger', onClick: async () => {
+        try {
+          await Sync.adminDelAllowed(email);
+          admMsg(`${email} 계정을 삭제했습니다.`);
+          admBusy = false;
+          await renderAdmin();
+        } catch (e) {
+          console.error(e);
+          admMsg(admErrText(e), true);
+        }
+      } }
+    ]);
   }
 
   function downloadBlob(blob, name) {
@@ -2491,7 +2896,7 @@
   function showLock() {
     state.lockOk = false;
     state.pinBuffer = '';
-    $('#lockScreen').querySelector('h1').textContent = 'CardLog 잠금';
+    $('#lockScreen').querySelector('h1').textContent = 'WorkMate 잠금';
     $('#lockScreen').hidden = false;
     $('#app').hidden = true;
     renderPinPad();

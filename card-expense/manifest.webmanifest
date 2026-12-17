@@ -1,7 +1,7 @@
 {
-  "name": "CardLog · 법인카드 정산",
-  "short_name": "CardLog",
-  "description": "법인카드 영수증을 찍어 월별 정산품의서(Ver.20210319 원본 양식)를 엑셀·A4로 만드는 개인용 앱",
+  "name": "WorkMate · 법인카드 정산 · CS수당",
+  "short_name": "WorkMate",
+  "description": "법인카드 지출 정산품의서와 지방 출장 CS수당 신청서를 엑셀·A4로 만드는 개인용 앱",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",

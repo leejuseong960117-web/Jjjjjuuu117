@@ -21,7 +21,9 @@
     stamp: '',
     stampW: 0,
     stampH: 0,
-    stampOn: false                 // 도장을 등록하면 기본 ON
+    stampOn: false,                // 도장을 등록하면 기본 ON
+    /* v2.3.0: CS수당(지방 출장수당) 내역 — 설정과 같은 저장소·백업·클라우드 동기화를 그대로 쓴다 */
+    allowances: []
   };
   const DEPTS = ['서비스팀', '영업팀'];
   const SKEY_V1 = 'ce.settings.v1';        // v2.0 이하(계정 구분 없음) — v2.1에서 계정별 키로 옮긴다
@@ -65,6 +67,7 @@
     }
     if (!Array.isArray(settings.favorites)) settings.favorites = DEFAULT_SETTINGS.favorites.slice();
     if (!settings.monthOverrides || typeof settings.monthOverrides !== 'object') settings.monthOverrides = {};
+    if (!Array.isArray(settings.allowances)) settings.allowances = [];
     return settings;
   }
   function saveSettings(patch) {
@@ -623,7 +626,9 @@
         pin: s.pin || null, pinEnabled: !!s.pinEnabled, lastMonth: s.lastMonth || null,
         /* v2.2.4: 내 도장(투명 PNG)도 백업·복원에 포함한다 */
         stamp: s.stamp || '', stampW: Number(s.stampW) || 0, stampH: Number(s.stampH) || 0,
-        stampOn: !!s.stampOn && !!s.stamp
+        stampOn: !!s.stampOn && !!s.stamp,
+        /* v2.3.0: CS수당 내역도 암호화 백업·복원에 포함한다 */
+        allowances: Array.isArray(s.allowances) ? s.allowances : []
       },
       learning: learning,
       counts: {
@@ -807,6 +812,8 @@
       patch.stampH = Number(s.stampH) || 0;
       patch.stampOn = !!s.stampOn;
     }
+    /* v2.3.0: 백업에 CS수당 내역이 있으면 되살린다(없던 예전 백업이면 지금 내역을 지우지 않는다) */
+    if (Array.isArray(s.allowances)) patch.allowances = s.allowances;
     return saveSettings(patch);
   }
 

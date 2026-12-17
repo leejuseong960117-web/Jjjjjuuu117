@@ -823,3 +823,38 @@ select{
 .crop-editor .sheet-footer .btn{min-height:50px}
 .crop-editor .sheet-footer .btn[disabled]{opacity:.55}
 
+
+/* ======================================================================
+   v2.3.0 — CS수당(지방 출장수당) · 관리자 메뉴
+   ====================================================================== */
+.hero-amount #csTotal{font-size:38px;font-weight:780;letter-spacing:-1.6px;color:#0B0E13;font-variant-numeric:tabular-nums}
+.cs-rule{margin-top:14px;padding-top:12px;border-top:1px solid var(--sep);font-size:12.5px;color:var(--secondary);letter-spacing:-.15px;line-height:1.45}
+.cs-rule strong{color:#0B0E13;font-weight:750}
+.cs-empty{padding:16px 6px;text-align:center;line-height:1.5}
+.cs-item .item-name{font-variant-numeric:tabular-nums}
+.cs-thumb{color:var(--blue);background:var(--blue-tint)}
+.cs-tag{background:var(--blue-tint);color:#1B4C8F}
+.cs-item .item-amount{font-variant-numeric:tabular-nums}
+
+.cs-date-row{display:flex;align-items:center;gap:8px}
+.cs-date-row input[type="date"]{flex:1;min-width:0}
+.cs-tilde{flex:none;color:var(--tertiary);font-weight:700}
+
+.cs-regions{flex-wrap:wrap;overflow:visible;gap:6px}
+.cs-regions .seg{flex:none}
+
+.cs-calc{margin:2px 0 6px;padding:10px 12px;border-radius:13px;background:linear-gradient(180deg,#F5F9FF,#EDF4FF);border:1px solid rgba(0,122,255,.12)}
+.cs-calc .info-row{border-top:0;padding:6px 2px;font-size:13px}
+.cs-calc .info-row:first-child{padding-top:0}
+.cs-calc .info-row:last-child{padding-bottom:0}
+.cs-calc .info-row strong{color:var(--blue-dark);font-weight:780;font-size:15px;font-variant-numeric:tabular-nums}
+
+#csWriteDateHuman{font-variant-numeric:tabular-nums}
+
+.adm-list{display:flex;flex-direction:column;gap:6px;margin:10px 0 12px}
+.adm-row{display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--silver-2);border-radius:13px;background:#fff}
+.adm-mail{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.adm-mail strong{font-size:13px;font-weight:650;letter-spacing:-.1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.adm-note{font-size:11.5px;color:var(--tertiary);letter-spacing:-.1px}
+.adm-row .btn.small{min-height:36px;padding:0 12px;flex:none}
+.adm-add{display:flex;flex-direction:column;gap:2px}

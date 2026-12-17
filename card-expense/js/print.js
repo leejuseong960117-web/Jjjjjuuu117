@@ -422,6 +422,8 @@
 
   /** 인쇄/미리보기 쪽 목록 (HTML 문자열 배열) */
   function pagesHtml(form) {
+    /* v2.3.0: CS수당 신청서는 자기 양식(js/csprint.js)으로 쪽을 만든다 */
+    if (form && form.kind === 'cs' && window.CECSr) return window.CECSr.pagesHtml(form);
     const lines = Array.isArray(form.lines) ? form.lines : [];
     const out = [];
     if (form.detail && lines.length) {

@@ -409,9 +409,14 @@ create policy ce_images_delete on storage.objects
   using (bucket_id = 'receipt-images' and (storage.foldername(name))[1] = auth.uid()::text and public.ce_is_allowed());
 
 -- ---------------------------------------------------------------------------
--- 5) (선택) 가입 자체를 막는 Auth Hook — 대시보드 Authentication → Hooks 에서
+-- 5) 가입 자체를 막는 Auth Hook — 대시보드 Authentication → Hooks 에서
 --    'Before User Created' 에 이 함수를 지정하면 허용 목록에 없는 이메일의 가입이 거부된다.
---    지금은 함수만 준비해 두고, 앱 계정을 만든 뒤 대시보드에서 한 번 켜면 된다.
+--    [2026-12-16 적용 완료] Dashboard → Authentication → Auth Hooks → Before User Created
+--    (Type: Postgres function, Schema public, Function ce_before_user_created) 에서 활성화됨.
+--    같은 날 Confirm email(이메일 확인)도 켰고, URL Configuration 의 Site URL 을
+--    https://leejuseong960117-web.github.io/Jjjjjuuu117/card-expense/ 로 등록했다.
+--    검증: 비허용 이메일 가입 시 HTTP 403 '허용되지 않은 이메일입니다…'(가입자 0명).
+--    되돌리려면 같은 화면에서 Hook 을 지우고 Confirm email 을 끄면 된다.
 -- ---------------------------------------------------------------------------
 create or replace function public.ce_before_user_created(event jsonb)
 returns jsonb
@@ -426,3 +431,13 @@ begin
   return jsonb_build_object('error', jsonb_build_object(
     'http_code', 403, 'message', '허용되지 않은 이메일입니다. 관리자에게 허용 계정 추가를 요청해 주세요.'));
 end $$;
+
+-- ===========================================================================
+-- v2.3.0 (WorkMate) · CS수당 내역은 별도 테이블을 만들지 않는다
+--   지방 출장수당은 한 달에 몇 건뿐인 작은 배열이라 기존 user_settings.settings_json
+--   (jsonb)의 allowances 키로 함께 동기화한다 → 스키마 변경·마이그레이션 없음.
+--   암호화 백업(buildBackupPayload)에도 같은 키로 들어간다.
+--
+-- 관리자 메뉴(허용 목록 편집)를 쓰려면 아래 파일을 SQL Editor 에서 한 번 실행한다.
+--   supabase/migration_v230_admin.sql  (관리자만 allowed_emails 조회/추가/삭제)
+-- ===========================================================================

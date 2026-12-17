@@ -699,6 +699,106 @@
     return `정산품의서_${form.ym.replace('-', '')}_${who || '작성자'}.xlsx`;
   }
 
+  /* =======================================================================
+     v2.3.0: CS수당신청 정산품의서(xlsx)
+     원본 CS수당 양식(cs-template-data.js)의 서식을 그대로 두고 값만 바꾼다.
+       I1 작성자 `이름(인)` · I2 작성일자 · I3 작성부서 · I9 지출처(작성자)
+       A12 `2026년 12월 CS수당 신청` · 13~19행 기간/금액/비고
+       A22 합계(여러 쪽이면 소계) · G22 `=SUM(G12:H21)` 수식 유지
+     7건을 넘으면 시트를 복제해 쪽을 나누고, 도장은 쪽마다 두 곳에 얹는다.
+     ======================================================================= */
+  const CS_FIRST_ROW = 13;
+  const CS_LAST_ROW = 19;
+  const CS_PER_PAGE = CS_LAST_ROW - CS_FIRST_ROW + 1;     // 7행/쪽
+  const CS_SUM_ROW = 22;
+
+  function fillCsPage(xml, form, rows, pageIndex, pageCount, grandTotal) {
+    const [y, m] = String(form.ym).split('-').map(Number);
+    const author = String(form.author || '').trim();
+    xml = setText(xml, 'I1', author ? author + '(인)' : '');
+    xml = setDate(xml, 'I2', form.writeDate || window.CE.todayISO());
+    xml = setText(xml, 'I3', form.dept || '');
+    xml = setText(xml, 'I9', author);
+    xml = setText(xml, 'A12', `${y}년 ${window.CE.pad2(m)}월 CS수당 신청` + (pageCount > 1 && pageIndex > 0 ? ' (계속)' : ''));
+
+    let subtotal = 0;
+    for (let i = 0; i < CS_PER_PAGE; i++) {
+      const row = CS_FIRST_ROW + i;
+      const e = rows[i];
+      if (e) {
+        subtotal += Number(e.amount) || 0;
+        xml = setText(xml, 'A' + row, window.CEAllowance.rangeLabel(e.start, e.end));
+        xml = setNumber(xml, 'G' + row, Number(e.amount) || 0);
+        xml = setText(xml, 'I' + row, e.memo ? e.region + ' · ' + e.memo : e.region);
+      } else {
+        xml = setText(xml, 'A' + row, '');
+        xml = setNumber(xml, 'G' + row, null);
+        xml = setText(xml, 'I' + row, '');
+      }
+    }
+    xml = setText(xml, 'A' + CS_SUM_ROW, pageCount > 1 ? '소   계' : '합   계');
+    xml = setFormulaValue(xml, 'G' + CS_SUM_ROW, pageCount > 1 ? subtotal : (grandTotal != null ? grandTotal : subtotal));
+    xml = setText(xml, 'I' + CS_SUM_ROW, pageCount > 1 ? `${pageIndex + 1}/${pageCount}쪽 · 전체 합계 ${fmt(grandTotal)}원` : '');
+    return xml;
+  }
+
+  async function buildCsXlsx(form) {
+    if (typeof JSZip === 'undefined') throw new Error('압축 라이브러리를 불러오지 못했습니다.');
+    if (!window.CE_CS_TEMPLATE_B64) throw new Error('CS수당 양식을 불러오지 못했습니다.');
+    const zip = await JSZip.loadAsync(b64ToBytes(window.CE_CS_TEMPLATE_B64));
+    const base = await zip.file('xl/worksheets/sheet1.xml').async('string');
+    const rows = Array.isArray(form.lines) ? form.lines : [];
+    const pages = window.CE.chunk(rows.length ? rows : [[]], CS_PER_PAGE);
+    const grand = rows.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const sheetPaths = ['xl/worksheets/sheet1.xml'];
+    let extra = [];
+
+    pages.forEach((pageRows, pi) => {
+      const xml = fillCsPage(base, form, pageRows, pi, pages.length, grand);
+      if (pi === 0) zip.file('xl/worksheets/sheet1.xml', xml);
+      else {
+        const idx = pi + 1;
+        extra.push({ name: 'CS수당신청(' + idx + ')', xml: cloneSheetXml(xml), index: idx });
+        sheetPaths.push('xl/worksheets/sheet' + idx + '.xml');
+      }
+    });
+
+    if (extra.length) {
+      const parts = {
+        files: {},
+        rels: await zip.file('xl/_rels/workbook.xml.rels').async('string'),
+        workbook: await zip.file('xl/workbook.xml').async('string'),
+        contentTypes: await zip.file('[Content_Types].xml').async('string')
+      };
+      extra.forEach(s => addSheetToPackage(parts, s.name, s.xml, s.index));
+      Object.keys(parts.files).forEach(p => zip.file(p, parts.files[p]));
+      zip.file('xl/_rels/workbook.xml.rels', parts.rels);
+      zip.file('xl/workbook.xml', parts.workbook);
+      zip.file('[Content_Types].xml', parts.contentTypes);
+    }
+
+    let wb = await zip.file('xl/workbook.xml').async('string');
+    if (!/fullCalcOnLoad="1"/.test(wb)) {
+      wb = wb.replace(/<calcPr([^>]*?)\s*\/>/, (mm, attrs) => '<calcPr' + attrs + ' fullCalcOnLoad="1"/>');
+      zip.file('xl/workbook.xml', wb);
+    }
+
+    if (stampOf(form)) await attachStampImages(zip, form, sheetPaths);
+
+    const blob = await zip.generateAsync({
+      type: 'blob',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
+    return blob;
+  }
+
+  function csFileName(form) {
+    const who = String(form.author || '작성자').replace(/\s*\(인\)\s*/, '').replace(/[\\/:*?"<>|]/g, '').trim();
+    return `CS수당신청_${String(form.ym).replace('-', '')}_${who || '작성자'}.xlsx`;
+  }
+
   /** 쪽 수 계산(앱 화면 안내용): 품의서 쪽 + 영수증 정리표 쪽 */
   function pagePlan(form) {
     const lines = Array.isArray(form.lines) ? form.lines : [];
@@ -708,5 +808,5 @@
     return { pages, perPage: PER_PAGE, checklist: checklistPages, total: pages + checklistPages };
   }
 
-  window.CEXlsx = { buildXlsx, fileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle, wrapGuideRows, attachStampImages, stampAnchors, cellRect };
+  window.CEXlsx = { buildXlsx, buildCsXlsx, fileName, csFileName, pagePlan, PER_PAGE, setText, setNumber, setDate, setFormulaValue, insertLodgingRow, addWrapStyle, wrapGuideRows, attachStampImages, stampAnchors, cellRect, CS_PER_PAGE };
 })();

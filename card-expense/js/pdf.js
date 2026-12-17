@@ -34,6 +34,8 @@
   function fileName(form) {
     var who = String((form && form.author) || '작성자').replace(/\s*\(인\)\s*/, '').replace(/[\\/:*?"<>|]/g, '').trim();
     var ym = String((form && form.ym) || '').replace('-', '');
+    /* v2.3.0: CS수당 신청서는 파일 이름도 따로 */
+    if (form && form.kind === 'cs') return 'CS수당신청_' + ym + '_' + (who || '작성자') + '.pdf';
     return '정산품의서_' + ym + '_' + (who || '작성자') + '.pdf';
   }
 

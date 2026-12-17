@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>CardLog · 법인카드 정산</title>
-<meta name="description" content="법인카드 지출을 영수증으로 등록하고 회사 지정 정산품의서(Ver.20210319)를 엑셀·A4로 만드는 개인용 앱">
+<title>WorkMate · 법인카드 정산 · CS수당</title>
+<meta name="description" content="법인카드 지출을 영수증으로 등록해 정산품의서(Ver.20210319)를 만들고, 지방 출장 CS수당 신청서까지 엑셀·A4로 만드는 개인용 앱">
 <meta name="theme-color" content="#F2F2F7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="CardLog">
+<meta name="apple-mobile-web-app-title" content="WorkMate">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="icon" sizes="32x32" href="./icons/favicon-32.png" type="image/png">
 <link rel="stylesheet" href="./css/app.css">
 </head>
 <body>
@@ -40,6 +41,7 @@
   <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
   <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4.5V9h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="ic-won" viewBox="0 0 24 24"><path d="M4 6l3.2 12L12 8l4.8 10L20 6M6 11h12M6 15h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-trip" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 9.5h17M8 3.5v3M16 3.5v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m8.4 15 2.2 2.2 4.6-4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="ic-crop" viewBox="0 0 24 24"><path d="M6.5 3v12.5a2 2 0 0 0 2 2H21M3 6.5h12.5a2 2 0 0 1 2 2V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="ic-rot-cw" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 4.5V9h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="ic-rot-ccw" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 4.5V9h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -51,7 +53,7 @@
 <div id="lockScreen" class="lock-screen" hidden>
   <div class="lock-inner">
     <div class="lock-badge"><svg class="ic" width="26" height="26"><use href="#ic-shield"/></svg></div>
-    <h1>CardLog 잠금</h1>
+    <h1>WorkMate 잠금</h1>
     <p class="muted">PIN 4자리를 입력하세요</p>
     <div id="pinDots" class="pin-dots"></div>
     <div id="pinPad" class="pin-pad"></div>
@@ -62,7 +64,7 @@
 <div id="app" class="app" hidden>
   <header class="app-header" id="appHeader">
     <div class="header-main">
-      <h1 id="headerTitle">CardLog</h1>
+      <h1 id="headerTitle">WorkMate</h1>
       <p id="headerSub" class="header-sub"></p>
     </div>
     <button id="btnHeaderAction" class="icon-btn" type="button" aria-label="설정" hidden></button>
@@ -187,6 +189,59 @@
 
       <div id="listSummary" class="list-summary"></div>
       <div id="receiptList" class="list"></div>
+    </section>
+
+    <!-- CS수당 (v2.3.0) -->
+    <section id="screen-allowance" class="screen" data-screen="allowance" hidden>
+      <div class="month-bar">
+        <button class="icon-btn" type="button" data-cs-month="-1" aria-label="이전 달"><svg class="ic flip"><use href="#ic-chevron"/></svg></button>
+        <button class="month-label" type="button" id="csMonthLabel">2026년 12월</button>
+        <button class="icon-btn" type="button" data-cs-month="1" aria-label="다음 달"><svg class="ic"><use href="#ic-chevron"/></svg></button>
+      </div>
+
+      <div class="hero card">
+        <p class="hero-label">이번 달 CS수당</p>
+        <p class="hero-amount"><span id="csTotal">0</span><span class="unit">원</span></p>
+        <div class="hero-deadline">
+          <svg class="ic" width="16" height="16"><use href="#ic-trip"/></svg>
+          <span id="csSummary">0건 · 0박</span>
+        </div>
+        <p class="cs-rule">지방 출장 <strong>1박당 10,000원</strong> · 당일치기는 수당이 없습니다</p>
+      </div>
+
+      <div class="quick-row">
+        <button class="quick" type="button" id="btnCsAdd">
+          <span class="quick-ic blue"><svg class="ic"><use href="#ic-plus"/></svg></span>
+          <span>CS수당 등록</span>
+        </button>
+        <button class="quick" type="button" id="btnCsDoc">
+          <span class="quick-ic silver"><svg class="ic"><use href="#ic-doc"/></svg></span>
+          <span>신청서 만들기</span>
+        </button>
+      </div>
+
+      <div class="section-head">
+        <h2>출장 내역</h2>
+        <span class="pill" id="csCount">0건</span>
+      </div>
+      <div id="csList" class="list"></div>
+
+      <div class="card form-card" id="csDocCard">
+        <div class="card-title"><h2>CS수당 신청서</h2><span class="pill">정산품의서</span></div>
+        <div class="info-row"><span>작성자</span><span id="csDocAuthor">-</span></div>
+        <div class="info-row"><span>작성부서</span><span id="csDocDept">-</span></div>
+        <label class="field">
+          <span class="field-label">작성일자 (다음 달 첫 평일 자동)</span>
+          <input id="csWriteDate" type="date">
+          <span class="field-note" id="csWriteDateHuman"></span>
+        </label>
+        <p class="hint">대상 월의 <strong>다음 달 첫째 주</strong>에서 주말·법정공휴일(대체공휴일 포함)을 뺀 <strong>첫 평일</strong>로 자동 계산합니다. 필요하면 직접 고를 수 있습니다.</p>
+        <p class="hint" id="csDocRule"></p>
+        <button class="btn primary big" type="button" id="btnCsGenerate">
+          <svg class="ic"><use href="#ic-doc"/></svg>
+          CS수당 신청서 생성
+        </button>
+      </div>
     </section>
 
     <!-- 품의서 -->
@@ -432,9 +487,34 @@
         <input type="file" id="fileRestore" accept="application/json,.json" hidden>
       </div>
 
+      <!-- v2.3.0: 관리자 전용 (관리자 이메일로 로그인했을 때만 보인다) -->
+      <div class="card form-card" id="admCard" hidden>
+        <div class="card-title"><h2>관리자 메뉴</h2><span class="pill blue">관리자</span></div>
+        <p class="hint">이 앱을 쓸 수 있는 계정(허용 목록)을 관리합니다. 관리자 계정으로 로그인했을 때만 이 카드가 보입니다.</p>
+        <div class="info-row"><span>등록 계정</span><span id="admCount">-</span></div>
+        <div class="info-row"><span>이 기기 사용량</span><span id="admStorage">-</span></div>
+        <div class="info-row"><span>이 기기 기록</span><span id="admData">-</span></div>
+        <div id="admList" class="adm-list"></div>
+        <p class="hint" id="admMsg" hidden></p>
+        <div class="adm-add">
+          <label class="field">
+            <span class="field-label">팀원 이메일 추가</span>
+            <input id="admEmail" type="email" inputmode="email" autocomplete="off" placeholder="name@example.com">
+          </label>
+          <label class="field">
+            <span class="field-label">이름·메모 (선택)</span>
+            <input id="admNote" type="text" autocomplete="off" placeholder="예: 김서비스 대리">
+          </label>
+          <button class="btn primary big" type="button" id="admAdd">허용 계정 추가</button>
+        </div>
+        <button class="row-btn" type="button" id="admRefresh">
+          <svg class="ic"><use href="#ic-refresh"/></svg><span>허용 목록 새로고침</span>
+        </button>
+      </div>
+
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">2.2.4</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.3.0</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
@@ -448,6 +528,7 @@
   <nav class="tabbar" id="tabbar">
     <button type="button" class="tab on" data-tab="home"><svg class="ic"><use href="#ic-home"/></svg><span>홈</span></button>
     <button type="button" class="tab" data-tab="list"><svg class="ic"><use href="#ic-list"/></svg><span>지출</span></button>
+    <button type="button" class="tab" data-tab="allowance"><svg class="ic"><use href="#ic-trip"/></svg><span>수당</span></button>
     <button type="button" class="tab" data-tab="approval"><svg class="ic"><use href="#ic-doc"/></svg><span>품의서</span></button>
     <button type="button" class="tab" data-tab="settings"><svg class="ic"><use href="#ic-gear"/></svg><span>설정</span></button>
   </nav>
@@ -705,6 +786,80 @@
   </footer>
 </div>
 
+<!-- ============ CS수당 등록 (v2.3.0) ============ -->
+<div id="sheetCs" class="sheet" hidden>
+  <header class="sheet-header">
+    <button class="text-btn" type="button" id="csClose">닫기</button>
+    <h2 id="csSheetTitle">CS수당 등록</h2>
+    <button class="text-btn danger" type="button" id="csDelete" hidden>삭제</button>
+  </header>
+  <div class="sheet-body">
+    <div class="field">
+      <span class="field-label">출장 기간 <em>*</em></span>
+      <div class="date-row cs-date-row">
+        <input id="csStart" type="date" aria-label="출장 시작일">
+        <span class="cs-tilde">~</span>
+        <input id="csEnd" type="date" aria-label="출장 종료일">
+      </div>
+      <span class="field-note" id="csRangeHuman"></span>
+    </div>
+
+    <div class="field">
+      <span class="field-label">출장 지역</span>
+      <div class="segmented chips cs-regions" id="csRegions" role="group" aria-label="출장 지역 빠른 선택">
+        <button type="button" class="seg" data-region="경상도 출장">경상도</button>
+        <button type="button" class="seg" data-region="전라도 출장">전라도</button>
+        <button type="button" class="seg" data-region="충청도 출장">충청도</button>
+        <button type="button" class="seg" data-region="강원도 출장">강원도</button>
+        <button type="button" class="seg" data-region="제주도 출장">제주도</button>
+      </div>
+      <input id="csRegion" type="text" maxlength="20" autocomplete="off" placeholder="예: 경상도 출장">
+    </div>
+
+    <div class="cs-calc">
+      <div class="info-row"><span>수당</span><strong id="csAmount">0원</strong></div>
+      <div class="info-row"><span>계산</span><span id="csCalcNote">0박 × 10,000원</span></div>
+    </div>
+    <p class="warn" id="csDayTripWarn" hidden>당일치기(0박)는 CS수당 대상이 아닙니다. 1박 이상만 등록할 수 있습니다.</p>
+
+    <label class="field">
+      <span class="field-label">비고 <span class="muted">(선택 · 신청서 비고같에 함께 적힘)</span></span>
+      <input id="csMemo" type="text" maxlength="20" autocomplete="off" placeholder="예: 창원 안창초">
+    </label>
+    <p class="hint" id="csSheetHint"></p>
+  </div>
+  <footer class="sheet-footer">
+    <button class="btn primary" type="button" id="csSave">등록하기</button>
+  </footer>
+</div>
+
+<!-- ============ CS수당 신청서 출력 (v2.3.0) ============ -->
+<div id="sheetCsOut" class="sheet" hidden>
+  <header class="sheet-header">
+    <button class="text-btn" type="button" id="csOutClose">닫기</button>
+    <h2>CS수당 신청서</h2>
+    <span style="width:44px"></span>
+  </header>
+  <div class="sheet-body">
+    <div id="csOutWarnings" class="warn" hidden></div>
+    <div class="preview-frame">
+      <div id="csPrintHost" class="print-host"></div>
+    </div>
+    <p class="hint center">위 미리보기는 실제 A4 인쇄와 동일한 서식입니다. 원본 양식의 셀 위치·문구를 그대로 쓴 것입니다.</p>
+    <button class="btn primary big" type="button" id="csBtnXlsx">
+      <svg class="ic"><use href="#ic-download"/></svg> 엑셀(.xlsx) 다운로드
+    </button>
+    <button class="btn big" type="button" id="csBtnPdf">
+      <svg class="ic"><use href="#ic-doc"/></svg> PDF 파일 저장 (A4)
+    </button>
+    <button class="btn big" type="button" id="csBtnPrint">
+      <svg class="ic"><use href="#ic-print"/></svg> A4 인쇄
+    </button>
+    <button class="btn big ghost" type="button" id="csBtnWindow">인쇄용 페이지 새 창으로 열기</button>
+    <p class="hint center" id="csOutFileName"></p>
+  </div>
+</div>
+
 <!-- ============ 대화상자 ============ -->
 <div id="dialogBackdrop" class="dialog-backdrop" hidden>
   <div class="dialog" role="dialog" aria-modal="true">
@@ -722,6 +877,8 @@
 <script src="./vendor/jszip.min.js"></script>
 <script src="./js/template-data.js"></script>
 <script src="./js/print-template.js"></script>
+<script src="./js/cs-template-data.js"></script>
+<script src="./js/cs-print-template.js"></script>
 <script src="./vendor/tesseract.min.js"></script>
 <script src="./js/data.js"></script>
 <script src="./js/learning.js"></script>
@@ -739,6 +896,8 @@
 <script src="./js/receiptgrid.js"></script>
 <script src="./js/search.js"></script>
 <script src="./js/batch.js"></script>
+<script src="./js/allowance.js"></script>
+<script src="./js/csprint.js"></script>
 <script src="./js/app.js"></script>
 </body>
 </html>

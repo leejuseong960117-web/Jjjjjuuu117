@@ -632,6 +632,9 @@
       out.stampH = Number(s.stampH) || 0;
       out.stampOn = !!s.stampOn;
     }
+    /* v2.3.0: CS수당 내역도 같은 settings_json 안에 올린다(작은 배열 — 스키마 변경 없음).
+       다른 기기에서도 같은 출장 내역·신청서가 보인다. */
+    if (Array.isArray(s.allowances) && s.allowances.length) out.allowances = s.allowances;
     return out;
   }
   function hashOf(obj) {
@@ -815,8 +818,28 @@
     };
   }
 
+  /* ---------------- v2.3.0: 관리자 — 허용 목록(allowed_emails) ----------------
+     쓰기는 Supabase RLS 정책으로 '관리자 이메일'만 허용한다(정책 SQL: supabase/migration_v230_admin.sql).
+     관리자가 아니면 서버가 빈 목록/403 을 돌려주고 앱은 카드 자체를 보여 주지 않는다. */
+  async function adminListAllowed() {
+    if (!signedIn()) throw new Error('로그인이 필요합니다.');
+    const rows = await req('/rest/v1/allowed_emails?select=email,note,created_at&order=created_at.asc');
+    return Array.isArray(rows) ? rows : [];
+  }
+  async function adminAddAllowed(email, note) {
+    if (!signedIn()) throw new Error('로그인이 필요합니다.');
+    const body = { email: String(email || '').trim().toLowerCase() };
+    if (note) body.note = String(note);
+    return req('/rest/v1/allowed_emails', { method: 'POST', body: body, prefer: 'return=representation' });
+  }
+  async function adminDelAllowed(email) {
+    if (!signedIn()) throw new Error('로그인이 필요합니다.');
+    return req('/rest/v1/allowed_emails?email=eq.' + encodeURIComponent(String(email || '').trim().toLowerCase()), { method: 'DELETE' });
+  }
+
   window.CESync = {
     CFG, on, signedIn, userEmail, lastEmail, userId, ownerId,
+    adminListAllowed, adminAddAllowed, adminDelAllowed,
     signIn, signUp, signOut, ensureToken, checkAllowed, allowedState, rpc,
     sync, migrateLocal, status, hydrate, switchInfo,
     syncableSettings,

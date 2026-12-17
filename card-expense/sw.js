@@ -1,4 +1,4 @@
-const CACHE = 'cardexpense-v2.2.4';
+const CACHE = 'workmate-v2.3.0';
 const CORE = [
   './',
   './index.html',
@@ -23,10 +23,15 @@ const CORE = [
   './js/batch.js',
   './js/template-data.js',
   './js/print-template.js',
+  './js/cs-template-data.js',
+  './js/cs-print-template.js',
+  './js/allowance.js',
+  './js/csprint.js',
   './vendor/jszip.min.js',
   './vendor/html2canvas.min.js',
   './vendor/tesseract.min.js',
   './icons/icon.svg',
+  './icons/favicon-32.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
@@ -53,7 +58,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.indexOf('cardexpense-') === 0 && k !== CACHE && k !== RUNTIME).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => (k.indexOf('cardexpense-') === 0 || k.indexOf('workmate-') === 0) && k !== CACHE && k !== RUNTIME).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });

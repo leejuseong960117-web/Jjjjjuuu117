@@ -59,7 +59,10 @@
 <div id="pToast" class="p-toast" hidden></div>
 <script src="./js/data.js"></script>
 <script src="./js/print-template.js"></script>
+<script src="./js/cs-print-template.js"></script>
+<script src="./js/allowance.js"></script>
 <script src="./js/print.js"></script>
+<script src="./js/csprint.js"></script>
 <script src="./vendor/html2canvas.min.js"></script>
 <script src="./js/pdf.js"></script>
 <script>
@@ -92,7 +95,10 @@
     host.innerHTML = window.CEPrint.pagesBlockHtml(form);
     if (window.CEPrint.prepareNotes) window.CEPrint.prepareNotes(host);
     pages = host.querySelectorAll('.pg').length;
-    document.title = '정산품의서 ' + (form.ym || '') + (pages > 1 ? ' · ' + pages + '쪽' : '');
+    var docName = (form.kind === 'cs') ? 'CS수당신청' : '정산품의서';
+    document.title = docName + ' ' + (form.ym || '') + (pages > 1 ? ' · ' + pages + '쪽' : '');
+    var barTitle = document.querySelector('.bar strong');
+    if (barTitle) barTitle.textContent = docName;
     /* iOS 홈 화면 앱(standalone)에서는 window.print() 가 무시되므로 자동 인쇄를 시도하지 않는다 */
     if (!isIosStandalone()) setTimeout(function () { try { window.print(); } catch (e) {} }, 500);
   }
