@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.0';
+const CACHE = 'workmate-v2.3.0.1';   // v2.3.0 UI 보정 반영(설치된 앱도 다음 실행에 새 파일로 교체)
 const CORE = [
   './',
   './index.html',
