@@ -2151,7 +2151,8 @@
   function csPickTap(iso) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return;
     const start = $('#csStart').value, end = $('#csEnd').value;
-    if (!start || end) {
+    const dayTrip = !!start && start === end;      // 같은 날 두 번 = 당일(0박)
+    if (!start || (end && !dayTrip)) {
       // 아직 시작 전이거나 이미 기간이 정해짐 → 이 날이 새 출발일
       $('#csStart').value = iso;
       $('#csEnd').value = '';
