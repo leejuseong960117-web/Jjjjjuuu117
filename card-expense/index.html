@@ -535,7 +535,7 @@
 
       <div class="card form-card">
         <div class="card-title"><h2>정보</h2></div>
-        <div class="info-row"><span>버전</span><span id="stVersion">2.3.4</span></div>
+        <div class="info-row"><span>버전</span><span id="stVersion">2.3.5</span></div>
         <div class="info-row"><span>오프라인</span><span id="stOffline">확인 중</span></div>
         <div class="info-row"><span>OCR 엔진</span><span id="stOcrState">대기</span></div>
         <p class="hint">로그인하지 않으면 모든 데이터는 이 기기(IndexedDB·localStorage)에만 저장됩니다. 로그인하면 위의 「클라우드 동기화」 범위(내역·사진 사본·설정)만 본인 계정으로 전송되고, 다른 사람은 볼 수 없습니다(행 수준 보안). PIN 잠금은 기기마다 따로이며 동기화하지 않습니다.</p>
@@ -818,13 +818,20 @@
   </header>
   <div class="sheet-body">
     <div class="field">
-      <span class="field-label">출장 기간 <em>*</em></span>
-      <div class="date-row cs-date-row">
-        <input id="csStart" type="date" aria-label="출장 시작일">
-        <span class="cs-tilde">~</span>
-        <input id="csEnd" type="date" aria-label="출장 종료일">
+      <span class="field-label">출장 기간 <em>*</em> <span class="cs-tap-note" id="csPickPhase">출발일 선택</span></span>
+      <div class="cs-range-summary empty" id="csRangeHuman" aria-live="polite"></div>
+      <div class="cs-pick" id="csPick">
+        <div class="cs-pick-head">
+          <button class="icon-btn" type="button" id="csPickPrev" aria-label="이전 달"><svg class="ic flip"><use href="#ic-chevron"/></svg></button>
+          <strong id="csPickLabel">2026년 12월</strong>
+          <button class="icon-btn" type="button" id="csPickNext" aria-label="다음 달"><svg class="ic"><use href="#ic-chevron"/></svg></button>
+        </div>
+        <div class="cs-pick-dow" aria-hidden="true"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
+        <div class="cs-pick-grid" id="csPickGrid" role="grid" aria-label="출장 기간 달력 — 출발일과 복귀일을 차례로 눌러 주세요"></div>
       </div>
-      <span class="field-note" id="csRangeHuman"></span>
+      <input id="csStart" type="hidden">
+      <input id="csEnd" type="hidden">
+      <span class="field-note" id="csPickHint"></span>
     </div>
 
     <div class="field">

@@ -42,7 +42,9 @@
     csMonth: null,
     csEditing: null,
     csOutForm: null,
-    csClaim: null
+    csClaim: null,
+    csClaimTouched: false,
+    csPickYm: null
   };
 
   let settings = null;
@@ -2000,19 +2002,22 @@
     state.csEditing = id || null;
     const e = id ? CS.all().find(x => x.id === id) : null;
     const d = csDefaultDates();
-    /* 달력의 빈 날짜를 누른 경우 — 그 날을 시작일로, 종료일은 하루 뒤로 */
+    /* 달력의 빈 날짜를 누른 경우 — 그 날을 출발일로 두고 복귀일을 기다린다(두 번째 탭이 복귀일).
+       이미 기간이 다 채워진 채로 열면, 복귀일을 늘리려는 첫 탭이 '새 출발일'로 리셋되어 헷갈린다. */
     if (!e && /^\d{4}-\d{2}-\d{2}$/.test(String(presetStart || ''))) {
-      const nd = new Date(presetStart + 'T00:00:00');
-      nd.setDate(nd.getDate() + 1);
       d.start = presetStart;
-      d.end = `${nd.getFullYear()}-${window.CE.pad2(nd.getMonth() + 1)}-${window.CE.pad2(nd.getDate())}`;
+      d.end = '';
     }
     $('#csSheetTitle').textContent = e ? 'CS수당 수정' : 'CS수당 등록';
     $('#csDelete').hidden = !e;
     $('#csSave').textContent = e ? '수정 저장' : '등록하기';
     $('#csStart').value = e ? e.start : d.start;
     $('#csEnd').value = e ? e.end : d.end;
+    /* 달력은 기존 기간이 시작하는 달로 열린다(수정 모드에서 고른 범위가 바로 보이게) */
+    state.csPickYm = String((e ? e.start : d.start) || todayISO()).slice(0, 7);
     state.csClaim = e ? CS.monthOfEntry(e) : null;
+    /* 수정 모드의 저장된 청구 월은 본인이 고른 값으로 본다 */
+    state.csClaimTouched = !!e;
     $('#csRegion').value = e ? e.region : '';
     $('#csMemo').value = e ? (e.memo || '') : '';
     $('#csSheetHint').textContent = e ? '등록한 내역을 고치면 신청서에도 그대로 반영됩니다.' : '출장 기간을 고르면 박수와 수당이 자동으로 계산됩니다.';
@@ -2029,7 +2034,7 @@
     const start = $('#csStart').value, end = $('#csEnd').value;
     const n = CS.nights(start, end);
     const amount = CS.amountOf(n);
-    $('#csRangeHuman').textContent = start ? CS.rangeLabel(start, end) : '';
+    renderCsRange(start, end, n, amount);
     $('#csAmount').textContent = won(amount);
     $('#csCalcNote').textContent = `${n}박 × ${fmt(CS.RATE)}원` + (end && end < start ? ' · 종료일이 시작일보다 빠릅니다' : '');
     const bad = !start || !end || n < 1 || end < start;
@@ -2039,6 +2044,131 @@
     $('#csSave').disabled = bad;
     syncCsRegionChips();
     renderCsClaim();
+    renderCsPick();
+  }
+
+  /* ================= 출장 기간 원터치 달력 (v2.3.5) =================
+     시트 안 달력 하나로 출발일 → 복귀일을 이어서 고른다.
+       1번째 탭 = 출발일(원형 강조) · 2번째 탭 = 복귀일(사이 날짜 연한 파란 막대)
+       · 두 번째 탭이 출발일보다 앞서면 두 날짜를 자동으로 바꿔 준다
+       3번째 탭 = 새 출발일로 리셋 · 같은 날 두 번 탭 = 당일(0박) 안내 유지
+     값은 숨긴 입력칸(#csStart·#csEnd)에 넣어 기존 계산·저장·청구 월 연동을 그대로 쓴다. */
+  function csDash(iso) {
+    const d = new Date(iso + 'T00:00:00');
+    return `${iso.slice(0, 4)}.${iso.slice(5, 7)}.${iso.slice(8, 10)}(${DOW_KO[d.getDay()]})`;
+  }
+
+  /** 달력 한 달치 — 1일이 든 주 일요일부터 42칸(6주) 고정 */
+  function csPickDays(ym) {
+    const [y, m] = String(ym).split('-').map(Number);
+    const lead = new Date(y, m - 1, 1).getDay();
+    const out = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(y, m - 1, 1 - lead + i);
+      out.push({
+        iso: `${d.getFullYear()}-${window.CE.pad2(d.getMonth() + 1)}-${window.CE.pad2(d.getDate())}`,
+        day: d.getDate(), dow: d.getDay(), inMonth: d.getMonth() === m - 1
+      });
+    }
+    return out;
+  }
+
+  function renderCsRange(start, end, n, amount) {
+    const el = $('#csRangeHuman');
+    const phase = $('#csPickPhase');
+    const hint = $('#csPickHint');
+    let main = '', sub = '', empty = true, ph = '', h = '';
+    if (!start) {
+      main = '달력에서 출발일을 눌러 주세요.';
+      ph = '출발일 선택';
+      h = '첫 번째 탭이 출발일입니다.';
+    } else if (!end) {
+      main = `${csDash(start)} · 복귀일을 눌러 주세요.`;
+      ph = '복귀일 선택';
+      h = '두 번째 탭이 복귀일입니다. 출발일보다 앞 날을 누르면 두 날짜가 알아서 바뀝니다.';
+    } else if (String(start) === String(end)) {
+      main = csDash(start);
+      sub = `당일(0박) · ${won(0)}`;
+      empty = false;
+      ph = '당일(0박)';
+      h = '같은 날을 두 번 누르면 당일(0박)입니다. CS수당은 1박 이상만 등록할 수 있습니다. 다른 날을 누르면 새 출발일로 다시 고릅니다.';
+    } else {
+      main = `${csDash(start)} ~ ${csDash(end)}`;
+      sub = `${n}박 ${n + 1}일 · ${won(amount)}`;
+      empty = false;
+      ph = '기간 선택 완료';
+      h = '다른 날을 누르면 그 날이 새 출발일이 됩니다.';
+    }
+    if (el) {
+      if (sub) el.innerHTML = `<span class="rs-main">${escapeHtml(main)}</span> <span class="rs-sub">${escapeHtml(sub)}</span>`;
+      else el.textContent = main;
+      el.classList.toggle('empty', empty);
+    }
+    if (phase) phase.textContent = ph;
+    if (hint) hint.textContent = h;
+  }
+
+  function renderCsPick() {
+    const host = $('#csPickGrid');
+    if (!host || !CS) return;
+    const start = $('#csStart').value, end = $('#csEnd').value;
+    const ym = state.csPickYm || String(start || todayISO()).slice(0, 7);
+    state.csPickYm = ym;
+    const label = $('#csPickLabel');
+    if (label) label.textContent = monthLabel(ym);
+    const today = todayISO();
+    const m = Number(String(ym).split('-')[1]);
+    host.innerHTML = csPickDays(ym).map(c => {
+      const cls = ['cs-pday'];
+      if (!c.inMonth) cls.push('out');
+      if (c.dow === 0) cls.push('sun');
+      if (c.dow === 6) cls.push('sat');
+      if (c.iso === today) cls.push('today');
+      const inRange = !!(start && end && c.iso >= start && c.iso <= end);
+      const isStart = !!start && c.iso === start;
+      const isEnd = !!end && c.iso === end;
+      if (inRange) cls.push('in-range');
+      if (isStart || isEnd) cls.push('sel');
+      if (isStart) cls.push('rng-start');
+      if (isEnd) cls.push('rng-end');
+      const bar = inRange ? '<span class="cs-hl" aria-hidden="true"></span>' : '';
+      const mark = isStart && isEnd ? ', 출발일 겸 복귀일'
+        : isStart ? ', 출발일' : isEnd ? ', 복귀일'
+          : inRange ? ', 출장 기간' : '';
+      const aria = `${m}월 ${c.day}일 ${DOW_KO[c.dow]}요일${c.iso === today ? ' (오늘)' : ''}${mark}`;
+      const attrs = c.inMonth
+        ? `data-pick="${c.iso}" aria-pressed="${isStart || isEnd}"`
+        : 'disabled tabindex="-1" aria-hidden="true"';
+      return `<button type="button" class="${cls.join(' ')}" ${attrs} aria-label="${escapeHtml(aria)}">`
+        + `${bar}<span class="cs-num">${c.day}</span></button>`;
+    }).join('');
+    host.querySelectorAll('[data-pick]:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => csPickTap(btn.dataset.pick));
+    });
+  }
+
+  /** 날짜 탭 한 번 — 출발일·복귀일· 새 출발일 순서로 넘어간다 */
+  function csPickTap(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return;
+    const start = $('#csStart').value, end = $('#csEnd').value;
+    if (!start || end) {
+      // 아직 시작 전이거나 이미 기간이 정해짐 → 이 날이 새 출발일
+      $('#csStart').value = iso;
+      $('#csEnd').value = '';
+    } else if (iso < start) {
+      // 복귀일이 출발일보다 앞 → 두 날짜를 자동으로 바꿔 준다
+      $('#csStart').value = iso;
+      $('#csEnd').value = start;
+    } else {
+      $('#csEnd').value = iso;
+    }
+    state.csPickYm = iso.slice(0, 7);
+    updateCsCalc();
+  }
+
+  function csPickMonth(delta) {
+    state.csPickYm = addMonths(state.csPickYm || monthOf(todayISO()), Number(delta) || 0);
+    renderCsPick();
   }
 
   /* 청구 월 선택 — 출장이 걸친 달(보통 1~2개)을 칩으로 보여 준다.
@@ -2053,16 +2183,22 @@
       host.innerHTML = '<span class="cs-claim-empty">출장 기간을 먼저 골라 주세요.</span>';
       note.textContent = '';
       state.csClaim = null;
+      state.csClaimTouched = false;
       return;
     }
     const fallback = CS.defaultClaimMonth(start, end);
-    const cur = months.indexOf(state.csClaim) >= 0 ? state.csClaim : fallback;
+    /* v2.3.5: 직접 고른 청구 월(state.csClaimTouched)만 기간 안에서 유지하고,
+       기간을 고르는 과정에서 자동으로 채워진 값은 종료일 기준으로 다시 잡는다. */
+    const keep = state.csClaimTouched && months.indexOf(String(state.csClaim || '')) >= 0;
+    const cur = keep ? state.csClaim : fallback;
     state.csClaim = cur;
+    state.csClaimTouched = keep;
     const multiYear = months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4);
     const chipLabel = ym => (multiYear ? `${ym.slice(0, 4)}년 ` : '') + `${Number(ym.slice(5, 7))}월`;
     host.innerHTML = months.map(ym => `<button type="button" class="seg${ym === cur ? ' on' : ''}" data-claim="${ym}" aria-pressed="${ym === cur}">${chipLabel(ym)}</button>`).join('');
     host.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () => {
       state.csClaim = b.dataset.claim;
+      state.csClaimTouched = true;
       renderCsClaim();
     }));
     note.textContent = (months.length > 1
@@ -2179,16 +2315,8 @@
       renderAllowance();
       toast('작성일자를 자동 계산으로 되돌렸습니다.');
     });
-    ['#csStart', '#csEnd'].forEach(sel => $(sel).addEventListener('change', () => {
-      const s = $('#csStart').value, en = $('#csEnd').value;
-      // 시작일만 바꾸면 종료일이 그보다 빠를 때 하루 뒤로 맞춰 준다
-      if (s && (!en || en < s)) {
-        const d = new Date(s + 'T00:00:00');
-        d.setDate(d.getDate() + 1);
-        $('#csEnd').value = `${d.getFullYear()}-${window.CE.pad2(d.getMonth() + 1)}-${window.CE.pad2(d.getDate())}`;
-      }
-      updateCsCalc();
-    }));
+    $('#csPickPrev').addEventListener('click', () => csPickMonth(-1));
+    $('#csPickNext').addEventListener('click', () => csPickMonth(1));
     $('#csRegion').addEventListener('input', syncCsRegionChips);
     $$('#csRegions .seg').forEach(btn => btn.addEventListener('click', () => {
       $('#csRegion').value = btn.dataset.region;
@@ -2408,7 +2536,9 @@
     const el = $('#syMsg');
     if (!el) return;
     el.textContent = text || '';
-    el.style.color = isError ? '#c0392b' : '';
+    /* v2.3.5: 'info'는 실패가 아니라 안내(이메일 인증 안내) — 빨간 오류 대신 파란 안내색 */
+    if (isError === 'info') { el.style.color = '#0B4FA8'; el.style.fontWeight = '650'; }
+    else { el.style.color = isError ? '#c0392b' : ''; el.style.fontWeight = ''; }
   }
 
   function fmtSyncTime(iso) {
@@ -2556,7 +2686,12 @@
         const pwEl = $('#syPw'); if (pwEl) pwEl.value = '';
         await afterLogin(info);
       } catch (e) {
-        syncMsg(e.status === 400 ? '이메일 또는 비밀번호가 맞지 않습니다.' : ('로그인 실패: ' + e.message), true);
+        /* v2.3.5: 이메일 미인증은 비밀번호 오류가 아니라고 정확히 알려 준다 */
+        if ((Sync.isEmailUnconfirmed && Sync.isEmailUnconfirmed(e)) || e.emailUnconfirmed) {
+          syncMsg((Sync && Sync.EMAIL_UNCONFIRMED) || '이메일 인증이 아직 완료되지 않았습니다. 메일함(스팸함 포함)의 인증 링크를 먼저 눌러 주세요.', 'info');
+        } else {
+          syncMsg(e.status === 400 ? '이메일 또는 비밀번호가 맞지 않습니다.' : ('로그인 실패: ' + e.message), true);
+        }
       } finally { busy(false); }
     };
 
@@ -2592,7 +2727,14 @@
         const pwEl = $('#syPw'); if (pwEl) pwEl.value = '';
         await afterLogin(info);
       } catch (e) {
-        syncMsg(/already|registered|exists/i.test(e.message) ? '이미 가입된 이메일입니다. 로그인해 주세요.' : ('가입 실패: ' + e.message), true);
+        if (e && e.info && e.emailUnconfirmed) {
+          // 가입은 접수됨 — 실패가 아니라 인증 안내라서 빨간 오류로 보이지 않게 한다
+          syncMsg(e.message, 'info');
+        } else if (Sync.isEmailUnconfirmed && Sync.isEmailUnconfirmed(e)) {
+          syncMsg((Sync.EMAIL_UNCONFIRMED) || '이메일 인증이 아직 완료되지 않았습니다. 메일함(스팸함 포함)의 인증 링크를 먼저 눌러 주세요.', 'info');
+        } else {
+          syncMsg(/already|registered|exists/i.test(e.message) ? '이미 가입된 이메일입니다. 로그인해 주세요.' : ('가입 실패: ' + e.message), true);
+        }
       } finally { busy(false); }
     });
 

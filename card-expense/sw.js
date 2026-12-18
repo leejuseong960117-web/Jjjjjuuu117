@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.4';   // v2.3.4: 작성부서 기본 목록 9개(기본값 서비스1팀) · 직접 입력 유지
+const CACHE = 'workmate-v2.3.5';   // v2.3.5: CS수당 출장 기간 원터치 달력(범위 선택) · 이메일 미인증 안내
 const CORE = [
   './',
   './index.html',

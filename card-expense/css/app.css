@@ -945,3 +945,77 @@ select{
   color:#8e8e93;letter-spacing:.005em;
   -webkit-user-select:none;user-select:none
 }
+
+/* ======================================================================
+   v2.3.5 — CS수당 출장 기간 원터치 달력(Range Picker)
+   시트 안에서 달력 한 개로 출발일 → 복귀일을 이어서 고른다.
+   화이트·실버 카드 위 애플 블루(#007AFF) 캡슐 막대, 날짜 칸 44px 이상.
+   달력은 시트 좌우 여백을 넘어 폭을 조금 더 써서 320px 화면에서도
+   칸 폭이 44px 아래로 내려가지 않게 한다.
+   ====================================================================== */
+.cs-range-summary{
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 8px;
+  min-height:44px;padding:9px 12px;box-sizing:border-box;
+  border:1px solid var(--silver-2);border-radius:13px;
+  background:linear-gradient(180deg,#FFFFFF,#F7FAFF);
+  font-size:13.5px;font-weight:750;color:var(--label);letter-spacing:-.25px;
+  line-height:1.45;font-variant-numeric:tabular-nums;word-break:keep-all
+}
+.cs-range-summary .rs-main{white-space:nowrap}
+.cs-range-summary .rs-sub{color:var(--blue-dark);font-weight:780;white-space:nowrap}
+.cs-range-summary.empty{color:var(--tertiary);font-weight:600;background:linear-gradient(180deg,#FFFFFF,#FBFCFE);align-items:center}
+.cs-pick{
+  margin:3px -12px 0;padding:8px 0 6px;
+  border:1px solid var(--silver-2);border-radius:15px;
+  background:linear-gradient(180deg,#FFFFFF,#FCFDFF);
+  box-shadow:inset 0 1px 0 #fff
+}
+.cs-pick-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 4px}
+.cs-pick-head strong{font-size:14.5px;font-weight:750;letter-spacing:-.3px;color:var(--label);font-variant-numeric:tabular-nums}
+.cs-pick-dow{
+  display:grid;grid-template-columns:repeat(7,1fr);
+  margin-top:4px;padding:2px 0 6px;border-bottom:1px solid var(--hairline)
+}
+.cs-pick-dow span{text-align:center;font-size:11.5px;font-weight:700;color:var(--tertiary);letter-spacing:0}
+.cs-pick-dow span.sun{color:#D9423A}
+.cs-pick-dow span.sat{color:#2E74C9}
+.cs-pick-grid{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px;margin-top:4px}
+.cs-pday{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  height:46px;min-width:0;min-height:44px;padding:0;background:none;border-radius:12px;
+  transition:background .14s ease
+}
+.cs-pday:active:not([disabled]){background:rgba(0,122,255,.07)}
+.cs-pday .cs-hl{
+  position:absolute;left:0;right:0;top:50%;height:32px;transform:translateY(-50%);
+  background:linear-gradient(180deg,#EAF3FF 0%,#D9E8FF 100%);
+  /* 칸마다 상자를 그리면 세로 이음매가 보여서, 위아래 실선만 이어 붙인다 */
+  box-shadow:none;border-top:1px solid rgba(0,122,255,.12);border-bottom:1px solid rgba(0,122,255,.12);
+  border-radius:0
+}
+.cs-pday.out .cs-hl{background:linear-gradient(180deg,#F4F7FC 0%,#EDF1F8 100%);border-color:rgba(15,23,42,.05)}
+.cs-pday .cs-num{
+  position:relative;z-index:1;display:flex;align-items:center;justify-content:center;
+  width:30px;height:30px;border-radius:50%;
+  font-size:14px;font-weight:650;letter-spacing:-.2px;font-variant-numeric:tabular-nums;color:var(--label)
+}
+.cs-pday.sun .cs-num{color:#D9423A}
+.cs-pday.sat .cs-num{color:#2E74C9}
+.cs-pday.out .cs-num{color:#C4C8CF;font-weight:600}
+.cs-pday.in-range .cs-num{color:#0B4FA8;font-weight:760}
+.cs-pday.today:not(.sel) .cs-num{box-shadow:inset 0 0 0 1.5px rgba(0,122,255,.42)}
+/* 고른 날 — 원형 강조(시작일·복귀일) */
+.cs-pday.sel .cs-num{
+  background:linear-gradient(180deg,var(--blue-2),var(--blue));color:#fff;font-weight:780;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35), 0 3px 8px -4px rgba(0,90,220,.7)
+}
+/* 막대 끝 — 시작일은 왼쪽, 복귀일은 오른쪽을 둥글게. 주가 바뀌는 칸도 끊어 준다 */
+.cs-pday.rng-start .cs-hl,.cs-pday:nth-child(7n+1) .cs-hl{border-top-left-radius:11px;border-bottom-left-radius:11px}
+.cs-pday.rng-end .cs-hl,.cs-pday:nth-child(7n) .cs-hl{border-top-right-radius:11px;border-bottom-right-radius:11px}
+.cs-pday[disabled]{opacity:1}
+@media (max-width:359px){
+  .cs-range-summary{font-size:12.5px;padding:8px 10px}
+  .cs-pday{height:44px}
+  .cs-pday .cs-num{width:28px;height:28px;font-size:13.5px}
+  .cs-pday .cs-hl{height:30px}
+}

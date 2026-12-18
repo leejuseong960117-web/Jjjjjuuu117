@@ -191,8 +191,33 @@
     try { if (window.CEStore && window.CEStore.clearSettingsCache) window.CEStore.clearSettingsCache(); } catch (e) { /* noop */ }
   }
 
+  /* ---------------- 이메일 미인증 안내 (v2.3.5) ----------------
+     Supabase는 이메일 확인 전 계정으로 로그인하면 400 + 'Email not confirmed'
+     (code: email_not_confirmed)를 돌려준다. 비밀번호 오류와 똑같이 보이지 않게 구분한다. */
+  const EMAIL_UNCONFIRMED = '이메일 인증이 아직 완료되지 않았습니다. 메일함(스팸함 포함)의 인증 링크를 먼저 눌러 주세요.';
+  const SIGNUP_CONFIRM = '가입 요청 완료! 메일함(스팸함 포함)의 인증 링크를 누른 뒤 로그인해 주세요.';
+  function isEmailUnconfirmed(e) {
+    if (!e) return false;
+    if (e.code === 'email_not_confirmed') return true;
+    return /not\s*confirmed|email\s*not\s*confirmed/i.test(String(e.message || '') + ' ' + String((e.body && (e.body.error_description || e.body.msg || e.body.message)) || ''));
+  }
+
   async function signIn(email, password) {
-    const r = await req('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: email, password: password }, token: null });
+    let r;
+    try {
+      r = await req('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: email, password: password }, token: null });
+    } catch (e) {
+      /* v2.3.5: 이메일 미인증은 비밀번호 오류와 구분해 안내한다(Supabase: Email not confirmed / email_not_confirmed) */
+      if (isEmailUnconfirmed(e)) {
+        const err = new Error(EMAIL_UNCONFIRMED);
+        err.status = e.status;
+        err.code = 'email_not_confirmed';
+        err.emailUnconfirmed = true;
+        err.body = e.body;
+        throw err;
+      }
+      throw e;
+    }
     saveAuth({
       access_token: r.access_token, refresh_token: r.refresh_token,
       expires_at: r.expires_at || (Math.floor(Date.now() / 1000) + (r.expires_in || 3600)), user: r.user
@@ -205,8 +230,12 @@
   async function signUp(email, password) {
     const r = await req('/auth/v1/signup', { method: 'POST', body: { email: email, password: password }, token: null });
     if (!r || !r.access_token) {
-      // 이메일 확인이 켜진 프로젝트에서는 세션이 바로 오지 않는다.
-      throw new Error('가입은 되었지만 이메일 확인이 필요합니다. 메일함의 확인 링크를 누른 뒤 로그인해 주세요.');
+      // 이메일 확인이 켜진 프로젝트에서는 세션이 바로 오지 않는다 — 실패가 아니라 '인증 메일을 보냈다'는 안내다.
+      const err = new Error(SIGNUP_CONFIRM);
+      err.code = 'email_not_confirmed';
+      err.emailUnconfirmed = true;
+      err.info = true;
+      throw err;
     }
     saveAuth({
       access_token: r.access_token, refresh_token: r.refresh_token,
@@ -840,7 +869,8 @@
   window.CESync = {
     CFG, on, signedIn, userEmail, lastEmail, userId, ownerId,
     adminListAllowed, adminAddAllowed, adminDelAllowed,
-    signIn, signUp, signOut, ensureToken, checkAllowed, allowedState, rpc,
+    signIn, signUp, signOut, ensureToken, checkAllowed, allowedState, rpc, isEmailUnconfirmed,
+    EMAIL_UNCONFIRMED, SIGNUP_CONFIRM,
     sync, migrateLocal, status, hydrate, switchInfo,
     syncableSettings,
     conflicts, resolveConflict, manifests, staleMonths,
