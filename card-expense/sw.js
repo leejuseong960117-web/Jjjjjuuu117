@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.6';     // v2.3.6: 영수증 모아찍기 PDF — 식대 → 유류대 → 숙박비 → 기타 분류별 새 쪽 · 분류 안 날짜 오름차순
+const CACHE = 'workmate-v2.3.6.1';   // v2.3.6.1: 새 기기 첫 동기화가 클라우드 설정(도장·CS수당)을 기본값으로 덮어쓰던 버그 수정
 const CORE = [
   './',
   './index.html',

@@ -677,7 +677,8 @@
   }
 
   async function syncSettings() {
-    const localHash = hashOf(syncableSettings());
+    const localJson = syncableSettings();
+    const localHash = hashOf(localJson);
     const pushedHash = await Store.metaGet(M.SET);
     let rows = [];
     try { rows = await req('/rest/v1/user_settings?select=*&limit=1'); } catch (e) { rows = []; }
@@ -685,22 +686,24 @@
     const remoteHash = remote ? hashOf(remote.settings_json || {}) : null;
 
     if (remote && remoteHash !== localHash) {
-      const localDirty = localHash !== pushedHash;
-      if (!localDirty && pushedHash === null && isDefaultSettings(syncableSettings())) {
-        // 새 기기(기본값 그대로) → 클라우드 설정을 받아 온다
-        Store.saveSettings(Object.assign({}, remote.settings_json));
-        await Store.metaSet(M.SET, remoteHash);
-        return 'pulled';
-      }
-      if (!localDirty && pushedHash !== null) {
+      // v2.3.6.1: 새 기기(pushedHash === null)에서 로컬이 기본값 그대로면 localDirty=false → 클라우드 설정을 pull.
+      // (예전에는 pushedHash === null 이라 localHash !== pushedHash 가 항상 참 → 기본값을 push 해
+      //  도장·CS수당·카드 끝 4자리 같은 클라우드 설정을 덮어썼다.)
+      const localDirty = pushedHash === null ? !isDefaultSettings(localJson) : (localHash !== pushedHash);
+      if (!localDirty) {
         Store.saveSettings(Object.assign({}, remote.settings_json));
         await Store.metaSet(M.SET, remoteHash);
         return 'pulled';
       }
     }
     if (localHash !== pushedHash || !remote) {
+      if (remote && remoteHash === localHash) {
+        // 내용이 이미 클라우드와 같다 — 헛된 덮어쓰기를 하지 않고 기준 해시만 맞춘다
+        await Store.metaSet(M.SET, localHash);
+        return 'none';
+      }
       await req('/rest/v1/user_settings?on_conflict=user_id', {
-        method: 'POST', body: [{ user_id: userId(), settings_json: syncableSettings() }],
+        method: 'POST', body: [{ user_id: userId(), settings_json: localJson }],
         prefer: 'resolution=merge-duplicates,return=minimal'
       });
       await Store.metaSet(M.SET, localHash);
