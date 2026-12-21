@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.6.1';   // v2.3.6.1: 새 기기 첫 동기화가 클라우드 설정(도장·CS수당)을 기본값으로 덮어쓰던 버그 수정
+const CACHE = 'workmate-v2.3.7';   // v2.3.7: 영수증 모아찍기 PDF 각 쪽 맨 위 여백에 분류 제목 한 줄(예: 식대 (1/2))
 const CORE = [
   './',
   './index.html',

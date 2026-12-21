@@ -1,4 +1,7 @@
-/* CardLog v2.2.0 → WorkMate v2.3.6 — 증빙 영수증 A4 모아찍기 PDF (js/receiptgrid.js)
+/* CardLog v2.2.0 → WorkMate v2.3.7 — 증빙 영수증 A4 모아찍기 PDF (js/receiptgrid.js)
+   · v2.3.7: 각 쪽 맨 위 여백에 그 쪽 분류와 분류 안 페이지 순서를 한 줄 머리글로 넣는다(예: 식대 (1/2)).
+     영수증 칸·점선 절취선은 그 머리글 아래에서 시작해 사진과 겹치지 않는다(위쪽 여백 HEADER_PT 확보).
+     머리글은 다른 글씨와 마찬가지로 브라우저 Canvas 에 직접 그려 JPEG 쪽 이미지에 함께 담는다(한글 폰트 안전).
    · v2.3.6: 영수증을 품의서 분류(식대 → 유류대 → 숙박비 → 기타)별로 묶어 분류마다 새 A4 쪽에서 시작한다.
      각 분류 안에서는 지출일(date) 오름차순, 같은 날짜면 원래 순서(정리 순번)를 유지한다.
      어느 분류에도 속하지 않는 값은 '기타'로 묶는다.
@@ -25,7 +28,11 @@
   /* 분류별 페이지 분리 순서 — 사진이 있는 분류만, 이 순서대로 새 쪽에서 시작한다. */
   var CATEGORY_ORDER = ['식대', '유류대', '숙박비', '기타'];
 
-  var MARGIN_PT = 20;      // A4 바깥 여백 7.05mm
+  var MARGIN_PT = 20;      // A4 바깥 여백 7.05mm (좌·우·아래)
+  var HEADER_PT = 22;      // v2.3.7: 맨 위 여백 안의 분류 제목 한 줄 높이 — 칸은 이 아래에서 시작한다
+  var HEADER_FONT_PT = 10.5;   // 제목 글씨 크기(200dpi 에서 약 29px)
+  var HEADER_COLOR = '#1F2937';
+  var HEADER_FONT_STACK = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", "Nanum Gothic", sans-serif';
   var GAP_PT = 12;         // 칸 사이 간격 4.23mm (가위로 자르기 좋게)
   var PAD_PT = 3;          // 점선 안쪽 여백(사진이 점선에 닿지 않게)
   var DASH_PT = [4, 3];    // 절취선 점선 패턴
@@ -77,18 +84,30 @@
     return CATEGORY_ORDER.indexOf(b) >= 0 ? b : '기타';
   }
 
-  /** 분류마다 새 쪽에서 시작 — 한 분류의 칸들은 perPage 장씩 이어서 담는다. */
+  /** 분류마다 새 쪽에서 시작 — 한 분류의 칸들은 perPage 장씩 이어서 담는다.
+      v2.3.7: 쪽마다 그 분류 안에서 몇 번째 쪽인지(page)·분류 전체 쪽수(pages)를 함께 담는다. */
   function planPages(groups, perPage) {
     var plan = [];
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i];
       var n = Number(g && g.cells) || 0;
       if (!n) continue;
+      var pages = Math.ceil(n / perPage);
+      var pi = 0;
       for (var used = 0; used < n; used += perPage) {
-        plan.push({ bucket: g.bucket, start: g.start + used, cells: Math.min(perPage, n - used) });
+        pi++;
+        plan.push({ bucket: g.bucket, start: g.start + used, cells: Math.min(perPage, n - used), page: pi, pages: pages });
       }
     }
     return plan;
+  }
+
+  /** v2.3.7: 쪽 맨 위 머리글 한 줄 — 예: '식대 (1/2)', '숙박비 (1/1)' */
+  function pageHeaderLabel(bucket, page, pages) {
+    var b = CATEGORY_ORDER.indexOf(bucket) >= 0 ? bucket : '기타';
+    var p = Math.max(1, Number(page) || 1);
+    var n = Math.max(p, Number(pages) || p);
+    return b + ' (' + p + '/' + n + ')';
   }
 
   function pageSize(totalPages) {
@@ -100,12 +119,13 @@
 
   function cellRects(grid, k) {
     var m = MARGIN_PT * k, gap = GAP_PT * k;
+    var top = (MARGIN_PT + HEADER_PT) * k;       // v2.3.7: 맨 위 분류 제목 한 줄 아래에서 칸 시작
     var cw = (A4_PT_W * k - 2 * m - (grid.cols - 1) * gap) / grid.cols;
-    var ch = (A4_PT_H * k - 2 * m - (grid.rows - 1) * gap) / grid.rows;
+    var ch = (A4_PT_H * k - top - m - (grid.rows - 1) * gap) / grid.rows;
     var out = [];
     for (var r = 0; r < grid.rows; r++) {
       for (var c = 0; c < grid.cols; c++) {
-        out.push({ x: m + c * (cw + gap), y: m + r * (ch + gap), w: cw, h: ch });
+        out.push({ x: m + c * (cw + gap), y: top + r * (ch + gap), w: cw, h: ch });
       }
     }
     return out;
@@ -263,7 +283,20 @@
 
   /* ---------- 한 쪽 그리기 ---------- */
 
-  async function drawPage(cells, grid, size) {
+  /** v2.3.7: 맨 위 여백에 분류 제목 한 줄을 Canvas 에 직접 그린다(영수증 칸·점선 밖). */
+  function drawHeader(ctx, size, label) {
+    if (!label) return;
+    var k = size.k;
+    ctx.save();
+    ctx.fillStyle = HEADER_COLOR;
+    ctx.font = '700 ' + (HEADER_FONT_PT * k).toFixed(2) + 'px ' + HEADER_FONT_STACK;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, MARGIN_PT * k, (MARGIN_PT + HEADER_PT / 2) * k);
+    ctx.restore();
+  }
+
+  async function drawPage(cells, grid, size, header) {
     var canvas = document.createElement('canvas');
     canvas.width = size.w;
     canvas.height = size.h;
@@ -274,6 +307,9 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, size.w, size.h);
+
+    /* 0) v2.3.7: 맨 위 분류 제목 한 줄 — 영수증 칸 위쪽 여백 안에만 그린다 */
+    if (header && header.label) drawHeader(ctx, size, header.label);
 
     var rects = cellRects(grid, size.k);
     var lineW = Math.max(1, Math.round(LINE_PT * size.k));
@@ -353,7 +389,8 @@
       if (opts.onProgress) { try { opts.onProgress(p + 1, totalPages); } catch (e) { /* noop */ } }
       var pg = plan[p];
       var slice = got.cells.slice(pg.start, pg.start + pg.cells);
-      var canvas = await drawPage(slice, grid, size);
+      var header = { label: pageHeaderLabel(pg.bucket, pg.page, pg.pages), bucket: pg.bucket, page: pg.page, pages: pg.pages };
+      var canvas = await drawPage(slice, grid, size, header);
       var bytes = await canvasToJpegBytes(canvas);
       images.push({ bytes: bytes, width: size.w, height: size.h });
       /* 쪽을 JPEG 으로 옮긴 뒤 픽셀 버퍼를 바로 비운다(장당 1654×2339×4 ≈ 15MB) */
@@ -374,7 +411,10 @@
       linesWithPhoto: got.linesWithPhoto, skipped: got.skipped, skippedNo: got.skippedNo,
       perPage: grid.perPage, dpi: size.dpi, width: size.w, height: size.h, ms: ms,
       groups: outGroups,
-      pagePlan: plan.map(function (pg) { return { bucket: pg.bucket, cells: pg.cells }; })
+      pagePlan: plan.map(function (pg) {
+        return { bucket: pg.bucket, cells: pg.cells, page: pg.page, pages: pg.pages,
+                 label: pageHeaderLabel(pg.bucket, pg.page, pg.pages) };
+      })
     };
   }
 
@@ -398,7 +438,11 @@
     pageCount: pageCount,
     pagesOf: pagesOf,
     bucketOf: bucketOf,
+    pageHeaderLabel: pageHeaderLabel,
     categories: CATEGORY_ORDER.slice(),
+    headerFontPx: function (k) { return HEADER_FONT_PT * (Number(k) || 1); },
+    marginPt: MARGIN_PT,
+    headerPt: HEADER_PT,
     pageSize: pageSize,
     cellRects: cellRects,
     A4_PT_W: A4_PT_W,
