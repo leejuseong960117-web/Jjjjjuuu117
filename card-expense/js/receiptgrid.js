@@ -1,11 +1,13 @@
-/* CardLog v2.2.0 — 증빙 영수증 A4 모아찍기 PDF (js/receiptgrid.js)
-   · 정산품의서 정리표와 같은 순번(currentLines) 순서로, 영수증 '사진만' 점선 칸에 담는다.
-     사진 아래 글씨(순번·날짜·상호·금액·분류)는 넣지 않는다.
+/* CardLog v2.2.0 → WorkMate v2.3.6 — 증빙 영수증 A4 모아찍기 PDF (js/receiptgrid.js)
+   · v2.3.6: 영수증을 품의서 분류(식대 → 유류대 → 숙박비 → 기타)별로 묶어 분류마다 새 A4 쪽에서 시작한다.
+     각 분류 안에서는 지출일(date) 오름차순, 같은 날짜면 원래 순서(정리 순번)를 유지한다.
+     어느 분류에도 속하지 않는 값은 '기타'로 묶는다.
+   · 영수증 '사진만' 점선 칸에 담는다. 사진 아래 글씨(순번·날짜·상호·금액·분류)는 넣지 않는다.
    · HTML DOM·html2canvas 를 거치지 않고 브라우저 Canvas 에 A4 크기(200dpi)로 직접 그린 뒤
      쪽마다 JPEG 으로 만들어 js/pdf.js 의 순수 JS PDF 조립기(CEPdf.pdfFromJpegs)로 묶는다.
      → CORS·DOM 캡처 이슈 없음, 쪽당 캔버스는 JPEC 변환 직후 픽셀을 0으로 비워 메모리를 돌려준다.
    · 사진은 IndexedDB 로컬 Blob 우선, 없으면 CESync.hydrate 로 Storage 인증 다운로드.
-   · 공개 API: window.CEReceiptGrid = { build, save, count, fileName, gridOf, pageCount, version } */
+   · 공개 API: window.CEReceiptGrid = { build, save, count, fileName, gridOf, pageCount, pagesOf, bucketOf, version } */
 (function () {
   'use strict';
 
@@ -19,6 +21,9 @@
     9: { cols: 3, rows: 3 }
   };
   var DEFAULT_PER_PAGE = 9;
+
+  /* 분류별 페이지 분리 순서 — 사진이 있는 분류만, 이 순서대로 새 쪽에서 시작한다. */
+  var CATEGORY_ORDER = ['식대', '유류대', '숙박비', '기타'];
 
   var MARGIN_PT = 20;      // A4 바깥 여백 7.05mm
   var GAP_PT = 12;         // 칸 사이 간격 4.23mm (가위로 자르기 좋게)
@@ -41,9 +46,49 @@
     return { perPage: n, cols: LAYOUTS[n].cols, rows: LAYOUTS[n].rows };
   }
 
-  function pageCount(cellCount, perPage) {
+  /** 분류별 쪽수 합계 — 분류마다 새 쪽에서 시작하고, 한 분류 안에서만 perPage 장씩 채운다. */
+  function pagesOf(groups, perPage) {
     var g = gridOf(perPage);
-    return Math.max(1, Math.ceil((Number(cellCount) || 0) / g.perPage));
+    var pages = 0;
+    var list = groups || [];
+    for (var i = 0; i < list.length; i++) {
+      var n = Number(list[i] && list[i].cells) || 0;
+      if (n > 0) pages += Math.ceil(n / g.perPage);
+    }
+    return pages;
+  }
+
+  /** 숫자(칸 수)를 넘기면 예전처럼 전체 칸을 perPage 로 나눈 쪽수, count() 결과를 넘기면 분류별 쪽수 합계. */
+  function pageCount(cellOrPlan, perPage) {
+    if (cellOrPlan && typeof cellOrPlan === 'object' && cellOrPlan.groups) return pagesOf(cellOrPlan.groups, perPage);
+    var g = gridOf(perPage);
+    return Math.max(1, Math.ceil((Number(cellOrPlan) || 0) / g.perPage));
+  }
+
+  /** 한 지출 줄의 모아찍기 분류. 품의서 4분류(식대·유류대·숙박비·기타) 밖의 값은 '기타'로 묶는다. */
+  function bucketOf(line) {
+    var b = '';
+    if (line && typeof line === 'object') {
+      if (window.CE && typeof window.CE.bucketOf === 'function') {
+        try { b = window.CE.bucketOf(line); } catch (e) { b = ''; }
+      }
+      if (!b) b = line.bucket || '';
+    }
+    return CATEGORY_ORDER.indexOf(b) >= 0 ? b : '기타';
+  }
+
+  /** 분류마다 새 쪽에서 시작 — 한 분류의 칸들은 perPage 장씩 이어서 담는다. */
+  function planPages(groups, perPage) {
+    var plan = [];
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var n = Number(g && g.cells) || 0;
+      if (!n) continue;
+      for (var used = 0; used < n; used += perPage) {
+        plan.push({ bucket: g.bucket, start: g.start + used, cells: Math.min(perPage, n - used) });
+      }
+    }
+    return plan;
   }
 
   function pageSize(totalPages) {
@@ -100,11 +145,13 @@
     return (rec.images || []).filter(function (b) { return !!b; });
   }
 
-  /** 정리표와 같은 순서로 칸 목록을 만든다(사진 1장 = 칸 1개). */
+  /** 분류별로 묶고, 각 분류 안에서 날짜 오름차순(같은 날짜는 원래 순서)으로 칸 목록을 만든다(사진 1장 = 칸 1개). */
   async function collect(form, opts) {
     opts = opts || {};
     var lines = (form && form.lines) || [];
-    var cells = [], withPhoto = 0, skipped = 0, skippedNo = [];
+    var byBucket = {};
+    CATEGORY_ORDER.forEach(function (b) { byBucket[b] = []; });
+    var withPhoto = 0, skipped = 0, skippedNo = [];
     for (var i = 0; i < lines.length; i++) {
       var ln = lines[i] || {};
       if (opts.onLoad) { try { opts.onLoad(i + 1, lines.length); } catch (e) { /* noop */ } }
@@ -116,16 +163,39 @@
         continue;
       }
       withPhoto++;
-      for (var j = 0; j < imgs.length; j++) cells.push({ blob: imgs[j], no: ln.no, index: j });
+      byBucket[bucketOf(ln)].push({ line: ln, idx: i, imgs: imgs });
     }
-    return { cells: cells, linesWithPhoto: withPhoto, skipped: skipped, skippedNo: skippedNo };
+    var cells = [], groups = [];
+    for (var bi = 0; bi < CATEGORY_ORDER.length; bi++) {
+      var bucket = CATEGORY_ORDER[bi];
+      var entries = byBucket[bucket];
+      if (!entries.length) continue;
+      /* 지출일 오름차순 — 같은 날짜는 원래 순서(idx) 그대로 둔다 */
+      entries.sort(function (a, c) {
+        return String((a.line && a.line.date) || '').localeCompare(String((c.line && c.line.date) || '')) || (a.idx - c.idx);
+      });
+      var start = cells.length;
+      for (var ei = 0; ei < entries.length; ei++) {
+        var e = entries[ei];
+        for (var j = 0; j < e.imgs.length; j++) {
+          cells.push({
+            blob: e.imgs[j], no: e.line.no, index: j,
+            date: (e.line && e.line.date) || '', bucket: bucket, id: (e.line && e.line.id) || ''
+          });
+        }
+      }
+      groups.push({ bucket: bucket, cells: cells.length - start, lines: entries.length, start: start });
+    }
+    return { cells: cells, groups: groups, linesWithPhoto: withPhoto, skipped: skipped, skippedNo: skippedNo };
   }
 
-  /** 사진 개수만 센다(칸 수·사진 있는 건수). 내려받기는 하지 않는다 — 빠르다.
+  /** 사진 개수만 센다(칸 수·사진 있는 건수·분류별 칸 수와 4/6/9장 쪽수). 내려받기는 하지 않는다 — 빠르다.
       이 기기에 사진이 없어도 클라우드 경로(photoPaths)만 있으면 그 수로 센다. */
   async function count(form) {
     var lines = (form && form.lines) || [];
     var cells = 0, withPhoto = 0, skipped = 0;
+    var perBucket = {};
+    CATEGORY_ORDER.forEach(function (b) { perBucket[b] = 0; });
     for (var i = 0; i < lines.length; i++) {
       var ln = lines[i] || {};
       var n = 0;
@@ -140,8 +210,15 @@
       if (!n) { skipped++; continue; }
       withPhoto++;
       cells += n;
+      perBucket[bucketOf(ln)] += n;
     }
-    return { cells: cells, linesWithPhoto: withPhoto, skipped: skipped };
+    var groups = [];
+    CATEGORY_ORDER.forEach(function (b) {
+      if (perBucket[b] > 0) groups.push({ bucket: b, cells: perBucket[b] });
+    });
+    var pages = {};
+    Object.keys(LAYOUTS).forEach(function (k) { pages[k] = pagesOf(groups, Number(k)); });
+    return { cells: cells, linesWithPhoto: withPhoto, skipped: skipped, groups: groups, pages: pages };
   }
 
   function loadImage(blob) {
@@ -258,13 +335,15 @@
     }
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var grid = gridOf(perPage);
-    var got = await collect(form, { onLoad: opts.onLoad });
+    var got = await collect(form, { onLoad: opts.onLoad, allowCloud: opts.allowCloud });
     if (!got.cells.length) {
       var err = new Error('사진이 있는 영수증이 없습니다.');
       err.code = 'NO_PHOTO';
       throw err;
     }
-    var totalPages = Math.ceil(got.cells.length / grid.perPage);
+    /* v2.3.6: 분류마다 새 쪽에서 시작한다 — 빈 칸이 남아도 다음 분류를 이어 붙이지 않는다. */
+    var plan = planPages(got.groups, grid.perPage);
+    var totalPages = plan.length;
     var size = pageSize(totalPages);
     var images = [];
     stats.canvases = 0; stats.released = 0; stats.pages = totalPages; stats.cells = got.cells.length;
@@ -272,7 +351,8 @@
 
     for (var p = 0; p < totalPages; p++) {
       if (opts.onProgress) { try { opts.onProgress(p + 1, totalPages); } catch (e) { /* noop */ } }
-      var slice = got.cells.slice(p * grid.perPage, (p + 1) * grid.perPage);
+      var pg = plan[p];
+      var slice = got.cells.slice(pg.start, pg.start + pg.cells);
       var canvas = await drawPage(slice, grid, size);
       var bytes = await canvasToJpegBytes(canvas);
       images.push({ bytes: bytes, width: size.w, height: size.h });
@@ -284,12 +364,17 @@
       await nextFrame();
     }
     var blob = window.CEPdf.pdfFromJpegs(images);
+    var outGroups = got.groups.map(function (g) {
+      return { bucket: g.bucket, cells: g.cells, lines: g.lines, pages: Math.ceil(g.cells / grid.perPage) };
+    });
     got.cells = null;
     var ms = Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - t0);
     return {
       blob: blob, pages: totalPages, cells: stats.cells,
       linesWithPhoto: got.linesWithPhoto, skipped: got.skipped, skippedNo: got.skippedNo,
-      perPage: grid.perPage, dpi: size.dpi, width: size.w, height: size.h, ms: ms
+      perPage: grid.perPage, dpi: size.dpi, width: size.w, height: size.h, ms: ms,
+      groups: outGroups,
+      pagePlan: plan.map(function (pg) { return { bucket: pg.bucket, cells: pg.cells }; })
     };
   }
 
@@ -311,6 +396,9 @@
     fileName: fileName,
     gridOf: gridOf,
     pageCount: pageCount,
+    pagesOf: pagesOf,
+    bucketOf: bucketOf,
+    categories: CATEGORY_ORDER.slice(),
     pageSize: pageSize,
     cellRects: cellRects,
     A4_PT_W: A4_PT_W,

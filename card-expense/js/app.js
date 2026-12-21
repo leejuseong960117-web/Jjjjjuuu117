@@ -1769,10 +1769,11 @@
     }
   }
 
-  /* v2.2.0: 영수증 사진 모아찍기(A4 PDF) — 정산품의서 정리표와 같은 순번 순서로 사진만 담는다
+  /* v2.2.0: 영수증 사진 모아찍기(A4 PDF) — 사진만 담는다
+     v2.3.6: 식대 → 유류대 → 숙박비 → 기타 분류별로 새 A4 쪽에서 시작하고, 각 분류 안은 날짜 오름차순
      · 사진 아래 글씨 없음 · 점선 절취선 · 4/6/9장 선택 · pdfBusy 공유(중복 클릭 잠금) */
   let receiptPerPage = 9;
-  let receiptPlan = { cells: 0, linesWithPhoto: 0, skipped: 0 };
+  let receiptPlan = { cells: 0, linesWithPhoto: 0, skipped: 0, groups: [], pages: {} };
 
   function paintReceiptPlan() {
     const pill = $('#outReceiptCount');
@@ -1780,7 +1781,12 @@
       if (!receiptPlan.cells) pill.textContent = '사진 0장';
       else {
         const g = window.CEReceiptGrid ? CEReceiptGrid.gridOf(receiptPerPage) : { perPage: receiptPerPage };
-        const pages = Math.ceil(receiptPlan.cells / g.perPage);
+        /* v2.3.6: 분류마다 새 쪽에서 시작하므로 count() 가 계산한 분류별 쪽수 합계를 쓴다 */
+        const pages = (receiptPlan.pages && receiptPlan.pages[receiptPerPage] != null)
+          ? receiptPlan.pages[receiptPerPage]
+          : (window.CEReceiptGrid && CEReceiptGrid.pageCount
+            ? CEReceiptGrid.pageCount(receiptPlan, receiptPerPage)
+            : Math.ceil(receiptPlan.cells / g.perPage));
         pill.textContent = `사진 ${receiptPlan.cells}장 · ${pages}쪽`;
       }
     }
@@ -1792,7 +1798,7 @@
     const hint = $('#outReceiptHint');
     if (hint) {
       hint.textContent = receiptPlan.cells
-        ? '영수증 사진만 점선 칸에 담습니다. 순번·날짜·상호·금액 같은 글씨는 넣지 않고, 점선을 따라 자르면 한 장씩 떨어집니다.'
+        ? '식대 → 유류대 → 숙박비 → 기타 분류별로 페이지가 나뉘며, 각 분류 안에서는 날짜순으로 담깁니다. 날짜 같은 글씨는 넣지 않고, 점선을 따라 자르면 한 장씩 떨어집니다.'
         : '이 달 영수증에 사진이 없습니다. 지출을 등록할 때 영수증 사진을 함께 찍어 두면 여기서 A4 PDF로 모아 저장할 수 있습니다.';
     }
   }
@@ -1802,7 +1808,7 @@
     try {
       receiptPlan = await CEReceiptGrid.count(state.outputForm);
     } catch (e) {
-      receiptPlan = { cells: 0, linesWithPhoto: 0, skipped: 0 };
+      receiptPlan = { cells: 0, linesWithPhoto: 0, skipped: 0, groups: [], pages: {} };
     }
     paintReceiptPlan();
   }

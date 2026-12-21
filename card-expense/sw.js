@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.5.1';   // v2.3.5: CS수당 출장 기간 원터치 달력(범위 선택) · 이메일 미인증 안내 · 당일(0박) 뒤 한 번 탭으로 기간
+const CACHE = 'workmate-v2.3.6';     // v2.3.6: 영수증 모아찍기 PDF — 식대 → 유류대 → 숙박비 → 기타 분류별 새 쪽 · 분류 안 날짜 오름차순
 const CORE = [
   './',
   './index.html',
