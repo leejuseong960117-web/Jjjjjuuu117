@@ -667,7 +667,25 @@
     return out;
   }
   function hashOf(obj) {
-    try { return JSON.stringify(obj); } catch (e) { return ''; }
+    try {
+      /* v2.3.6.1: 키 순서가 달라도 같은 내용이면 같은 해시가 되도록 재귀 정렬해서 직렬화한다.
+         (Supabase jsonb 는 키 순서를 바꿔 돌려주므로 순서 그대로 stringify 하면 같은 설정도 다른 해시가 됐다) */
+      const canon = (v) => {
+        if (Array.isArray(v)) return v.map(canon);
+        if (v && typeof v === 'object' && v.constructor && v.constructor.name === 'Object') {
+          const out = {};
+          Object.keys(v).sort().forEach(k => { out[k] = canon(v[k]); });
+          return out;
+        }
+        return v;
+      };
+      return JSON.stringify(canon(obj));
+    } catch (e) { return ''; }
+  }
+  /** 저장해 둔 기준 해시(예전 버전은 키 순서 그대로의 JSON 문자열)도 같은 규칙의 해시로 맞춘다 */
+  function normStoredHash(h) {
+    if (h == null) return null;
+    try { return hashOf(JSON.parse(h)); } catch (e) { return h; }
   }
   function isDefaultSettings(s) {
     const d = Store.DEFAULT_SETTINGS;
@@ -679,7 +697,7 @@
   async function syncSettings() {
     const localJson = syncableSettings();
     const localHash = hashOf(localJson);
-    const pushedHash = await Store.metaGet(M.SET);
+    const pushedHash = normStoredHash(await Store.metaGet(M.SET));
     let rows = [];
     try { rows = await req('/rest/v1/user_settings?select=*&limit=1'); } catch (e) { rows = []; }
     const remote = Array.isArray(rows) && rows.length ? rows[0] : null;
@@ -716,7 +734,7 @@
     if (!window.CELearn) return 'none';
     const state = window.CELearn.exportState() || {};
     const localHash = hashOf({ v: state.vendors || {}, c: state.categories || {} });
-    const pushedHash = await Store.metaGet(M.LEARN);
+    const pushedHash = normStoredHash(await Store.metaGet(M.LEARN));
     let rows = [];
     try { rows = await req('/rest/v1/learning_rules?select=*&limit=1'); } catch (e) { rows = []; }
     const remote = Array.isArray(rows) && rows.length ? rows[0] : null;
