@@ -80,8 +80,27 @@
       headers['Content-Type'] = 'application/json';
     }
     if (opts.prefer) headers.Prefer = opts.prefer;
-    const res = await fetch(CFG.url + path, { method: opts.method || 'GET', headers: headers, body: body });
-    const text = await res.text();
+    const init = { method: opts.method || 'GET', headers: headers, body: body };
+    /* v2.3.8: opts.timeout(ms) 이 있으면 그 시간이 지나면 요청을 중단한다.
+       응답 없는 GET 이 동기화 전체를 붙잡지 않도록 설정·학습 행 조회에만 쓴다. */
+    let timer = null;
+    if (opts.timeout && typeof AbortController !== 'undefined') {
+      const ctrl = new AbortController();
+      init.signal = ctrl.signal;
+      timer = setTimeout(() => ctrl.abort(), opts.timeout);
+    }
+    let res, text;
+    try {
+      res = await fetch(CFG.url + path, init);
+      text = await res.text();
+    } catch (e) {
+      const err = new Error((e && e.name === 'AbortError') ? ('요청 시간 초과(' + opts.timeout + 'ms)') : ((e && e.message) || '네트워크 오류'));
+      err.network = true;
+      err.timeout = !!(e && e.name === 'AbortError');
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
     if (!res.ok) {
@@ -694,13 +713,35 @@
       (!s.monthOverrides || !Object.keys(s.monthOverrides).length);
   }
 
+  /* v2.3.8: 설정·학습 행 조회는 "행이 정말 없음(HTTP 200 []])" 과 "읽지 못함(오류)" 을 반드시 구분한다.
+     예전에는 GET 오류를 catch → rows=[] 로 바꿔 remote=null("클라우드에 행이 없다")로 착각,
+     로컬 기본값을 POST 로 덮어썼다. 그 값이 다시 다른 기기로 pull 되어 설정이 되돌아갔다. */
+  const ROW_FETCH_TIMEOUT = 15000;
+  async function fetchOneRow(table) {
+    let rows;
+    try {
+      rows = await req('/rest/v1/' + table + '?select=*&limit=1', { timeout: ROW_FETCH_TIMEOUT });
+    } catch (e) {
+      return { ok: false, error: e };
+    }
+    if (!Array.isArray(rows)) return { ok: false, error: new Error(table + ' 응답이 배열이 아닙니다.') };
+    return { ok: true, row: rows.length ? rows[0] : null };
+  }
+
+  function learningHashNow() {
+    const s = (window.CELearn && window.CELearn.exportState()) || {};
+    return hashOf({ v: s.vendors || {}, c: s.categories || {} });
+  }
+
   async function syncSettings() {
     const localJson = syncableSettings();
     const localHash = hashOf(localJson);
     const pushedHash = normStoredHash(await Store.metaGet(M.SET));
-    let rows = [];
-    try { rows = await req('/rest/v1/user_settings?select=*&limit=1'); } catch (e) { rows = []; }
-    const remote = Array.isArray(rows) && rows.length ? rows[0] : null;
+    /* v2.3.8: GET 이 실패하면(네트워크·5xx·시간 초과·형식 오류) 아무것도 하지 않고 건너뛴다.
+       로컬 설정은 그대로 두고 POST 도 하지 않는다. 다음 동기화에서 다시 시도한다. */
+    const fetched = await fetchOneRow('user_settings');
+    if (!fetched.ok) return 'skipped-error';
+    const remote = fetched.row;          // null 은 HTTP 200 [] 로 행이 정말 없을 때뿐이다
     const remoteHash = remote ? hashOf(remote.settings_json || {}) : null;
 
     if (remote && remoteHash !== localHash) {
@@ -709,6 +750,8 @@
       //  도장·CS수당·카드 끝 4자리 같은 클라우드 설정을 덮어썼다.)
       const localDirty = pushedHash === null ? !isDefaultSettings(localJson) : (localHash !== pushedHash);
       if (!localDirty) {
+        // v2.3.8: GET 을 기다리는 동안 사용자가 기본값을 고쳤으면 클라우드 값으로 덮어쓰지 않는다
+        if (hashOf(syncableSettings()) !== localHash) return 'skipped-dirty';
         Store.saveSettings(Object.assign({}, remote.settings_json));
         await Store.metaSet(M.SET, remoteHash);
         return 'pulled';
@@ -720,6 +763,8 @@
         await Store.metaSet(M.SET, localHash);
         return 'none';
       }
+      // v2.3.8: 그사이 로컬이 또 바뀌었으면 지금 스냅샷을 올리지 않고 다음 동기화에 맡긴다
+      if (hashOf(syncableSettings()) !== localHash) return 'skipped-dirty';
       await req('/rest/v1/user_settings?on_conflict=user_id', {
         method: 'POST', body: [{ user_id: userId(), settings_json: localJson }],
         prefer: 'resolution=merge-duplicates,return=minimal'
@@ -733,19 +778,22 @@
   async function syncLearning() {
     if (!window.CELearn) return 'none';
     const state = window.CELearn.exportState() || {};
-    const localHash = hashOf({ v: state.vendors || {}, c: state.categories || {} });
+    const localHash = learningHashNow();
     const pushedHash = normStoredHash(await Store.metaGet(M.LEARN));
-    let rows = [];
-    try { rows = await req('/rest/v1/learning_rules?select=*&limit=1'); } catch (e) { rows = []; }
-    const remote = Array.isArray(rows) && rows.length ? rows[0] : null;
+    /* v2.3.8: syncSettings 와 같은 규칙 — GET 오류면 POST 하지 않고 건너뛴다(빈 학습 기록으로 덮어쓰기 방지) */
+    const fetched = await fetchOneRow('learning_rules');
+    if (!fetched.ok) return 'skipped-error';
+    const remote = fetched.row;
     const remoteHash = remote ? hashOf({ v: remote.vendors_json || {}, c: remote.categories_json || {} }) : null;
     const localEmpty = !Object.keys(state.vendors || {}).length && !Object.keys(state.categories || {}).length;
     if (remote && remoteHash !== localHash && (localHash === pushedHash)) {
+      if (learningHashNow() !== localHash) return 'skipped-dirty';
       window.CELearn.importState({ version: state.version || 2, vendors: remote.vendors_json || {}, categories: remote.categories_json || {} }, 'replace');
       await Store.metaSet(M.LEARN, remoteHash);
       return 'pulled';
     }
     if (localHash !== pushedHash && !(localEmpty && remote)) {
+      if (learningHashNow() !== localHash) return 'skipped-dirty';
       await req('/rest/v1/learning_rules?on_conflict=user_id', {
         method: 'POST',
         body: [{ user_id: userId(), vendors_json: state.vendors || {}, categories_json: state.categories || {} }],

@@ -1393,13 +1393,17 @@
       /* v2.3.2: 달을 바꿔도 지출일은 건드리지 않는다(직접 넣은 값 유지, 처음엔 빈칸) */
       renderBuckets();
     });
-    $('#apAuthor').addEventListener('change', e => { settings = Store.saveSettings({ author: e.target.value.trim() }); });
+    $('#apAuthor').addEventListener('input', e => { settings = Store.saveSettings({ author: e.target.value.trim() }); $('#stAuthor').value = settings.author; });
+    $('#apAuthor').addEventListener('change', e => { e.target.value = e.target.value.trim(); settings = Store.saveSettings({ author: e.target.value }); $('#stAuthor').value = settings.author; });
     $('#apDept').addEventListener('change', e => {
       const v = e.target.value;
       settings = Store.saveSettings({ dept: v });
       syncDeptUI('ap');
       syncDeptUI('st');
       if (v === '__custom') $('#apDeptCustom').focus();
+    });
+    $('#apDeptCustom').addEventListener('input', e => {
+      settings = Store.saveSettings({ deptCustom: e.target.value.trim() });
     });
     $('#apDeptCustom').addEventListener('change', e => {
       settings = Store.saveSettings({ deptCustom: e.target.value.trim() });
@@ -1410,8 +1414,10 @@
     $('#apCard4').addEventListener('input', e => {
       e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
       settings = Store.saveSettings({ card4: e.target.value });
+      $('#stCard4').value = e.target.value;
     });
-    $('#apApproval').addEventListener('change', e => { settings = Store.saveSettings({ approval: e.target.value.trim() }); });
+    $('#apApproval').addEventListener('input', e => { settings = Store.saveSettings({ approval: e.target.value.trim() }); $('#stApproval').value = settings.approval; });
+    $('#apApproval').addEventListener('change', e => { e.target.value = e.target.value.trim(); settings = Store.saveSettings({ approval: e.target.value }); $('#stApproval').value = settings.approval; });
     $('#apInvoiceDate').addEventListener('change', e => { e.target.dataset.touched = '1'; updateApprovalHumans(); });
     $('#apExpenseDate').addEventListener('change', e => { e.target.dataset.touched = '1'; updateApprovalHumans(); });
     $('#btnGenerate').addEventListener('click', openOutput);
@@ -2486,8 +2492,15 @@
   }
 
   function bindSettings() {
-    $('#stAuthor').addEventListener('change', e => {
+    /* v2.3.8: iOS 에서 입력 후 blur(change) 전에 홈으로 나가 앱이 닫혀도 입력값이 남도록
+       글자 입력마다 기기 저장소(localStorage)에 바로 저장한다(서버 요청 아님 — 클라우드 동기화는 다음 autoSync 때). */
+    $('#stAuthor').addEventListener('input', e => {
       settings = Store.saveSettings({ author: e.target.value.trim() });
+      $('#apAuthor').value = settings.author;
+    });
+    $('#stAuthor').addEventListener('change', e => {
+      e.target.value = e.target.value.trim();
+      settings = Store.saveSettings({ author: e.target.value });
       $('#apAuthor').value = settings.author;
       toast('작성자를 저장했습니다.');
     });
@@ -2496,6 +2509,9 @@
       syncDeptUI('st');
       syncDeptUI('ap');
       if (e.target.value === '__custom') $('#stDeptCustom').focus();
+    });
+    $('#stDeptCustom').addEventListener('input', e => {
+      settings = Store.saveSettings({ deptCustom: e.target.value.trim() });
     });
     $('#stDeptCustom').addEventListener('change', e => {
       settings = Store.saveSettings({ deptCustom: e.target.value.trim() });
@@ -2507,8 +2523,13 @@
       settings = Store.saveSettings({ card4: e.target.value });
       $('#apCard4').value = e.target.value;
     });
-    $('#stApproval').addEventListener('change', e => {
+    $('#stApproval').addEventListener('input', e => {
       settings = Store.saveSettings({ approval: e.target.value.trim() });
+      $('#apApproval').value = settings.approval;
+    });
+    $('#stApproval').addEventListener('change', e => {
+      e.target.value = e.target.value.trim();
+      settings = Store.saveSettings({ approval: e.target.value });
       $('#apApproval').value = settings.approval;
     });
     $('#stPinToggle').addEventListener('change', e => {

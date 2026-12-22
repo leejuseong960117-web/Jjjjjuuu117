@@ -1,4 +1,4 @@
-const CACHE = 'workmate-v2.3.7';   // v2.3.7: 영수증 모아찍기 PDF 각 쪽 맨 위 여백에 분류 제목 한 줄(예: 식대 (1/2))
+const CACHE = 'workmate-v2.3.8';   // v2.3.8: 설정 동기화 GET 오류 시 클라우드 덮어쓰기 방지 · 기본값 입력 즉시 저장
 const CORE = [
   './',
   './index.html',
